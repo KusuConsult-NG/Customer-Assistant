@@ -38,17 +38,19 @@ export async function* streamChat(
 ): AsyncGenerator<LlmEvent> {
   const { apiKey } = llmConfig();
   if (!apiKey) throw new Error('No language model key is configured');
+  const model = voiceModel();
   const res = await fetchImpl(chatCompletionsUrl(), {
     method: 'POST',
     headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
     body: JSON.stringify({
-      model: voiceModel(),
+      model,
       messages,
       tools,
       tool_choice: 'auto',
       stream: true,
       temperature: 0.4,
       max_tokens: 600,
+      ...(model.toLowerCase().startsWith('gemini-') ? { reasoning_effort: 'none' } : {}),
     }),
     signal,
   });
@@ -110,15 +112,17 @@ export async function* streamChat(
 export async function warmPromptCache(messages: ChatMessage[], tools: OpenAiTool[], fetchImpl: typeof fetch = fetch): Promise<void> {
   const { apiKey } = llmConfig();
   if (!apiKey) return;
+  const model = voiceModel();
   await fetchImpl(chatCompletionsUrl(), {
     method: 'POST',
     headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
     body: JSON.stringify({
-      model: voiceModel(),
+      model,
       messages: [...messages, { role: 'user', content: '(The call has just connected.)' }],
       tools,
       tool_choice: 'auto',
       max_tokens: 1,
+      ...(model.toLowerCase().startsWith('gemini-') ? { reasoning_effort: 'none' } : {}),
     }),
     signal: AbortSignal.timeout(10_000),
   })

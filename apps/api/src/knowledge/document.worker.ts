@@ -89,6 +89,7 @@ async function generateEmbedding(text: string): Promise<number[]> {
     body: JSON.stringify({
       model: llmConfig().embeddingModel,
       input: text.slice(0, 8000), // Max token safety clamp
+      dimensions: llmConfig().embeddingDimensions,
     }),
   });
 
