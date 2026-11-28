@@ -24,7 +24,8 @@ import { parsePls } from '../src/voice-local/pronunciations-export';
 import { pronounced, PRONUNCIATIONS, pronunciationsFromEnv } from '../src/voice-local/pronounce';
 import { DEFAULT_SENTENCE, parseTakeArgs, renderTakes, takeTexts } from '../src/voice-local/pronunciation-takes';
 import { rms } from '../src/voice-local/pcm';
-import { CachedSpeech, KEEP_COMMAS_MAX_CHARS, RESAMPLER_VERSION, SpitchTts } from '../src/voice-local/tts';
+import { CachedSpeech, hausaTtsFromEnv, KEEP_COMMAS_MAX_CHARS, RESAMPLER_VERSION, SpitchTts } from '../src/voice-local/tts';
+import { deepgramUrl } from '../src/voice-local/stt';
 import { localToolDefinitions } from '../src/voice-local/voice-tools';
 import {
   isBargeIn,
@@ -853,4 +854,103 @@ describe('permanent pronunciations confirmed by the owner', () => {
     expect(pronounced('GYEL D')).toBe('Gyell D');
     expect(pronounced('Gyelbo')).toBe('Gyelbo');
   });
+});
+
+describe('multilingual phone line: English, Hausa (Amina), and Nigerian Pidgin (Lucy)', () => {
+  const savedKey = process.env.SPITCH_API_KEY;
+  const savedHausa = process.env.SPITCH_HAUSA_VOICE;
+  afterEach(() => {
+    if (savedKey === undefined) delete process.env.SPITCH_API_KEY;
+    else process.env.SPITCH_API_KEY = savedKey;
+    if (savedHausa === undefined) delete process.env.SPITCH_HAUSA_VOICE;
+    else process.env.SPITCH_HAUSA_VOICE = savedHausa;
+  });
+
+  it('uses Deepgram nova-3 language=ha for Hausa and keeps English keyterms intact for English', () => {
+    const enUrl = new URL(deepgramUrl('en'));
+    const haUrl = new URL(deepgramUrl('ha'));
+    expect(enUrl.searchParams.get('language')).toBe('en');
+    expect(enUrl.searchParams.getAll('keyterm').length).toBeGreaterThan(0);
+    expect(haUrl.searchParams.get('language')).toBe('ha');
+    expect(haUrl.searchParams.getAll('keyterm')).toEqual([]);
+  });
+
+  it('defaults the Hausa Spitch engine to Amina (language=ha) and honours SPITCH_HAUSA_VOICE', () => {
+    process.env.SPITCH_API_KEY = 'sp-test';
+    delete process.env.SPITCH_HAUSA_VOICE;
+    const def = hausaTtsFromEnv() as SpitchTts;
+    expect(def).toBeInstanceOf(SpitchTts);
+    expect(def.language).toBe('ha');
+    expect(def.voice).toBe('amina');
+
+    process.env.SPITCH_HAUSA_VOICE = 'zainab';
+    expect((hausaTtsFromEnv() as SpitchTts).voice).toBe('zainab');
+  });
+
+  it('hot-swaps STT and TTS to Hausa (Amina) or Pidgin (Lucy) via set-call-language without breaking English', async () => {
+    const sttLangs: string[] = [];
+    const lucySaid: string[] = [];
+    const aminaSaid: string[] = [];
+    const savedProfiles: Array<Record<string, any>> = [];
+    let sttEv: any = null;
+    const tone = Buffer.alloc(16 * 120);
+    for (let i = 0; i < tone.length / 2; i++) tone.writeInt16LE(Math.round(4000 * Math.sin(i / 3)), i * 2);
+
+    let turn = 0;
+    const session = new VoiceSession(
+      {
+        sendAudio: () => undefined,
+        close: () => undefined,
+        stt: async (ev, opts) => {
+          sttLangs.push(opts?.language ?? 'en');
+          sttEv = ev;
+          return { send: () => undefined, close: () => undefined };
+        },
+        assistantVoice: new CachedSpeech({ name: 'spitch', voice: 'lucy', synthesize: async (t: string) => (lucySaid.push(t), tone) } as any, null),
+        hausaVoice: new CachedSpeech({ name: 'spitch', voice: 'amina', synthesize: async (t: string) => (aminaSaid.push(t), tone) } as any, null),
+        governorVoice: null,
+        llm: async function* (messages) {
+          const last = messages[messages.length - 1];
+          if (last.role === 'user' && /Hausa/i.test(last.content)) {
+            yield { type: 'tool_calls' as const, calls: [{ id: 'lang1', type: 'function' as const, function: { name: 'set-call-language', arguments: '{"language":"ha"}' } }] };
+            return;
+          }
+          if (last.role === 'tool' && turn === 0) {
+            turn++;
+            yield { type: 'text' as const, delta: 'Sannu da zuwa, ta yaya zan iya taimaka maka yau?' };
+            return;
+          }
+          if (last.role === 'user' && /Pidgin/i.test(last.content)) {
+            yield { type: 'tool_calls' as const, calls: [{ id: 'lang2', type: 'function' as const, function: { name: 'set-call-language', arguments: '{"language":"pcm"}' } }] };
+            return;
+          }
+          yield { type: 'text' as const, delta: 'No wahala, how I fit help you today?' };
+        },
+        tools: localToolDefinitions({ contactCentre: true }),
+        runTool: async (name, args) => {
+          if (name === 'update-caller-profile') savedProfiles.push(args);
+          return { ok: true };
+        },
+        log: () => undefined,
+      },
+      { systemPrompt: callSystemPrompt(plateau as any, { name: 'Kangyang', gender: 'female' } as any, { sip_callerstatus: 'new' }, new Date()), opening: 'Hello.', personal: [] },
+    );
+
+    await session.start();
+    await new Promise((r) => setTimeout(r, 200));
+    expect(sttLangs).toEqual(['en']);
+
+    sttEv.onFinal('Hausa please', true);
+    for (let i = 0; i < 100 && (session.busy || aminaSaid.length === 0); i++) await new Promise((r) => setTimeout(r, 20));
+    expect(sttLangs).toEqual(['en', 'ha']);
+    expect(aminaSaid).toContain('Sannu da zuwa, ta yaya zan iya taimaka maka yau?');
+
+    sttEv.onFinal('Switch to Pidgin', true);
+    for (let i = 0; i < 100 && (session.busy || !lucySaid.some((s) => /No wahala/.test(s))); i++) await new Promise((r) => setTimeout(r, 20));
+    expect(sttLangs).toEqual(['en', 'ha', 'en']);
+    expect(lucySaid.some((s) => /No wahala/.test(s))).toBe(true);
+    expect(savedProfiles.map((p) => p.preferredLanguage)).toEqual(['Hausa', 'Pidgin']);
+
+    await session.finish('completed');
+  }, 15_000);
 });
