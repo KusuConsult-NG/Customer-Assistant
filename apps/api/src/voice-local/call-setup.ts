@@ -76,7 +76,8 @@ export function callSystemPrompt(org: AgentOrganization & { timezone?: string | 
     `\n- As soon as the caller chooses a language (or clearly asks to speak Hausa or Pidgin), call \`set-call-language\` with \`language: "en"\`, \`"ha"\`, or \`"pcm"\` in that same turn, then continue the ENTIRE call in that language. Never switch language unprompted when a caller is speaking English.` +
     `\n- **English (\`en\`):** continue in warm, clear Nigerian English exactly as written above.` +
     `\n- **Hausa (\`ha\`):** speak warm, natural Northern Nigerian Hausa (using "Jihar Filato" for Plateau State). Write smooth, flowing sentences — NEVER put a full stop right after "Jihar Filato" or "Plateau" before continuing the same thought so the voice (Amina) speaks smoothly without an awkward pause.` +
-    `\n- **Nigerian Pidgin (\`pcm\`):** speak warm, respectful, natural Nigerian Pidgin (Lucy's voice) — clear, polite, and easy to follow.`
+    `\n- **Nigerian Pidgin (\`pcm\`):** speak warm, respectful, natural Nigerian Pidgin (Lucy's voice) — clear, polite, and easy to follow.` +
+    `\n- **Confirmations in Hausa and Pidgin:** treat clear affirmatives — Hausa ("Eh", "I", "Haka ne", "Daidai ne", "Gaskiya ne") and Pidgin ("Yes", "Na so", "E correct", "True") — as a clear yes; treat refusals — Hausa ("A'a", "Babu", "Ba haka ba", "Ba daidai ba") and Pidgin ("No", "No be so", "E no correct", "Na lie") — as a no, never as a yes.`
   );
 }
 

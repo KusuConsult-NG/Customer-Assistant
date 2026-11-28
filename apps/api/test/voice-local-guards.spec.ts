@@ -9,11 +9,13 @@ import { CachedSpeech } from '../src/voice-local/tts';
 import {
   agentWordsBeforeCaller,
   digitsSpoken,
+  isCallerRefusal,
   knowledgeGuidance,
   lgaNamed,
   readBackGuard,
   spellingPatienceMs,
   stillSpelling,
+  unconfirmedReport,
   VoiceSession,
 } from '../src/voice-local/voice-session';
 import { reviewItems, renderReview, KNOWN_TROUBLE } from '../src/voice-local/pronunciation-review';
@@ -75,9 +77,50 @@ const last = (m: ChatMessage[]) => m[m.length - 1];
 const lastUser = (m: ChatMessage[]) => String([...m].reverse().find((x) => x.role === 'user')?.content ?? '');
 
 describe('helpers', () => {
-  it('hears the digits a sentence says, written or in words', () => {
+  it('hears the digits a sentence says, written or in words (English, Hausa, and Pidgin)', () => {
     expect(digitsSpoken('Shall we call you on 0 8 0 3, one two three, four five zero zero?')).toBe('08031234500');
+    expect(digitsSpoken('Lambar ita ce sifili takwas sifili uku, ɗaya biyu uku, huɗu biyar shida bakwai?')).toBe('08031234567');
+    expect(digitsSpoken('sifiri takwas sifili tara, daya biyu uku, hudu biyar shida tara')).toBe('08091234569');
     expect(digitsSpoken('How may I help you today?')).toBe('');
+  });
+
+  it('recognises Hausa and Pidgin refusals and allows Hausa and Pidgin confirmations', () => {
+    for (const no of [
+      'No, that is wrong.',
+      "A'a, babu komai.",
+      'A’a, ba wannan ba.',
+      'Ba haka ba, Gyel B ne.',
+      'Ba daidai ba.',
+      'Babu.',
+      'No be so, na Bukuru.',
+      'E no correct.',
+      'Na lie.',
+    ]) {
+      expect(isCallerRefusal(no)).toBe(true);
+      expect(unconfirmedReport('create-ticket', { summaryConfirmed: true }, no)).toMatchObject({ ok: false });
+    }
+    for (const yes of ['Yes, that is right.', 'Eh, haka ne.', 'I, daidai ne.', 'Gaskiya ne.', 'Na so, e correct.']) {
+      expect(isCallerRefusal(yes)).toBe(false);
+      expect(unconfirmedReport('create-ticket', { summaryConfirmed: true }, yes)).toBeNull();
+    }
+    // Ongoing emergencies are never held back even if the caller starts with Hausa "A'a".
+    expect(unconfirmedReport('create-ticket', { summaryConfirmed: true, isOngoing: true }, "A'a, har yanzu suna harbi")).toBeNull();
+  });
+
+  it('enforces number and location read-backs in Hausa and Pidgin too', () => {
+    const hausaReadBack = 'Za mu kira ka a sifili takwas sifili uku, daya biyu uku, hudu biyar sifili sifili. Haka ne?';
+    expect(readBackGuard('request-callback', { numberConfirmed: true }, hausaReadBack, 'Eh, haka ne.').note).toBeUndefined();
+    expect(readBackGuard('request-callback', { numberConfirmed: true }, hausaReadBack, "A'a, ba wannan ba.").args.numberConfirmed).toBe(false);
+    expect(readBackGuard('request-callback', { numberConfirmed: true }, 'Za mu kira ka a lambar ka?', 'Eh.').args.numberConfirmed).toBe(false);
+    expect(
+      readBackGuard(
+        'update-caller-profile',
+        { community: 'Rantya', ward: 'Rantya', lga: 'Jos North', locationConfirmed: true },
+        'Kana Rantya, gundumar Rantya, Jos North. Daidai ne?',
+        'Ba haka ba, Gyel B ne.',
+      ).args.locationConfirmed,
+    ).toBeUndefined();
+    expect(stillSpelling('sifili takwas sifili uku', 'Don Allah faɗi lambar wayar da za mu kira ka.')).toBe(true);
   });
 
   it("finds the agent's words the caller just answered", () => {

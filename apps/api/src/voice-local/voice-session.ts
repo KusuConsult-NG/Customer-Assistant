@@ -618,11 +618,11 @@ export class VoiceSession {
     this.lookupLinePlayedThisTurn = false;
     if (this.ackTimer) clearTimeout(this.ackTimer);
     const delay = ackAfterMs();
-    if (delay <= 0) return;
+    if (delay <= 0 || this.activeLanguage !== 'en') return;
     this.ackTimer = setTimeout(() => {
       this.ackTimer = null;
       if (this.turnFirstAudio || this.outcome || this.playQueue.length || this.ackPlayedThisTurn) return;
-      if (this.inGreeting()) return;
+      if (this.inGreeting() || this.activeLanguage !== 'en') return;
       const text = this.playFiller(ackPool(this.calm));
       if (!text) return;
       this.ackPlayedThisTurn = true;
@@ -631,8 +631,10 @@ export class VoiceSession {
     this.ackTimer.unref?.();
   }
 
-  /** One filler from `pool`, from disk, never one already said in this call. Null when none is on disk. */
+  /** One filler from `pool`, from disk, never one already said in this call. Null when none is on disk or non-English. */
   private playFiller(pool: readonly string[]): string | null {
+    // English fillers are switched off in Hausa and Pidgin until translated clips are approved.
+    if (this.activeLanguage !== 'en') return null;
     const unavailable = pool.filter((t) => !this.deps.assistantVoice.peek(t));
     const text = pickFiller(
       pool.filter((t) => !unavailable.includes(t)),
@@ -831,9 +833,9 @@ export class VoiceSession {
    * already on file is still refused by the tool until it is read back.
    */
   private async saveNamedLga(calls: ToolCall[], told: string): Promise<void> {
-    if (!/\bward\b/i.test(told)) return;
+    if (!/\b(ward|gunduma)\b/i.test(told)) return;
     if (calls.some((c) => c.function.name === 'update-caller-profile' && /"lga"\s*:/.test(c.function.arguments || ''))) return;
-    if (!/local government area|\bLGA\b/i.test(agentWordsBeforeCaller(this.messages))) return;
+    if (!/local government area|\bLGA\b|[kƙ]aramar hukuma/i.test(agentWordsBeforeCaller(this.messages))) return;
     const lga = lgaNamed(lastCallerWords(this.messages), PLATEAU_LGAS);
     if (!lga || this.lgaSaved === lga) return;
     this.lgaSaved = lga;
@@ -895,11 +897,11 @@ export class VoiceSession {
       }
       args = guard.args;
       // A slow lookup or booking gets one line from LOOKUP_LINES per turn,
-      // only when fillers are on and nothing is playing.
+      // only when fillers are on (English calls only) and nothing is playing.
       const filler =
-        ackAfterMs() > 0
+        ackAfterMs() > 0 && this.activeLanguage === 'en'
           ? setTimeout(() => {
-              if (this.lookupLinePlayedThisTurn || signal.aborted || this.playQueue.length > 0) return;
+              if (this.lookupLinePlayedThisTurn || signal.aborted || this.playQueue.length > 0 || this.activeLanguage !== 'en') return;
               const text = this.playFiller(LOOKUP_LINES);
               if (text) {
                 this.lookupLinePlayedThisTurn = true;
@@ -1369,7 +1371,7 @@ export function lastAgentWords(messages: ChatMessage[]): string {
  * words ("Use this number"), end the turn as usual.
  */
 export function stillSpelling(heard: string, agentAsked: string): boolean {
-  if (!/\b(spell|phone number|telephone number|number (we|i) can|reach you on|digit|number to call)\b/i.test(agentAsked)) return false;
+  if (!/\b(spell|phone number|telephone number|number (we|i) can|number wey|reach you on|digit|number to call|lambar?|haruffa)\b/i.test(agentAsked)) return false;
   const digits = digitsSpoken(heard).length;
   if (digits >= 11) return false;
   // At least a group ("0803"): a stray "one" ("Use that one") is not a number being read out.
@@ -1378,11 +1380,51 @@ export function stillSpelling(heard: string, agentAsked: string): boolean {
   return words.length >= 2 && words.slice(-2).every((w) => /^[a-z]$/i.test(w));
 }
 
-const DIGIT_WORDS: Record<string, string> = { zero: '0', oh: '0', o: '0', one: '1', two: '2', three: '3', four: '4', five: '5', six: '6', seven: '7', eight: '8', nine: '9' };
+const DIGIT_WORDS: Record<string, string> = {
+  // English / Pidgin
+  zero: '0',
+  oh: '0',
+  o: '0',
+  one: '1',
+  two: '2',
+  three: '3',
+  four: '4',
+  five: '5',
+  six: '6',
+  seven: '7',
+  eight: '8',
+  nine: '9',
+  // Hausa (hooked ɗ folded to d in digitsSpoken)
+  sifili: '0',
+  sifiri: '0',
+  sifuli: '0',
+  daya: '1',
+  biyu: '2',
+  uku: '3',
+  hudu: '4',
+  biyar: '5',
+  shida: '6',
+  bakwai: '7',
+  takwas: '8',
+  tara: '9',
+};
 
-/** The digits a sentence says, written or as words ("0803, one two three" → "0803123"). */
+/** The digits a sentence says, written or as words in English/Hausa/Pidgin ("0803, daya biyu uku" → "0803123"). */
 export function digitsSpoken(text: string): string {
-  return (text.toLowerCase().match(/\d|[a-z]+/g) ?? []).map((t) => (/\d/.test(t) ? t : DIGIT_WORDS[t] ?? '')).join('');
+  const folded = text.toLowerCase().replace(/[ɗḍ]/g, 'd');
+  return (folded.match(/\d|[a-z]+/g) ?? []).map((t) => (/\d/.test(t) ? t : DIGIT_WORDS[t] ?? '')).join('');
+}
+
+/**
+ * Caller started their reply with a refusal ("No", Hausa "A'a" / "Ba haka ba" /
+ * "Babu", Pidgin "No be so" / "E no correct" / "Na lie"), so a summary, number,
+ * or location read-back must NOT be treated as confirmed.
+ */
+export function isCallerRefusal(callerSaid: string): boolean {
+  const folded = callerSaid.toLowerCase().replace(/[’`]/g, "'").replace(/[ɓḅ]/g, 'b').replace(/[ƙḳ]/g, 'k');
+  return /^\W*(no\b|nope\b|nah\b|not (right|correct|accurate)\b|wrong\b|incorrect\b|that(?:'s| is) not\b|e no (correct|be so|be dat|be am)\b|na lie\b|a'ah?\b|a\s+a\b|aa\b|babu\b|ba (haka|daidai|shi|wannan)\b|kuskure\b)/i.test(
+    folded,
+  );
 }
 
 /** What the agent said in its last reply BEFORE the caller's latest words: the read-back the caller answered. */
@@ -1417,7 +1459,7 @@ export function readBackGuard(
   callerSaid: string,
 ): { args: Record<string, any>; note?: string } {
   const yes = (v: unknown) => /^(true|yes)$/i.test(String(v ?? ''));
-  const saidNo = /^\W*no\b/i.test(callerSaid);
+  const saidNo = isCallerRefusal(callerSaid);
   const spoken = digitsSpoken(agentSaid);
   if (tool === 'request-callback' && yes(args.numberConfirmed) && (spoken.length < 7 || saidNo)) {
     return {
@@ -1481,7 +1523,7 @@ export function unconfirmedReport(tool: string, args: Record<string, any>, calle
   if (tool !== 'create-ticket') return null;
   if (!/^(true|yes)$/i.test(String(args.summaryConfirmed ?? ''))) return null;
   if (/^(true|yes)$/i.test(String(args.isOngoing ?? ''))) return null;
-  if (!/^\W*no\b/i.test(callerSaid)) return null;
+  if (!isCallerRefusal(callerSaid)) return null;
   return {
     ok: false,
     message:

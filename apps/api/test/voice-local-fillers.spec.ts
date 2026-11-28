@@ -65,6 +65,20 @@ describe('fillers', () => {
       'there was an accident at Bukuru',
       'The flood carried our houses',
       'I am scared',
+      // Hausa distress / emergencies (including hooked letters)
+      'Akwai gobara a kasuwa yanzu',
+      'Wuta ta kama gidanmu',
+      'Ambaliya ta tafi da gidajenmu',
+      'Ɓarayi sun shigo gidanmu da daddare',
+      'Akwai harbi a ƙauyenmu, ku taimaka',
+      'An yi hatsari a kan titin Bukuru',
+      'Sun yi garkuwa da mutane',
+      'Yaro na yana da ciwo, mun je asibiti',
+      'Wani ya mutu a hatsarin',
+      // Nigerian Pidgin distress / emergencies
+      'Bandits enter our village last night',
+      'Ole don carry my motor go',
+      'Big katakata dey happen for our area',
     ]) expect(isDistress(t)).toBe(true);
     for (const t of [
       'I want to know about the Jos Carnival',
@@ -74,6 +88,11 @@ describe('fillers', () => {
       'the road to my village is bad',
       'Thank you very much',
       'I am calling about water supply',
+      // Calm Hausa and Pidgin phrases must not trigger distress
+      'No wahala, I just wan ask about market',
+      'Sannu, ina son bayani kan ruwan sha a Jos South',
+      'Barka da rana, sunana Musa',
+      'Abeg I wan know how to pay my tax',
     ]) expect(isDistress(t)).toBe(false);
   });
 
