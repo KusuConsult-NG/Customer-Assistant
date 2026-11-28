@@ -44,7 +44,7 @@ NestJS Local Voice Engine (`ace-api-1`)
 | **Adaptive Jitter Buffer** | `JITTERBUFFER(adaptive)=300,60,40` on AudioSocket leg | Absorbs carrier jitter without excessive latency |
 | **Anti-Aliased Resampler** | Windowed-sinc FIR 24 kHz → 8 kHz (`pcm.ts`) | Preserves 2–3.4 kHz consonant clarity (`<0.5 dB` ripple) and suppresses >4.5 kHz aliasing (`<-60 dB`) |
 | **Spitch Punctuation Sanitiser** | Strips `,` and sentence-final `.`/`:` in `SpitchTts.synthesize()` | Prevents Spitch from speaking `"comma"` or `"full stop"` aloud |
-| **Zero Synthetic Fillers** | `LOCAL_VOICE_ACK_AFTER_MS=0` + no lookup-bridge prompt rules | Eliminates repetitive `"One second, please"` / `"Let me check"` chatter |
+| **Varied fillers, never repeated** (owner-approved 28 Nov 2026) | `voice-local/fillers.ts`: 12 acknowledgements, 1 warm line (calm calls only), 5 lookup lines; played from disk after `LOCAL_VOICE_ACK_AFTER_MS` (700 ms); the model's instructions still have no lookup-bridge phrases | Fills the 3–4 s wait after the caller without the repetitive `"One second, please"` chatter of RC-02 |
 | **PII Cache Guard** | `isCacheable()` in `tts.ts` | Guarantees citizen names, phone numbers, and reference IDs are never written to shared `tts-cache` |
 | **Spitch Concurrency & Circuit Breaker** | Semaphore (`max 2` on Tier 1) + 429 retry + Circuit Breaker (opens at 3 consecutive failures for 30 s) | Prevents cascading 429 storms and triggers 0 ms failover to ElevenLabs |
 

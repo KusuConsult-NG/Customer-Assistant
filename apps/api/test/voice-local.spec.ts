@@ -23,7 +23,7 @@ import { SentenceSplitter, type ChatMessage, type LlmEvent } from '../src/voice-
 import { CachedSpeech, isCacheable, type SpeechEngine } from '../src/voice-local/tts';
 import { TtsCache } from '../src/voice-local/tts-cache';
 import { localToolDefinitions, runLocalTool } from '../src/voice-local/voice-tools';
-import { ACKS, HOLDING_LINE, isGreetingReply, openingSegments, speakable, spokenParts } from '../src/voice-local/voice-session';
+import { ALL_FILLERS, isGreetingReply, openingSegments, speakable, spokenParts } from '../src/voice-local/voice-session';
 import { assistantStaticLines, governorLines, prerender, SCRIPT_QUOTES, scriptLines } from '../src/voice-local/prerender';
 import { PLATEAU_FEMALE_NAMES, PLATEAU_MALE_NAMES, SYSTEM_PROMPT } from '../src/agent-tools/agent-tool-catalog';
 import type { SttEvents } from '../src/voice-local/stt';
@@ -398,10 +398,9 @@ describe('voice-local: a whole call over AudioSocket', () => {
     const pbx = asterisk(reg.text.split(' ')[1]);
     try {
       await until(() => stt.events !== null);
-      // The acknowledgements are put on disk after the opening.
+      // The fillers are on disk (the prerender puts them there on the server).
       const cache = (voice as any).cache as TtsCache;
-      const onDisk = (t: string) => !!cache.get(new CachedSpeech(assistant, cache).key(t));
-      await until(() => [...ACKS, HOLDING_LINE].every(onDisk));
+      for (const t of ALL_FILLERS) await new CachedSpeech(assistant, cache).speak(t, { alwaysCache: true });
       // The opening has finished playing: silence for longer than its own 1 s pause.
       await until(() => pbx.played.length > 100 && pbx.played.slice(-70).every((f) => f.every((b) => b === 0)), 10_000);
       assistant.delayMs = 2_000; // a slow provider for the reply
@@ -419,6 +418,111 @@ describe('voice-local: a whole call over AudioSocket', () => {
       pbx.stop();
     }
   }, 20_000);
+
+  it('fillers on a whole call: none when the reply is quick, one per slow turn, never repeated, the warm line only on a calm call, and no double thanks', async () => {
+    const logged: string[] = [];
+    const spy = jest.spyOn((voice as any).log, 'log').mockImplementation((m: any) => void logged.push(String(m)));
+    const cache = (voice as any).cache as TtsCache;
+    for (const t of ALL_FILLERS) await new CachedSpeech(assistant, cache).speak(t, { alwaysCache: true });
+    const savedLlm = voice.llm;
+    let slow = false;
+    let n = 0;
+    voice.llm = async function* (): AsyncGenerator<LlmEvent> {
+      n++;
+      if (slow) await new Promise((r) => setTimeout(r, 1_300));
+      yield { type: 'text', delta: `Thank you. Which ward is number ${n} in?` };
+    };
+    const acks = () => logged.filter((l) => l.startsWith('voice_local_ack')).map((l) => JSON.parse(l.replace(/^[^{]*/, '')).text as string);
+    const turns = () => logged.filter((l) => l.startsWith('voice_local_turn')).length;
+    /** One call: `first` is said first, then `count` slow turns. Returns the fillers it heard. */
+    const call = async (from: string, first: string, count: number) => {
+      logged.length = 0;
+      const reg = await register(from);
+      const pbx = asterisk(reg.text.split(' ')[1]);
+      try {
+        await until(() => stt.events !== null);
+        await until(() => pbx.played.length > 100 && pbx.played.slice(-70).every((f) => f.every((b) => b === 0)), 10_000);
+        // A quick reply: no filler.
+        slow = false;
+        stt.events!.onFinal(first, true);
+        await until(() => turns() === 1, 6_000);
+        await new Promise((r) => setTimeout(r, 400));
+        expect(acks()).toEqual([]);
+        slow = true;
+        for (let i = 0; i < count; i++) {
+          const before = turns();
+          stt.events!.onFinal(`Answer number ${i}.`, true);
+          await until(() => turns() === before + 1, 8_000);
+          await new Promise((r) => setTimeout(r, 500));
+          expect(acks()).toHaveLength(i + 1); // one per slow turn, never two
+        }
+        return acks();
+      } finally {
+        pbx.hangUp();
+        pbx.stop();
+        stt.events = null;
+      }
+    };
+    try {
+      const calm = await call('+2348031110041', 'I want to ask about the carnival.', 13);
+      expect(new Set(calm).size).toBe(13); // never repeated
+      expect(calm).toContain('Okay. You are in good hands, I promise.'); // 12 + the warm line: all used, once each
+      // The reply after a filler does not open with "Thank you." again.
+      expect(assistant.said.some((t) => /^Which ward is number \d+ in\?$/.test(t))).toBe(true);
+      expect(assistant.said.filter((t) => /^Thank you\. Which ward is number/.test(t)).length).toBe(1); // only the quick, filler-free turn
+
+      const distress = await call('+2348031110042', 'There was a fire in our market and people are hurt.', 12);
+      expect(new Set(distress).size).toBe(12);
+      expect(distress).not.toContain('Okay. You are in good hands, I promise.');
+    } finally {
+      voice.llm = savedLlm;
+      spy.mockRestore();
+    }
+  }, 120_000);
+
+  it('a caller who talks over a filler stops it at once', async () => {
+    const logged: string[] = [];
+    const spy = jest.spyOn((voice as any).log, 'log').mockImplementation((m: any) => void logged.push(String(m)));
+    const cache = (voice as any).cache as TtsCache;
+    // Each filler 3 s long here (the fake voice's own clips are 0.1 s, over before anyone could talk over them).
+    const long = Buffer.alloc(3 * 8000 * 2);
+    for (let i = 0; i < long.length / 2; i++) long.writeInt16LE(Math.round(4000 * Math.sin(i / 3)), i * 2);
+    const keyed = new CachedSpeech(assistant, cache);
+    const before = new Map(ALL_FILLERS.map((t) => [t, cache.get(keyed.key(t))]));
+    for (const t of ALL_FILLERS) cache.put(keyed.key(t), long);
+    const savedLlm = voice.llm;
+    voice.llm = async function* (_m, _t, signal): AsyncGenerator<LlmEvent> {
+      await new Promise((r) => setTimeout(r, 4_000));
+      if (!signal?.aborted) yield { type: 'text', delta: 'Which ward is that in?' };
+    };
+    const reg = await register('+2348031110043');
+    const pbx = asterisk(reg.text.split(' ')[1]);
+    try {
+      await until(() => stt.events !== null);
+      await until(() => pbx.played.length > 100 && pbx.played.slice(-70).every((f) => f.every((b) => b === 0)), 10_000);
+      stt.events!.onFinal('I am calling about the water supply.', true);
+      await until(() => logged.some((l) => l.startsWith('voice_local_ack')), 3_000);
+      await until(() => pbx.played.slice(-3).some((f) => f.some((b) => b !== 0)), 2_000); // the filler is playing
+      pbx.talking(true);
+      await new Promise((r) => setTimeout(r, 300));
+      // Before the real reply has started, the caller speaking again means
+      // they had not finished: the half-made reply is dropped and the filler
+      // with it (the same as a reply cut off by the caller).
+      stt.events!.onInterim('wait wait please');
+      await until(() => logged.some((l) => l.startsWith('voice_local_continuation')), 2_000);
+      // Within a few frames the line is quiet: the rest of the 3 s filler is not played.
+      await new Promise((r) => setTimeout(r, 200));
+      expect(logged.find((l) => l.startsWith('voice_local_ack'))).toBeTruthy();
+      expect(pbx.played.slice(-5).every((f) => f.every((x) => x === 0))).toBe(true);
+    } finally {
+      for (const [t, a] of before) if (a) cache.put(keyed.key(t), a);
+      voice.llm = savedLlm;
+      spy.mockRestore();
+      pbx.talking(false);
+      pbx.hangUp();
+      pbx.stop();
+    }
+  }, 30_000);
 
   it('with LOCAL_VOICE_ASSISTANT_GENDER=female every call gets a female assistant: her name, the Governor naming her, the female voice', async () => {
     const savedEngine = voice.assistantEngine;
@@ -592,7 +696,7 @@ describe('voice-local: a whole call over AudioSocket', () => {
         const users = last.filter((m) => m.role === 'user').map((m) => m.content);
         expect(users).toEqual(["I'm calling you from Rantya, Kabong ward."]);
         // Exactly one reply was spoken, for the whole answer (the acknowledgements put on disk are not replies).
-        const replies = assistant.said.slice(before).filter((t) => ![...ACKS, HOLDING_LINE].includes(t));
+        const replies = assistant.said.slice(before).filter((t) => !ALL_FILLERS.includes(t));
         expect(replies).toEqual(['Thank you. Which ward is that in?']);
         // And the model was asked once for the first half (dropped) and once for the whole: never answered twice.
         expect(seen.length).toBeLessThanOrEqual(2);
@@ -851,7 +955,7 @@ describe('voice-local: parts', () => {
     expect(speakable('Your reference is **48213**.')).toBe('Your reference is 48213.');
     expect(speakable('Let me check... one moment.')).toBe('Let me check, one moment.');
     expect(speakable('Thank you, Steven.')).toBe('Thank you, Steven.');
-    expect(ACKS.every((a) => a.split(/\s+/).length >= 2)).toBe(true);
+    expect(ALL_FILLERS.every((a) => a.split(/\s+/).length >= 2)).toBe(true);
   });
 
   it('lets the first piece of a reply end at a comma, so the caller hears it sooner', () => {
@@ -924,7 +1028,7 @@ describe('voice-local: parts', () => {
     const lines = assistantStaticLines(org);
     expect(lines).toContain('To help us resolve your issue and follow up with you, this call is being recorded and your personal details will be logged into our citizen support system.');
     expect(lines).toContain('How may I help you today?');
-    for (const t of [...ACKS, HOLDING_LINE]) expect(lines).toContain(t);
+    for (const t of ALL_FILLERS) expect(lines).toContain(t);
     expect(lines.some((t) => /virtual assistant|Gwaman|Chundung|\{/.test(t))).toBe(false);
   });
 

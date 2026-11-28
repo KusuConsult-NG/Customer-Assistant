@@ -223,7 +223,21 @@ Recordings and records are stored on MTN Cloud in Nigeria. See `docs/reliability
 
 ## 12. Production monitoring report
 
-**Not operational.** Required: an external uptime and TLS monitor, plus alerts on `failed_over` calls, provider 429/402 errors, backup failure, disk, and database. See `USER_ACTIONS_REQUIRED.md` Action 6.
+**Built; operational once `MONITOR_TOKEN` is set.**
+
+- **The outside monitor** (`.github/workflows/production-monitor.yml`) runs every 5 minutes on GitHub. It checks the site, the API, the database, the phone line state and TLS. On a failure it opens a GitHub issue labelled `production-alert`, and closes it on recovery.
+- **The System Health page** (owners and administrators) shows its reports together with the server's own checks: providers, failovers, the waiting room, backups and disk.
+
+To connect the two, the same secret goes on the server and on GitHub:
+1. On the server, in `deploy/single-server`, set a new random token in `server.env`. This prints nothing:
+   `T=$(openssl rand -hex 24); sudo sed -i '/^MONITOR_TOKEN=/d' server.env; echo "MONITOR_TOKEN=$T" | sudo tee -a server.env >/dev/null`
+2. Recreate the api so it reads the token. **This ends any call in progress.**
+   `sudo docker compose --env-file server.env -f docker-compose.yml up -d api`
+3. Show the token once, on your own screen only (never paste it anywhere else): `sudo grep '^MONITOR_TOKEN=' server.env`
+4. On GitHub: repository Settings → Secrets and variables → Actions → New repository secret. Name `MONITOR_TOKEN`; value: the token, without the `MONITOR_TOKEN=` part.
+5. On GitHub: Actions → "Production monitor" → Run workflow. Within a minute the page shows "Last check: just now — all OK".
+
+Still owed (Action 6): billing alerts at the providers, and a second monitor outside GitHub if GitHub itself is unavailable.
 
 ## 13. Subscription and financial requirements
 

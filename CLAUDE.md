@@ -14,7 +14,7 @@ Read and obey **`AGENTS.md`** in full before making any code, infrastructure, or
   - Keep Spitch punctuation stripping (no spoken `"full stop"` / `"comma"`).
   - Keep `SpitchTts` semaphore + circuit breaker (`spitchCircuitState()` fast-fail in `LocalVoiceService.register()`).
   - Never cache citizen PII in `tts-cache` (`isCacheable()`).
-  - Keep `LOCAL_VOICE_ACK_AFTER_MS=0` in production and avoid filler lookup-bridge prompts.
+  - Fillers only from `voice-local/fillers.ts` (owner-approved 28 Nov 2026): never repeated in a call, no warm line after distress; never add lookup-bridge phrases to the model's instructions.
 - [ ] **Protect Docker builds & secrets:** Never commit `server.env`, `bridge.env`, or credentials. Keep `deploy/single-server/backups` and `deploy/single-server/server.env` in `.dockerignore`.
 - [ ] **Verify before claiming done:** Run `npm --workspace=@ace/api run build`, Jest regression tests, and confirm **100% green GitHub Actions CI** before recommending deployment or live test calls.
 - [ ] **Honest reporting:** Never fabricate test outputs, load numbers, or vendor SLA claims. Distinguish directly verified facts from items requiring user or vendor confirmation (see `docs/reliability/USER_ACTIONS_REQUIRED.md`).

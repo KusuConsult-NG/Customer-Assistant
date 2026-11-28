@@ -26,7 +26,7 @@ import { LocalVoiceService } from '../src/voice-local/local-voice.service';
 import { rms, wavFile } from '../src/voice-local/pcm';
 import type { LlmEvent } from '../src/voice-local/llm';
 import { SpitchTts, type SpeechEngine } from '../src/voice-local/tts';
-import { ACKS, HOLDING_LINE } from '../src/voice-local/voice-session';
+import { ALL_FILLERS } from '../src/voice-local/voice-session';
 import { TtsCache } from '../src/voice-local/tts-cache';
 import type { SttEvents } from '../src/voice-local/stt';
 
@@ -239,7 +239,7 @@ run('voice-local against a real Asterisk', () => {
     // Nothing dropped: the speech the caller's side recorded is as long as
     // every sentence we synthesised (the Governor's line is the 1 s tone).
     // The acknowledgements are put on disk after the opening but only played when a reply is slow.
-    const notPlayed = [...ACKS, HOLDING_LINE].map((t) => asSent.spitchText(t));
+    const notPlayed = ALL_FILLERS.map((t) => asSent.spitchText(t));
     const played = spoken.filter((t) => !notPlayed.includes(t));
     const expectedSpeechSecs = played.reduce((n, t) => n + t.split(/\s+/).length * SECS_PER_WORD, 0);
     const sentSpeechSecs = sent.filter((f) => f.loud).length * 0.02;
