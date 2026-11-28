@@ -1,5 +1,6 @@
 import { FRAME_BYTES, FRAME_MS } from './audiosocket';
 import { CallRecorder, forPlayback, rms, silence, toFrames } from './pcm';
+import { ALL_FILLERS, LOOKUP_LINES, ackPool, isDistress, pickFiller, withoutEchoedAck } from './fillers';
 import { SentenceSplitter, type ChatMessage, type LlmEvent, type ToolCall } from './llm';
 import type { CachedSpeech } from './tts';
 import type { SttFactory, SttStream } from './stt';
@@ -65,23 +66,25 @@ export interface SessionSetup {
 export const SILENCE_NUDGE_MS = 12_000;
 /** Matches the ElevenLabs agent's own ceiling (elevenlabs-contracts.ts). */
 export const SILENCE_HANGUP_MS = 180_000;
-/** A tool slower than this gets a spoken holding line (only if no ack was already played). */
-const TOOL_FILLER_MS = 2_400;
+/** A lookup or booking slower than this gets a spoken line from LOOKUP_LINES (one per turn). */
+export const TOOL_FILLER_MS = 1_500;
 /**
- * No reply audio this long after the caller finished: say a single short
- * acknowledgement from disk so long lookups never feel like dead air.
- * High enough (2.4 s) that normal replies speak directly without robotic fillers.
+ * No reply audio this long after the caller finished: one short line from
+ * ACK_LINES, played from disk (fillers.ts). The owner approved fillers on
+ * 28 Nov 2026 after the silence after a caller measured 3–4 s; the rule
+ * against them (RC-02) was about the same two phrases on every turn plus the
+ * model saying its own, which the varied, never-repeated lines replace.
+ * LOCAL_VOICE_ACK_AFTER_MS=0 switches them off.
  */
-export const ACK_AFTER_MS = 1_400;
+export const ACK_AFTER_MS = 700;
 function ackAfterMs(): number {
   const raw = process.env.LOCAL_VOICE_ACK_AFTER_MS?.trim();
   if (raw === '0' || raw === 'off' || raw === 'false') return 0;
   const n = Number(raw);
   return Number.isFinite(n) && n >= 200 ? n : ACK_AFTER_MS;
 }
-// Two words at least: Spitch rendered a bare "Okay." as 0.09 s of silence.
-export const ACKS = ['One second, please.', 'Just a moment.'];
-export const HOLDING_LINE = 'One moment, please.';
+// The lines themselves, and how each is chosen: fillers.ts.
+export { ALL_FILLERS } from './fillers';
 /** After the caller carries on speaking: how long to wait for the rest of their words before answering what was said. */
 export const CONTINUATION_WAIT_MS = 2_500;
 /**
@@ -242,8 +245,12 @@ export class VoiceSession {
   private loudSince = 0;
   private turnFirstAudio = 0;
   private ackTimer: NodeJS.Timeout | null = null;
-  private ackIndex = 0;
   private ackPlayedThisTurn = false;
+  private lookupLinePlayedThisTurn = false;
+  /** Every filler said in this call, in order: none is repeated (fillers.ts). */
+  private fillersSaid: string[] = [];
+  /** False once the caller has mentioned distress: from then on, plain acknowledgements only. */
+  private calm = true;
   /** Where the caller's words for the turn being answered sit (message and transcript), or -1 for a silence check. */
   private turnUserMessage = -1;
   private turnUserTranscript = -1;
@@ -313,12 +320,12 @@ export class VoiceSession {
     } catch (err: any) {
       return this.fail(`opening: ${err?.message ?? err}`);
     }
-    // The acknowledgements and holding line are only useful if they are
-    // instant, so they are put on disk now (once per voice, ever) and only
-    // ever PLAYED from disk.
-    for (const t of [...ACKS, HOLDING_LINE]) {
-      if (!this.deps.assistantVoice.peek(t)) void this.deps.assistantVoice.speak(t, { alwaysCache: true }).catch(() => undefined);
-    }
+    // Fillers are only useful if they are instant, so they are only ever
+    // PLAYED from disk. The prerender puts them all there; one still missing
+    // is made here, ONE per call, so a fresh server does not queue a dozen
+    // syntheses in front of this call's replies (Spitch allows 2 at once).
+    const missing = ALL_FILLERS.find((t) => !this.deps.assistantVoice.peek(t));
+    if (missing) void this.deps.assistantVoice.speak(missing, { alwaysCache: true }).catch(() => undefined);
   }
 
   /** Still answering, or still playing: the conversation check waits for this before the next caller line. */
@@ -401,6 +408,7 @@ export class VoiceSession {
   }
 
   private onFinal(text: string, endOfTurn: boolean, silenceMs?: number): void {
+    if (text && this.calm && isDistress(text)) this.calm = false;
     if (text) {
       this.finals++;
       this.heard.push(text);
@@ -548,20 +556,36 @@ export class VoiceSession {
     this.turnFirstText = 0;
     this.turnFirstAudio = 0;
     this.ackPlayedThisTurn = false;
+    this.lookupLinePlayedThisTurn = false;
     if (this.ackTimer) clearTimeout(this.ackTimer);
     const delay = ackAfterMs();
     if (delay <= 0) return;
     this.ackTimer = setTimeout(() => {
       this.ackTimer = null;
       if (this.turnFirstAudio || this.outcome || this.playQueue.length || this.ackPlayedThisTurn) return;
-      const text = ACKS[this.ackIndex++ % ACKS.length];
-      const clip = this.deps.assistantVoice.peek(text);
-      if (!clip) return;
+      if (this.inGreeting()) return;
+      const text = this.playFiller(ackPool(this.calm));
+      if (!text) return;
       this.ackPlayedThisTurn = true;
-      this.enqueue(forPlayback(clip));
       this.deps.log('voice_local_ack', { text, ms: this.now() - this.turnStartedAt });
     }, delay);
     this.ackTimer.unref?.();
+  }
+
+  /** One filler from `pool`, from disk, never one already said in this call. Null when none is on disk. */
+  private playFiller(pool: readonly string[]): string | null {
+    const unavailable = pool.filter((t) => !this.deps.assistantVoice.peek(t));
+    const text = pickFiller(
+      pool.filter((t) => !unavailable.includes(t)),
+      this.fillersSaid,
+    );
+    const clip = text ? this.deps.assistantVoice.peek(text) : null;
+    if (!text || !clip) return null;
+    this.fillersSaid.push(text);
+    this.enqueue(forPlayback(clip));
+    // A breath between the filler and the reply that follows it.
+    this.enqueue(silence(SENTENCE_GAP_MS));
+    return text;
   }
 
   private interrupt(heard = ''): void {
@@ -622,7 +646,9 @@ export class VoiceSession {
         let calls: ToolCall[] = [];
         const held: string[] = [];
         const spokenParts: string[] = [];
-        const emit = (sentence: string) => {
+        const emit = (raw: string) => {
+          // After a filler, the reply does not open with the same "Thank you." again.
+          const sentence = this.fillersSaid.length && !this.spokenThisTurn && !spokenParts.length && (this.ackPlayedThisTurn || this.lookupLinePlayedThisTurn) ? withoutEchoedAck(raw) : raw;
           if (!wrote && isSaveClaim(sentence)) held.push(sentence);
           else {
             spokenParts.push(sentence);
@@ -797,15 +823,16 @@ export class VoiceSession {
         allOk = false;
       }
       args = guard.args;
-      // A slow lookup gets a short spoken holding line — only when fillers are enabled and at most once per turn.
+      // A slow lookup or booking gets one line from LOOKUP_LINES per turn,
+      // only when fillers are on and nothing is playing.
       const filler =
         ackAfterMs() > 0
           ? setTimeout(() => {
-              if (this.ackPlayedThisTurn) return;
-              const clip = this.deps.assistantVoice.peek(HOLDING_LINE);
-              if (!signal.aborted && this.playQueue.length === 0 && clip) {
-                this.ackPlayedThisTurn = true;
-                this.enqueue(forPlayback(clip));
+              if (this.lookupLinePlayedThisTurn || signal.aborted || this.playQueue.length > 0) return;
+              const text = this.playFiller(LOOKUP_LINES);
+              if (text) {
+                this.lookupLinePlayedThisTurn = true;
+                this.deps.log('voice_local_lookup_line', { text, tool: call.function.name });
               }
             }, TOOL_FILLER_MS)
           : null;

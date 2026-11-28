@@ -38,7 +38,7 @@ import { assistantGenderFromEnv, assistantTtsFromEnv, CachedSpeech, ElevenLabsTt
 import { TtsCache } from './tts-cache';
 import { clipCheckFromEnv } from './speech-check';
 import { WELCOME_DEFAULT } from '../agent-tools/caller-profile';
-import { ACKS, HOLDING_LINE, openingSegments, openingSentences, spokenParts } from './voice-session';
+import { ALL_FILLERS, openingSegments, openingSentences, spokenParts } from './voice-session';
 import { SentenceSplitter } from './llm';
 
 /** A moment in each greeting period at the agency's clock (Lagos is UTC+1 with no DST). */
@@ -103,7 +103,7 @@ export function assistantStaticLines(org: AgentOrganization): string[] {
   const a = sentences(sample('Gwaman'));
   const b = sentences(sample('Chundung'));
   const shared = [...a].filter((t) => b.has(t) && !/\{\{|\{[a-z]+\}/.test(t));
-  return [...new Set([...shared, WELCOME_DEFAULT, ...ACKS, HOLDING_LINE])];
+  return [...new Set([...shared, WELCOME_DEFAULT, ...ALL_FILLERS])];
 }
 
 /**

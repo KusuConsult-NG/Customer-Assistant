@@ -27,7 +27,7 @@ import { streamChat, voiceModel } from './llm';
 import type { SttEvents } from './stt';
 import { CachedSpeech, type SpeechEngine } from './tts';
 import { localToolDefinitions } from './voice-tools';
-import { ACKS, HOLDING_LINE, VoiceSession, WRITE_TOOLS } from './voice-session';
+import { ALL_FILLERS, VoiceSession, WRITE_TOOLS } from './voice-session';
 
 export interface Turn {
   caller: string;
@@ -622,7 +622,7 @@ export async function runScenario(
   const settleMs = opts.settleMs ?? 600;
   await session.start();
   await settle(session, settleMs);
-  const notReplies = new Set([...ACKS, HOLDING_LINE]);
+  const notReplies = new Set(ALL_FILLERS);
   const turns: Turn[] = [];
   for (const line of sc.lines) {
     if (session.outcome) break;
