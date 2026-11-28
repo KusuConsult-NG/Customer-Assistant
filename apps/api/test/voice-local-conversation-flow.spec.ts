@@ -19,7 +19,7 @@ import { callSystemPrompt } from '../src/voice-local/call-setup';
 import { scriptLines } from '../src/voice-local/prerender';
 import { callSummaryRequest, NO_CALLER_SPEECH_SUMMARY } from '../src/voice-local/local-voice.service';
 import { parseSampleArgs, renderVoiceSamples, SAMPLE_SENTENCE, SPITCH_VOICES } from '../src/voice-local/voice-samples';
-import { voiceModel } from '../src/voice-local/llm';
+import { streamChat, voiceModel } from '../src/voice-local/llm';
 import { parsePls } from '../src/voice-local/pronunciations-export';
 import { pronounced, PRONUNCIATIONS, pronunciationsFromEnv } from '../src/voice-local/pronounce';
 import { DEFAULT_SENTENCE, parseTakeArgs, renderTakes, takeTexts } from '../src/voice-local/pronunciation-takes';
@@ -953,4 +953,35 @@ describe('multilingual phone line: English, Hausa (Amina), and Nigerian Pidgin (
 
     await session.finish('completed');
   }, 15_000);
+
+  it('sends reasoning_effort="none" for gemini-* models and omits it for OpenAI models', async () => {
+    const savedModel = process.env.LOCAL_VOICE_LLM_MODEL;
+    const savedKey = process.env.OPENAI_API_KEY;
+    process.env.OPENAI_API_KEY = 'test-key';
+    const bodies: any[] = [];
+    const fakeFetch = (async (_url: any, init: any) => {
+      bodies.push(JSON.parse(init.body));
+      const enc = new TextEncoder();
+      const stream = new ReadableStream({
+        start(c) {
+          c.enqueue(enc.encode('data: {"choices":[{"delta":{"content":"Hi"}}]}\n\ndata: [DONE]\n\n'));
+          c.close();
+        },
+      });
+      return new Response(stream, { status: 200 });
+    }) as any;
+    try {
+      process.env.LOCAL_VOICE_LLM_MODEL = 'gemini-3.8-flash';
+      for await (const _ of streamChat([{ role: 'user', content: 'hi' }], [], new AbortController().signal, fakeFetch)) { /* drain */ }
+      process.env.LOCAL_VOICE_LLM_MODEL = 'gpt-4o';
+      for await (const _ of streamChat([{ role: 'user', content: 'hi' }], [], new AbortController().signal, fakeFetch)) { /* drain */ }
+      expect(bodies[0].reasoning_effort).toBe('none');
+      expect(bodies[1].reasoning_effort).toBeUndefined();
+    } finally {
+      if (savedModel === undefined) delete process.env.LOCAL_VOICE_LLM_MODEL;
+      else process.env.LOCAL_VOICE_LLM_MODEL = savedModel;
+      if (savedKey === undefined) delete process.env.OPENAI_API_KEY;
+      else process.env.OPENAI_API_KEY = savedKey;
+    }
+  });
 });

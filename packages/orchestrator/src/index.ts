@@ -585,6 +585,7 @@ export class QdrantRAGService {
       body: JSON.stringify({
         model: EMBEDDING_MODEL(),
         input: query,
+        dimensions: EMBEDDING_DIMENSIONS(),
       }),
     });
 
@@ -740,7 +741,7 @@ export class QdrantRAGService {
         Authorization: `Bearer ${this.openAiKey}`,
         'Content-Type': 'application/json',
       },
-      body: JSON.stringify({ model: EMBEDDING_MODEL(), input: inputs }),
+      body: JSON.stringify({ model: EMBEDDING_MODEL(), input: inputs, dimensions: EMBEDDING_DIMENSIONS() }),
     });
 
     if (!res.ok) {
