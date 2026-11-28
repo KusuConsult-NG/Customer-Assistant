@@ -64,6 +64,42 @@ export interface SessionSetup {
   opening: string;
   /** Words that identify this caller (their name): never written to the speech cache. */
   personal: string[];
+  /** The opening asks the caller's language (call-setup LANGUAGE_QUESTION); their answer is heard here, in code. */
+  askLanguage?: boolean;
+  /** Said once the caller chooses English: what the opening would have ended with ("How may I help you today?"). */
+  welcome?: string;
+}
+
+/**
+ * The language a caller names in answer to "Which language would you
+ * prefer: English, Hausa, or Pidgin?", heard by ENGLISH recognition (the call
+ * starts in English), with Deepgram's usual mishearings ("Pidgin" as
+ * "pigeon"). A short reply naming one is the choice ("Hausa", "Pidgin
+ * please"). In a longer one it counts only when asked for ("in Hausa",
+ * "speak Pidgin", "Hausa please"), so "a broken pipe" or "Hausa quarters" in
+ * a report is not a choice. Pidgin first: "Pidgin English" is Pidgin. Null
+ * when no language was chosen.
+ */
+const LANG_WORDS: Array<[CallLanguage, string]> = [
+  ['pcm', 'pidgin|pigin|pidgen|pidgeon|pigeon|pijin|broken english|naija'],
+  ['ha', 'hausa|housa|hausar|haussa'],
+  ['en', 'english|inglish|turanci'],
+];
+export function languageChoice(said: string): CallLanguage | null {
+  const t = said.toLowerCase().replace(/[^a-z' ]+/g, ' ');
+  const short = onlyAChoice(said);
+  for (const [lang, words] of LANG_WORDS) {
+    if (!new RegExp(`\\b(${words})\\b`).test(t)) continue;
+    if (short) return lang;
+    const asked = new RegExp(`\\b(speak|speaking|talk|reply|answer|use|prefer|choose|want|yarn)( to)?( in| for| with)?( the)? (${words})\\b|\\b(${words})( language)? (please|abeg)\\b|\\b(${words}) language\\b`);
+    if (asked.test(t)) return lang;
+  }
+  return null;
+}
+
+/** A reply that is only the choice ("Hausa", "English please", "I prefer Pidgin"), not the choice plus a reason for calling. */
+export function onlyAChoice(said: string): boolean {
+  return said.trim().split(/\s+/).filter(Boolean).length <= 6;
 }
 
 /** Long enough for a caller to think; the prompt asks twice before end_call. */
@@ -207,6 +243,8 @@ export class VoiceSession {
   private messages: ChatMessage[] = [];
   private stt: SttStream | null = null;
   private activeLanguage: CallLanguage = 'en';
+  /** The opening asked the caller's language and their answer has not been heard yet. */
+  private awaitingLanguage = false;
   private activeSttLanguage: SttLanguage = 'en';
   private playQueue: Buffer[] = [];
   private playedFrames = 0;
@@ -358,6 +396,7 @@ export class VoiceSession {
   /** Connect recognition, speak the opening. Resolves once the call is live. */
   async start(): Promise<void> {
     this.messages = [{ role: 'system', content: this.setup.systemPrompt }];
+    this.awaitingLanguage = this.setup.askLanguage === true;
     try {
       this.stt = await this.deps.stt(this.sttEvents(), { language: this.activeSttLanguage });
     } catch (err: any) {
@@ -549,6 +588,13 @@ export class VoiceSession {
       void this.respond();
       return;
     }
+    if (this.awaitingLanguage && !this.responding) {
+      this.transcript.push({ role: 'user', message: said, atSecs: this.secs() });
+      void this.answerLanguageQuestion(said);
+      return;
+    }
+    // Spoke over a reply instead (a "still there?" check): the question is not answered now, and is not asked again.
+    this.awaitingLanguage = false;
     this.transcript.push({ role: 'user', message: said, atSecs: this.secs() });
     if (this.responding) {
       // They spoke while we were still answering. Their words go into the
@@ -565,6 +611,48 @@ export class VoiceSession {
     this.turnUserTranscript = this.transcript.length - 1;
     this.beginTurnClock();
     void this.respond();
+  }
+
+  /**
+   * The caller's answer to the opening's language question, heard in code so
+   * it works on every call (left to the model, it was skipped). Hausa or
+   * Pidgin: recognition, voice and the model switch, and the model asks how
+   * it can help in that language. English alone: the welcome the opening
+   * would have said, straight from the voice. No language named, or a choice
+   * with their reason for calling: an ordinary turn, answered in the language
+   * chosen (English if none).
+   */
+  private async answerLanguageQuestion(said: string): Promise<void> {
+    this.awaitingLanguage = false;
+    const lang = languageChoice(said);
+    const asTurn = (note?: string) => {
+      if (note) this.messages.push({ role: 'user', content: note });
+      this.messages.push({ role: 'user', content: said });
+      this.turnUserMessage = this.messages.length - 1;
+      this.turnUserTranscript = this.transcript.length - 1;
+      this.beginTurnClock();
+      void this.respond();
+    };
+    this.deps.log('voice_local_language_answer', { chose: lang ?? 'none', words: said.split(/\s+/).length });
+    if (!lang) return asTurn();
+    if (lang !== 'en') await this.switchCallLanguage(lang);
+    if (this.outcome) return;
+    const name = lang === 'ha' ? 'Hausa' : lang === 'pcm' ? 'Nigerian Pidgin' : 'English';
+    if (!onlyAChoice(said)) return asTurn(`[The caller chose ${name} for this call. Reply only in ${name} from now on.]`);
+    if (lang !== 'en') {
+      return asTurn(`[The caller chose ${name} for this call. Reply only in ${name} from now on. Thank them briefly and ask how you can help them today, in ${name}.]`);
+    }
+    // English: the welcome, said by the line itself (no model round trip).
+    const welcome = this.setup.welcome?.trim() || 'How may I help you today?';
+    this.messages.push({ role: 'user', content: said });
+    this.messages.push({ role: 'assistant', content: welcome });
+    this.transcript.push({ role: 'agent', message: welcome, atSecs: this.secs() });
+    try {
+      const r = await this.activeVoice().speak(pronounced(welcome), { personal: this.setup.personal });
+      if (!this.outcome) this.enqueue(forPlayback(r.audio));
+    } catch (err: any) {
+      this.fail(`speech: ${err?.message ?? err}`);
+    }
   }
 
   /** The opening is still playing and has not yet reached its question. */
@@ -586,6 +674,10 @@ export class VoiceSession {
     const text = held.join(' ').trim();
     if (isGreetingReply(text)) {
       this.deps.log('voice_local_greeting_reply_ignored', { text: text.slice(0, 80) });
+      return;
+    }
+    if (this.awaitingLanguage && languageChoice(text)) {
+      void this.answerLanguageQuestion(text);
       return;
     }
     this.messages.push({ role: 'user', content: `(Said while the greeting was still playing, before you asked your question:) ${text}` });

@@ -143,6 +143,9 @@ beforeAll(async () => {
   delete process.env.SUPABASE_URL;
   delete process.env.SUPABASE_SERVICE_ROLE_KEY;
   process.env.LOCAL_VOICE_PIPELINE = '1';
+  // These calls test everything else about the line: the opening ends with
+  // "How may I help you today?" as before. The language question has its own test.
+  process.env.LOCAL_VOICE_ASK_LANGUAGE = '0';
   process.env.LOCAL_VOICE_SECRET = SECRET;
   process.env.DEEPGRAM_API_KEY = 'dg-test-key-not-used';
   process.env.OPENAI_API_KEY = process.env.OPENAI_API_KEY || 'sk-test-not-used-in-this-suite';
@@ -523,6 +526,105 @@ describe('voice-local: a whole call over AudioSocket', () => {
       pbx.stop();
     }
   }, 30_000);
+
+  it('the language question: Hausa and Pidgin switch the call in code, English gets the welcome at once, and a caller who skips it is answered', async () => {
+    const logged: string[] = [];
+    const spy = jest.spyOn((voice as any).log, 'log').mockImplementation((m: any) => void logged.push(String(m)));
+    const savedStt = voice.stt;
+    const savedLlm = voice.llm;
+    const sttLanguages: string[] = [];
+    process.env.LOCAL_VOICE_ASK_LANGUAGE = '1';
+    voice.stt = async (events, opts) => {
+      sttLanguages.push(opts?.language ?? 'en');
+      stt.events = events;
+      return { send: () => void stt.received++, close: () => undefined };
+    };
+    let calls: ChatMessage[][] = [];
+    let slow = 0;
+    voice.llm = async function* (messages): AsyncGenerator<LlmEvent> {
+      calls.push(messages.map((m) => ({ ...m })) as ChatMessage[]);
+      if (slow) await new Promise((r) => setTimeout(r, slow));
+      yield { type: 'text', delta: 'Ina kwana. Me zan iya taimaka maka da shi?' };
+    };
+    const lastUser = (m: ChatMessage[]) => m.filter((x) => x.role === 'user').map((x) => x.content as string);
+    const call = async (from: string, answer: string, then: (pbx: ReturnType<typeof asterisk>) => Promise<void>) => {
+      logged.length = 0;
+      sttLanguages.length = 0;
+      calls = [];
+      slow = 0;
+      const reg = await register(from);
+      const uuid = reg.text.split(' ')[1];
+      const pbx = asterisk(uuid);
+      try {
+        await until(() => stt.events !== null);
+        await until(() => pbx.played.length > 100 && pbx.played.slice(-70).every((f) => f.every((b) => b === 0)), 10_000);
+        stt.events!.onFinal(answer, true);
+        await then(pbx);
+      } finally {
+        pbx.hangUp();
+        pbx.stop();
+        stt.events = null;
+      }
+      return uuid;
+    };
+    try {
+      const hausaCall = await call('+2348031110051', 'Hausa.', async () => {
+        await until(() => logged.some((l) => l.startsWith('voice_local_language_switched')), 5_000);
+        await until(() => calls.length === 1, 5_000);
+        // Recognition reconnected in Hausa; the model was told the choice and asked to greet in Hausa.
+        expect(sttLanguages).toEqual(['en', 'ha']);
+        expect(JSON.parse(logged.find((l) => l.startsWith('voice_local_language_switched'))!.replace(/^[^{]*/, ''))).toMatchObject({ language: 'ha', stt: 'ha' });
+        expect(lastUser(calls[0]).slice(-2)).toEqual([
+          '[The caller chose Hausa for this call. Reply only in Hausa from now on. Thank them briefly and ask how you can help them today, in Hausa.]',
+          'Hausa.',
+        ]);
+        // No English filler on a Hausa call, however slow the reply.
+        await new Promise((r) => setTimeout(r, 600));
+        slow = 1_500;
+        stt.events!.onFinal('Hanyar mu ta lalace.', true);
+        await until(() => calls.length === 2, 5_000);
+        await new Promise((r) => setTimeout(r, 1_800));
+        expect(logged.some((l) => l.startsWith('voice_local_ack'))).toBe(false);
+      });
+      // What the caller heard: the opening ended with the approved question, not "How may I help you today?".
+      let heard = '';
+      for (let i = 0; i < 100 && !heard.includes('Which language'); i++) {
+        heard = (await prisma.callLog.findUnique({ where: { callSid: `local-${hausaCall}` } }))?.transcript ?? '';
+        if (!heard.includes('Which language')) await new Promise((r) => setTimeout(r, 100));
+      }
+      const opening = heard.split('\n')[0];
+      expect(opening).toContain('Which language would you prefer: English, Hausa, or Pidgin?');
+      expect(opening).not.toContain('How may I help you today?');
+
+      await call('+2348031110052', 'Pidgin please.', async () => {
+        await until(() => calls.length === 1, 5_000);
+        expect(sttLanguages).toEqual(['en']); // Pidgin is heard by the English recogniser
+        expect(lastUser(calls[0])[lastUser(calls[0]).length - 2]).toMatch(/^\[The caller chose Nigerian Pidgin for this call/);
+      });
+
+      await call('+2348031110053', 'English.', async () => {
+        await until(() => logged.some((l) => l.startsWith('voice_local_language_answer')), 5_000);
+        await until(() => assistant.said.includes('How may I help you today?') || assistant.said.slice(-3).some((t) => /How may I help you today/.test(t)), 5_000);
+        await new Promise((r) => setTimeout(r, 500));
+        expect(calls).toHaveLength(0); // said by the line itself: no model round trip
+        expect(sttLanguages).toEqual(['en']);
+        expect(logged.some((l) => l.startsWith('voice_local_language_switched'))).toBe(false);
+      });
+
+      await call('+2348031110054', 'I want to report a broken pipe in my street near the school.', async () => {
+        await until(() => calls.length === 1, 5_000);
+        // Not a choice: answered as the caller's first words, in English, with no note.
+        expect(lastUser(calls[0]).slice(-1)).toEqual(['I want to report a broken pipe in my street near the school.']);
+        expect(lastUser(calls[0]).some((t) => t.startsWith('[The caller chose'))).toBe(false);
+        expect(sttLanguages).toEqual(['en']);
+      });
+    } finally {
+      process.env.LOCAL_VOICE_ASK_LANGUAGE = '0';
+      voice.stt = savedStt;
+      voice.llm = savedLlm;
+      spy.mockRestore();
+    }
+  }, 120_000);
 
   it('with LOCAL_VOICE_ASSISTANT_GENDER=female every call gets a female assistant: her name, the Governor naming her, the female voice', async () => {
     const savedEngine = voice.assistantEngine;

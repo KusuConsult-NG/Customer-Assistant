@@ -59,6 +59,15 @@ export const SET_CALL_LANGUAGE_TOOL: OpenAiTool = {
  * books callbacks only (CONTACT_CENTRE_TOOLS). Every other agency gets every
  * catalog tool, as before.
  */
+/**
+ * A catalog description as the multilingual local line needs it: the
+ * catalog's "this call stays in English regardless" is for the ElevenLabs
+ * backup line, and here contradicted the line's own language rule.
+ */
+export function localDescription(text: string): string {
+  return text.replace(/\s*Recorded for officers only: this call stays in English regardless\./g, ' Recorded for officers.');
+}
+
 export function localToolDefinitions(opts: { contactCentre?: boolean } = {}): OpenAiTool[] {
   const catalog = agentToolCatalog({ baseUrl: 'http://local.invalid', authorization: 'local' });
   const names = opts.contactCentre ? LOCAL_TOOLS.filter((t) => CONTACT_CENTRE_TOOLS.has(t)) : LOCAL_TOOLS;
@@ -72,7 +81,8 @@ export function localToolDefinitions(opts: { contactCentre?: boolean } = {}): Op
         bound.add(key);
         continue;
       }
-      properties[key] = { type: prop.type, ...(prop.description ? { description: prop.description } : {}) };
+      const description = prop.description ? localDescription(String(prop.description)) : undefined;
+      properties[key] = { type: prop.type, ...(description ? { description } : {}) };
     }
     return {
       type: 'function' as const,

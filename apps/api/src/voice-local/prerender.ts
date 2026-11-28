@@ -38,6 +38,7 @@ import { assistantGenderFromEnv, assistantTtsFromEnv, CachedSpeech, ElevenLabsTt
 import { TtsCache } from './tts-cache';
 import { clipCheckFromEnv } from './speech-check';
 import { WELCOME_DEFAULT } from '../agent-tools/caller-profile';
+import { LANGUAGE_QUESTION } from './call-setup';
 import { ALL_FILLERS, openingSegments, openingSentences, spokenParts } from './voice-session';
 import { SentenceSplitter } from './llm';
 
@@ -103,7 +104,8 @@ export function assistantStaticLines(org: AgentOrganization): string[] {
   const a = sentences(sample('Gwaman'));
   const b = sentences(sample('Chundung'));
   const shared = [...a].filter((t) => b.has(t) && !/\{\{|\{[a-z]+\}/.test(t));
-  return [...new Set([...shared, WELCOME_DEFAULT, ...ALL_FILLERS])];
+  // The language question ends the opening in place of the welcome, which is then said after "English".
+  return [...new Set([...shared, WELCOME_DEFAULT, LANGUAGE_QUESTION, ...ALL_FILLERS])];
 }
 
 /**

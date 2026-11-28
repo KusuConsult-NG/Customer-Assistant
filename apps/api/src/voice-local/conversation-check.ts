@@ -22,7 +22,7 @@
  *   - a new caller: each detail saved as it is confirmed, never asked twice.
  */
 import { isPlateauStateOrg, TEAM_PERSONAS, type AgentOrganization, type TeamPersona } from '../agent-tools/agent-tool-catalog';
-import { callOpening, callSystemPrompt, type CallVariables } from './call-setup';
+import { askLanguageEnabled, callOpening, callSystemPrompt, callWelcome, type CallVariables } from './call-setup';
 import { streamChat, voiceModel } from './llm';
 import type { SttEvents } from './stt';
 import { CachedSpeech, type SpeechEngine } from './tts';
@@ -617,7 +617,7 @@ export async function runScenario(
         if (event === 'voice_local_failed_over') failure = String((data as any)?.reason ?? 'unknown');
       },
     },
-    { systemPrompt: callSystemPrompt(org, persona, sc.vars, now), opening: callOpening(org, persona, sc.vars, now), personal: [] },
+    { systemPrompt: callSystemPrompt(org, persona, sc.vars, now), opening: callOpening(org, persona, sc.vars, now, undefined, { askLanguage: askLanguageEnabled() }), personal: [], askLanguage: askLanguageEnabled(), welcome: callWelcome(org, persona, sc.vars, now) },
   );
   const settleMs = opts.settleMs ?? 600;
   await session.start();
