@@ -602,14 +602,20 @@ describe('voice-local: a whole call over AudioSocket', () => {
         expect(lastUser(calls[0])[lastUser(calls[0]).length - 2]).toMatch(/^\[The caller chose Nigerian Pidgin for this call/);
       });
 
-      await call('+2348031110053', 'English.', async () => {
+      const englishCall = await call('+2348031110053', 'English.', async () => {
         await until(() => logged.some((l) => l.startsWith('voice_local_language_answer')), 5_000);
-        await until(() => assistant.said.includes('How may I help you today?') || assistant.said.slice(-3).some((t) => /How may I help you today/.test(t)), 5_000);
-        await new Promise((r) => setTimeout(r, 500));
+        await new Promise((r) => setTimeout(r, 1_000));
         expect(calls).toHaveLength(0); // said by the line itself: no model round trip
         expect(sttLanguages).toEqual(['en']);
         expect(logged.some((l) => l.startsWith('voice_local_language_switched'))).toBe(false);
       });
+      // What was said, in order: the question, "English.", then the welcome the opening held back.
+      let said = '';
+      for (let i = 0; i < 100 && !/English\.[\s\S]*How may I help you today\?/.test(said); i++) {
+        said = (await prisma.callLog.findUnique({ where: { callSid: `local-${englishCall}` } }))?.transcript ?? '';
+        if (!/English\.[\s\S]*How may I help you today\?/.test(said)) await new Promise((r) => setTimeout(r, 100));
+      }
+      expect(said).toMatch(/Which language would you prefer: English, Hausa, or Pidgin\?[\s\S]*English\.[\s\S]*How may I help you today\?/);
 
       await call('+2348031110054', 'I want to report a broken pipe in my street near the school.', async () => {
         await until(() => calls.length === 1, 5_000);
