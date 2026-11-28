@@ -504,6 +504,24 @@ export function assistantTtsFromEnv(gender?: 'male' | 'female'): SpeechEngine | 
   return SpitchTts.fromEnv(gender) ?? YarnGptTts.fromEnv() ?? AzureTts.fromEnv() ?? OpenAiTts.fromEnv() ?? DeepgramTts.fromEnv();
 }
 
+/**
+ * Native Hausa Spitch TTS engine (defaults to `amina`, confirmed by ear on
+ * 28 Nov 2026; overridable via `SPITCH_HAUSA_VOICE`). Returns null when
+ * `SPITCH_API_KEY` is not configured.
+ */
+export function hausaTtsFromEnv(): SpeechEngine | null {
+  const key = process.env.SPITCH_API_KEY?.trim();
+  if (!key) return null;
+  return new SpitchTts({
+    key,
+    voice: process.env.SPITCH_HAUSA_VOICE?.trim() || 'amina',
+    language: 'ha',
+    url: process.env.SPITCH_API_URL?.trim() || undefined,
+    speed: speedFromEnv('SPITCH_SPEED'),
+    keepCommas: process.env.SPITCH_KEEP_COMMAS === '1',
+  });
+}
+
 export class ElevenLabsTts implements SpeechEngine {
   readonly name = 'elevenlabs';
   constructor(

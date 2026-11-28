@@ -22,7 +22,9 @@ export interface SttStream {
   close(): void;
 }
 
-export type SttFactory = (events: SttEvents) => Promise<SttStream>;
+export type SttLanguage = 'en' | 'ha';
+
+export type SttFactory = (events: SttEvents, opts?: { language?: SttLanguage }) => Promise<SttStream>;
 
 /**
  * The line's recognition model. nova-3, measured on the caller's side of four
@@ -41,11 +43,11 @@ export function localSttModel(): string {
  * utterance-end decide when the caller has finished a turn. Plateau's LGA
  * names are boosted, because phone ASR otherwise hears "Bokkos" as "books".
  */
-export function deepgramUrl(): string {
+export function deepgramUrl(language: SttLanguage = 'en'): string {
   const model = localSttModel();
   const params = new URLSearchParams({
     model,
-    language: 'en',
+    language,
     encoding: 'linear16',
     sample_rate: String(SAMPLE_RATE),
     channels: '1',
@@ -57,11 +59,15 @@ export function deepgramUrl(): string {
     vad_events: 'true',
   });
   // Keywords are a nova-2 feature; nova-3 calls the same thing keyterm.
-  const boostKey = model.startsWith('nova-3') ? 'keyterm' : 'keywords';
-  // A short, measured list: boosting community names put them into ordinary
-  // speech (plateau-vocabulary.ts, localLineRecognitionTerms).
-  for (const word of localLineRecognitionTerms()) {
-    params.append(boostKey, boostKey === 'keywords' ? `${word}:2` : word);
+  // English Plateau LGA boosts are only sent on English streams (Hausa nova-3
+  // has its own vocabulary and rejects or degrades on English-only keyterms).
+  if (language === 'en') {
+    const boostKey = model.startsWith('nova-3') ? 'keyterm' : 'keywords';
+    // A short, measured list: boosting community names put them into ordinary
+    // speech (plateau-vocabulary.ts, localLineRecognitionTerms).
+    for (const word of localLineRecognitionTerms()) {
+      params.append(boostKey, boostKey === 'keywords' ? `${word}:2` : word);
+    }
   }
   return deepgramListenUrl(params);
 }
@@ -107,10 +113,10 @@ export function dispatchDeepgram(msg: any, events: SttEvents): void {
   }
 }
 
-export const deepgramStt: SttFactory = async (events) => {
+export const deepgramStt: SttFactory = async (events, opts) => {
   const key = process.env.DEEPGRAM_API_KEY?.trim();
   if (!key) throw new Error('Speech recognition key is not set');
-  const ws = new WebSocket(deepgramUrl(), { headers: { Authorization: `Token ${key}` } });
+  const ws = new WebSocket(deepgramUrl(opts?.language ?? 'en'), { headers: { Authorization: `Token ${key}` } });
   await new Promise<void>((resolve, reject) => {
     const t = setTimeout(() => reject(new Error('Speech recognition did not connect within 5 s')), 5_000);
     ws.once('open', () => {

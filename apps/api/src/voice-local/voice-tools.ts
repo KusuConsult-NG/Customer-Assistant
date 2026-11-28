@@ -32,6 +32,28 @@ export const END_CALL_TOOL: OpenAiTool = {
   },
 };
 
+export const SET_CALL_LANGUAGE_TOOL: OpenAiTool = {
+  type: 'function',
+  function: {
+    name: 'set-call-language',
+    description:
+      'Switch the live phone call language once the caller chooses English ("en"), Hausa ("ha"), or Nigerian Pidgin ("pcm"). ' +
+      'For Hausa ("ha") this switches speech recognition to Hausa and the voice to Amina; for Pidgin ("pcm") and English ("en") it keeps Lucy. ' +
+      'Call ONLY when the caller clearly chooses or requests that language — never switch unprompted during an English conversation.',
+    parameters: {
+      type: 'object',
+      properties: {
+        language: {
+          type: 'string',
+          enum: ['en', 'ha', 'pcm'],
+          description: '"en" for English, "ha" for Hausa, "pcm" for Nigerian Pidgin.',
+        },
+      },
+      required: ['language'],
+    },
+  },
+};
+
 /**
  * `contactCentre`: the State contact centre's line, which takes reports and
  * books callbacks only (CONTACT_CENTRE_TOOLS). Every other agency gets every
@@ -65,7 +87,7 @@ export function localToolDefinitions(opts: { contactCentre?: boolean } = {}): Op
       },
     };
   });
-  return [...defs, END_CALL_TOOL];
+  return [...defs, SET_CALL_LANGUAGE_TOOL, END_CALL_TOOL];
 }
 
 /** Which catalog parameters are bound, and to what — read from the catalog, never restated. */

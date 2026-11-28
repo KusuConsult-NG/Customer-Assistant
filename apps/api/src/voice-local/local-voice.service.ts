@@ -32,6 +32,7 @@ import {
   assistantTtsFromEnv,
   CachedSpeech,
   ElevenLabsTts,
+  hausaTtsFromEnv,
   spitchCircuitState,
   SpitchTts,
   speedFromEnv,
@@ -403,6 +404,8 @@ export class LocalVoiceService implements OnModuleInit, OnModuleDestroy {
     const speechEngine = this.assistantEngine(persona.gender);
     if (!speechEngine) throw new Error('speech is not configured');
     const assistantVoice = this.spoken(speechEngine);
+    const hausaEngine = hausaTtsFromEnv();
+    const hausaVoice = hausaEngine ? this.spoken(hausaEngine) : null;
     const governorVoice = await this.governorVoice(reg.organizationId);
 
     const callerNumber = reg.callerNumber;
@@ -415,6 +418,7 @@ export class LocalVoiceService implements OnModuleInit, OnModuleDestroy {
         close: () => hangUp(socket),
         stt: this.stt,
         assistantVoice,
+        hausaVoice,
         governorVoice,
         llm: (m, t, s) => this.llm(m, t, s),
         warm: this.warmLlm,

@@ -2,8 +2,10 @@ import { FRAME_BYTES, FRAME_MS } from './audiosocket';
 import { CallRecorder, forPlayback, rms, silence, toFrames } from './pcm';
 import { SentenceSplitter, type ChatMessage, type LlmEvent, type ToolCall } from './llm';
 import type { CachedSpeech } from './tts';
-import type { SttFactory, SttStream } from './stt';
+import type { SttEvents, SttFactory, SttLanguage, SttStream } from './stt';
 import type { OpenAiTool } from './voice-tools';
+
+export type CallLanguage = 'en' | 'ha' | 'pcm';
 import { pronounced } from './pronounce';
 import { PLATEAU_LGAS } from '@ace/database';
 
@@ -42,6 +44,8 @@ export interface SessionDeps {
   close(): void;
   stt: SttFactory;
   assistantVoice: CachedSpeech;
+  /** Optional native Hausa voice (Spitch `amina`, language `ha`) used when the caller chooses Hausa. */
+  hausaVoice?: CachedSpeech | null;
   /** The Governor's voice for `<governor>` in the opening; null speaks it in the assistant's voice. */
   governorVoice: CachedSpeech | null;
   llm(messages: ChatMessage[], tools: OpenAiTool[], signal: AbortSignal): AsyncIterable<LlmEvent>;
@@ -199,6 +203,8 @@ export class VoiceSession {
   private readonly now: () => number;
   private messages: ChatMessage[] = [];
   private stt: SttStream | null = null;
+  private activeLanguage: CallLanguage = 'en';
+  private activeSttLanguage: SttLanguage = 'en';
   private playQueue: Buffer[] = [];
   private playedFrames = 0;
   private pump: NodeJS.Timeout | null = null;
@@ -284,16 +290,69 @@ export class VoiceSession {
     return Math.floor((this.now() - this.startedAt) / FRAME_MS);
   }
 
+  private sttEvents(): SttEvents {
+    return {
+      onInterim: (text) => this.onInterim(text),
+      onFinal: (text, end, silenceMs) => this.onFinal(text, end, silenceMs),
+      onUtteranceEnd: (silenceMs) => this.turnEnded({ by: 'utterance_end', silenceMs }),
+      onError: (err) => this.fail(`speech recognition: ${err.message}`),
+    };
+  }
+
+  private activeVoice(): CachedSpeech {
+    return this.activeLanguage === 'ha' && this.deps.hausaVoice ? this.deps.hausaVoice : this.deps.assistantVoice;
+  }
+
+  private async switchCallLanguage(raw: unknown): Promise<Record<string, unknown>> {
+    const val = String(raw ?? '').trim().toLowerCase();
+    const lang: CallLanguage | null =
+      val === 'ha' || val === 'hausa'
+        ? 'ha'
+        : val === 'pcm' || val === 'pidgin' || val === 'pigin'
+          ? 'pcm'
+          : val === 'en' || val === 'english'
+            ? 'en'
+            : null;
+    if (!lang) {
+      return { ok: false, message: 'Supported languages are "en" (English), "ha" (Hausa), and "pcm" (Nigerian Pidgin).' };
+    }
+    this.activeLanguage = lang;
+    const targetStt: SttLanguage = lang === 'ha' ? 'ha' : 'en';
+    if (targetStt !== this.activeSttLanguage && !this.outcome) {
+      try {
+        const next = await this.deps.stt(this.sttEvents(), { language: targetStt });
+        const prev = this.stt;
+        this.stt = next;
+        this.activeSttLanguage = targetStt;
+        try {
+          prev?.close();
+        } catch {
+          /* already closed */
+        }
+      } catch (err: any) {
+        this.deps.log('voice_local_stt_switch_failed', { to: targetStt, error: String(err?.message ?? err) });
+      }
+    }
+    const label = lang === 'ha' ? 'Hausa' : lang === 'pcm' ? 'Pidgin' : 'English';
+    void this.deps.runTool('update-caller-profile', { preferredLanguage: label }).catch(() => undefined);
+    this.deps.log('voice_local_language_switched', { language: lang, stt: this.activeSttLanguage, voice: lang === 'ha' && this.deps.hausaVoice ? 'hausa' : 'assistant' });
+    return {
+      ok: true,
+      language: lang,
+      message:
+        lang === 'ha'
+          ? 'Switched to Hausa (Amina voice, Hausa recognition). Continue the call warmly in natural Northern Nigerian Hausa without putting a full stop mid-thought after Jihar Filato.'
+          : lang === 'pcm'
+            ? 'Switched to Nigerian Pidgin (Lucy voice). Continue the call warmly in natural, respectful Nigerian Pidgin.'
+            : 'Continuing in English (Lucy voice).',
+    };
+  }
+
   /** Connect recognition, speak the opening. Resolves once the call is live. */
   async start(): Promise<void> {
     this.messages = [{ role: 'system', content: this.setup.systemPrompt }];
     try {
-      this.stt = await this.deps.stt({
-        onInterim: (text) => this.onInterim(text),
-        onFinal: (text, end, silenceMs) => this.onFinal(text, end, silenceMs),
-        onUtteranceEnd: (silenceMs) => this.turnEnded({ by: 'utterance_end', silenceMs }),
-        onError: (err) => this.fail(`speech recognition: ${err.message}`),
-      });
+      this.stt = await this.deps.stt(this.sttEvents(), { language: this.activeSttLanguage });
     } catch (err: any) {
       return this.fail(`speech recognition: ${err?.message ?? err}`);
     }
@@ -773,6 +832,18 @@ export class VoiceSession {
         this.messages.push({ role: 'tool', tool_call_id: call.id, content: '{"ok":true,"message":"The call will end now."}' });
         continue;
       }
+      if (call.function.name === 'set-call-language') {
+        let langArg: unknown;
+        try {
+          langArg = JSON.parse(call.function.arguments || '{}')?.language;
+        } catch {
+          langArg = undefined;
+        }
+        const res = await this.switchCallLanguage(langArg);
+        if (res.ok === false) allOk = false;
+        this.messages.push({ role: 'tool', tool_call_id: call.id, content: JSON.stringify(res) });
+        continue;
+      }
       let args: Record<string, any> = {};
       try {
         args = JSON.parse(call.function.arguments || '{}');
@@ -884,7 +955,7 @@ export class VoiceSession {
   private sayPart(text: string, clause: boolean, signal: AbortSignal): void {
     if (this.turnStartedAt && !this.turnFirstSentence) this.turnFirstSentence = this.now();
     this.turnPendingSynths++;
-    const synth = this.deps.assistantVoice.speak(pronounced(text), { personal: this.setup.personal, signal }).catch((err: any) => {
+    const synth = this.activeVoice().speak(pronounced(text), { personal: this.setup.personal, signal }).catch((err: any) => {
       if (!signal.aborted) this.fail(`speech: ${err?.message ?? err}`);
       return null;
     });

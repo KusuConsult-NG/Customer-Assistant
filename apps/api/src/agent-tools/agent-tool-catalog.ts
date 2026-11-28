@@ -1133,6 +1133,7 @@ export const CONTACT_CENTRE_TOOLS: ReadonlySet<string> = new Set([
   'create-ticket',
   'request-callback',
   'search-knowledge',
+  'set-call-language',
   'end_call',
 ]);
 
