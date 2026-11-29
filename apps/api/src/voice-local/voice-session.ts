@@ -123,12 +123,20 @@ export function welcomeFor(lang: CallLanguage, defaultWelcome?: string): string 
  */
 export function farewellFor(lang: CallLanguage): string {
   if (lang === 'ha') {
-    return "Mun gode da kiranka zuwa Cibiyar Tuntuɓar Jama'a ta Gwamnatin Jihar Filato kuma muna yi maka fatan alheri. Sai an jima.";
+    return "Mun gode da kiranka zuwa Cibiyar Tuntuɓar Jama'a ta Gwamnatin Jihar Filato. Muna yi maka fatan alheri, sai an jima.";
   }
   if (lang === 'pcm') {
     return 'Thank you well well as you call Plateau State Government Citizen Contact Centre. We wish you a fine day. Bye-bye.';
   }
   return 'Thank you for calling the Plateau State Government Citizen Contact Centre. We wish you a pleasant day. Goodbye.';
+}
+
+/** Split a short multi-sentence clip (welcome / farewell) so each sentence renders cleanly with a natural pause between sentences. */
+export function clipSentences(text: string): string[] {
+  return text
+    .split(/(?<=[.!?])\s+/)
+    .map((s) => s.trim())
+    .filter(Boolean);
 }
 
 /** Long enough for a caller to think; the prompt asks twice before end_call. */
@@ -682,8 +690,13 @@ export class VoiceSession {
     this.messages.push({ role: 'assistant', content: welcome });
     this.transcript.push({ role: 'agent', message: welcome, atSecs: this.secs() });
     try {
-      const r = await this.activeVoice().speak(pronounced(welcome, undefined, lang), { personal: this.setup.personal });
-      if (!this.outcome) this.enqueue(forPlayback(r.audio));
+      const parts = clipSentences(welcome);
+      for (let i = 0; i < parts.length; i++) {
+        const r = await this.activeVoice().speak(pronounced(parts[i], undefined, lang), { personal: this.setup.personal });
+        if (this.outcome) break;
+        if (i > 0) this.enqueue(silence(SENTENCE_GAP_MS));
+        this.enqueue(forPlayback(r.audio));
+      }
     } catch (err: any) {
       this.fail(`speech: ${err?.message ?? err}`);
     }
@@ -946,8 +959,13 @@ export class VoiceSession {
           this.messages.push({ role: 'assistant', content: bye });
           this.transcript.push({ role: 'agent', message: bye, atSecs: this.secs() });
           try {
-            const r = await this.activeVoice().speak(pronounced(bye, undefined, this.activeLanguage), { personal: this.setup.personal });
-            if (!this.outcome) this.enqueue(forPlayback(r.audio));
+            const parts = clipSentences(bye);
+            for (let i = 0; i < parts.length; i++) {
+              const r = await this.activeVoice().speak(pronounced(parts[i], undefined, this.activeLanguage), { personal: this.setup.personal });
+              if (this.outcome) break;
+              if (i > 0) this.enqueue(silence(SENTENCE_GAP_MS));
+              this.enqueue(forPlayback(r.audio));
+            }
           } catch {
             /* best effort: still end the call cleanly */
           }
