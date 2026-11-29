@@ -5,7 +5,7 @@
  * did not make, re-asking what it was told) is caught, with the reason.
  */
 import { TEAM_PERSONAS } from '../src/agent-tools/agent-tool-catalog';
-import { asksInSentence, runScenario, scenarios } from '../src/voice-local/conversation-check';
+import { asksInSentence, describeRequest, diagnoseRefusal, runScenario, scenarios } from '../src/voice-local/conversation-check';
 import type { ChatMessage, LlmEvent } from '../src/voice-local/llm';
 
 const org: any = {
@@ -120,6 +120,60 @@ describe('conversation check: the checker itself', () => {
     } finally {
       if (saved === undefined) delete process.env.LOCAL_VOICE_ASK_LANGUAGE;
       else process.env.LOCAL_VOICE_ASK_LANGUAGE = saved;
+    }
+  });
+
+  it('a refused request is diagnosed: replayed with one thing changed at a time, and its shape shown without the script', async () => {
+    const saved = { ...process.env };
+    process.env.OPENAI_API_KEY = 'k';
+    process.env.LLM_BASE_URL = 'https://gemini.invalid/v1beta/openai';
+    try {
+      const body = JSON.stringify({
+        model: 'gemini-3.8-flash',
+        stream: true,
+        tools: [{ type: 'function', function: { name: 'search-knowledge', parameters: {} } }],
+        tool_choice: 'auto',
+        reasoning_effort: 'none',
+        temperature: 0.4,
+        max_tokens: 600,
+        messages: [
+          { role: 'system', content: 'S'.repeat(9000) },
+          { role: 'assistant', content: 'Which language would you prefer: English, Hausa, or Pidgin?' },
+          { role: 'user', content: '[The caller chose Hausa for this call. Reply only in Hausa from now on.]\nHausa.' },
+          { role: 'assistant', content: 'Na gode. Ta yaya zan iya taimaka maka yau?' },
+          { role: 'user', content: 'Wane ne Kwamishina?' },
+        ],
+      });
+      // A stand-in model that refuses whenever the language note is there.
+      const seen: any[] = [];
+      const f = (async (_u: string, init: any) => {
+        const req = JSON.parse(init.body);
+        seen.push(req);
+        const noted = req.messages.some((m: any) => /\[The caller chose/.test(String(m.content)));
+        return new Response(noted ? '{"error":{"code":400,"status":"INVALID_ARGUMENT"}}' : '{}', { status: noted ? 400 : 200 });
+      }) as unknown as typeof fetch;
+      const d = await diagnoseRefusal(body, f);
+      expect(d.map((x) => `${x.accepted ? 'ok' : 'NO'} ${x.variant}`)).toEqual([
+        'NO as refused, sent again',
+        'NO without the tools',
+        'NO without reasoning_effort',
+        'NO not streamed',
+        'ok without the language note',
+        'NO system prompt cut to 4,000 characters',
+      ]);
+      // Each variant changes only what it says.
+      expect(seen[1].tools).toBeUndefined();
+      expect(seen[2].reasoning_effort).toBeUndefined();
+      expect(seen[3].stream).toBe(false);
+      expect(seen[4].messages[2].content).toBe('Hausa.');
+      expect(seen[5].messages[0].content).toHaveLength(4000);
+      const shape = describeRequest(body);
+      expect(shape[0]).toMatch(/tools=1 \(search-knowledge\) tool_choice=auto reasoning_effort=none/);
+      expect(shape.join('\n')).toContain('system: (9000 characters)');
+      expect(shape.join('\n')).not.toContain('SSSS');
+      expect(shape.join('\n')).toContain('"Wane ne Kwamishina?"');
+    } finally {
+      process.env = saved;
     }
   });
 
