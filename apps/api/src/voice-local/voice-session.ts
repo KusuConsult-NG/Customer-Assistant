@@ -123,7 +123,7 @@ export function welcomeFor(lang: CallLanguage, defaultWelcome?: string): string 
  */
 export function farewellFor(lang: CallLanguage): string {
   if (lang === 'ha') {
-    return "Mun gode da kiranka zuwa Cibiyar Tuntuɓar Jama'a ta Gwamnatin Jihar Filato. Muna yi maka fatan alheri. Sai an jima.";
+    return "Mun gode da kiranka zuwa Cibiyar Tuntuɓar Jama'a ta Gwamnatin Jihar Filato kuma muna yi maka fatan alheri. Sai an jima.";
   }
   if (lang === 'pcm') {
     return 'Thank you well well as you call Plateau State Government Citizen Contact Centre. We wish you a fine day. Bye-bye.';
@@ -682,7 +682,7 @@ export class VoiceSession {
     this.messages.push({ role: 'assistant', content: welcome });
     this.transcript.push({ role: 'agent', message: welcome, atSecs: this.secs() });
     try {
-      const r = await this.activeVoice().speak(pronounced(welcome), { personal: this.setup.personal });
+      const r = await this.activeVoice().speak(pronounced(welcome, undefined, lang), { personal: this.setup.personal });
       if (!this.outcome) this.enqueue(forPlayback(r.audio));
     } catch (err: any) {
       this.fail(`speech: ${err?.message ?? err}`);
@@ -946,7 +946,7 @@ export class VoiceSession {
           this.messages.push({ role: 'assistant', content: bye });
           this.transcript.push({ role: 'agent', message: bye, atSecs: this.secs() });
           try {
-            const r = await this.activeVoice().speak(pronounced(bye), { personal: this.setup.personal });
+            const r = await this.activeVoice().speak(pronounced(bye, undefined, this.activeLanguage), { personal: this.setup.personal });
             if (!this.outcome) this.enqueue(forPlayback(r.audio));
           } catch {
             /* best effort: still end the call cleanly */
@@ -1121,7 +1121,7 @@ export class VoiceSession {
   private sayPart(text: string, clause: boolean, signal: AbortSignal): void {
     if (this.turnStartedAt && !this.turnFirstSentence) this.turnFirstSentence = this.now();
     this.turnPendingSynths++;
-    const synth = this.activeVoice().speak(pronounced(text), { personal: this.setup.personal, signal }).catch((err: any) => {
+    const synth = this.activeVoice().speak(pronounced(text, undefined, this.activeLanguage), { personal: this.setup.personal, signal }).catch((err: any) => {
       if (!signal.aborted) this.fail(`speech: ${err?.message ?? err}`);
       return null;
     });

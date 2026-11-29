@@ -265,7 +265,7 @@ export function sentenceEnd(buf: string): number {
   while ((m = re.exec(buf))) {
     if (buf[m.index] === '.') {
       const word = /([\p{L}]+)$/u.exec(buf.slice(0, m.index))?.[1]?.toLowerCase();
-      if (word && TITLE_ABBREVIATIONS.has(word)) continue;
+      if (word && (TITLE_ABBREVIATIONS.has(word) || word === 'filato')) continue;
     }
     return m.index + 1;
   }

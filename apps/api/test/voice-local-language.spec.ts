@@ -16,7 +16,9 @@ import {
   multilingualScript,
   withLanguageQuestion,
 } from '../src/voice-local/call-setup';
+import { sentenceEnd } from '../src/voice-local/llm';
 import { hausaStaticLines } from '../src/voice-local/prerender';
+import { pronounced } from '../src/voice-local/pronounce';
 import { CachedSpeech } from '../src/voice-local/tts';
 import { ALL_HAUSA_FILLERS, farewellFor, languageChoice, onlyAChoice, VoiceSession, welcomeFor } from '../src/voice-local/voice-session';
 import { localDescription, localToolDefinitions } from '../src/voice-local/voice-tools';
@@ -252,4 +254,15 @@ describe('one language rule for the model', () => {
 
     expect(hausaStaticLines()).toEqual(expect.arrayContaining([welcomeFor('ha'), farewellFor('ha'), ...ALL_HAUSA_FILLERS]));
   }, 15_000);
+
+  it('applies Hausa diction corrections (Plateau -> Jihar Filato, no full-stop pause after Filato, Gyell, Plas-cheh-ma) without changing English', () => {
+    expect(pronounced('Gwamnatin Plateau State. Muna aiki a Gyel B da PLASCHEMA.', undefined, 'ha')).toBe(
+      'Gwamnatin Jihar Filato, Muna aiki a Gyell B da Plas-cheh-ma.',
+    );
+    expect(pronounced('Jihar Filato. Ta yaya zan taimaka?', undefined, 'ha')).toBe('Jihar Filato, Ta yaya zan taimaka?');
+    expect(sentenceEnd('Gwamnatin Jihar Filato. Muna yi maka fatan alheri. ')).toBe('Gwamnatin Jihar Filato. Muna yi maka fatan alheri.'.length);
+    expect(farewellFor('ha')).not.toMatch(/Jihar Filato\./);
+    // English keeps Platoe as confirmed by ear.
+    expect(pronounced('Welcome to Plateau State.', undefined, 'en')).toBe('Welcome to Platoe State.');
+  });
 });

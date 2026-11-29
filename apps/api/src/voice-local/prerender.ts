@@ -39,6 +39,7 @@ import { TtsCache } from './tts-cache';
 import { clipCheckFromEnv } from './speech-check';
 import { WELCOME_DEFAULT } from '../agent-tools/caller-profile';
 import { LANGUAGE_QUESTION } from './call-setup';
+import { pronounced } from './pronounce';
 import { ALL_FILLERS, ALL_HAUSA_FILLERS, ALL_PIDGIN_FILLERS, farewellFor, openingSegments, openingSentences, spokenParts, welcomeFor } from './voice-session';
 import { SentenceSplitter } from './llm';
 
@@ -111,7 +112,7 @@ export function assistantStaticLines(org: AgentOrganization): string[] {
 
 /** Fixed Hausa clips rendered in the Hausa voice (Amina): instant welcome, farewell, and owner-approved fillers. */
 export function hausaStaticLines(): string[] {
-  return [...new Set([welcomeFor('ha'), farewellFor('ha'), ...ALL_HAUSA_FILLERS])];
+  return [...new Set([welcomeFor('ha'), farewellFor('ha'), ...ALL_HAUSA_FILLERS].map((l) => pronounced(l, undefined, 'ha')))];
 }
 
 /**
