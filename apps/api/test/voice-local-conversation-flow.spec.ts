@@ -19,7 +19,7 @@ import { callSystemPrompt } from '../src/voice-local/call-setup';
 import { scriptLines } from '../src/voice-local/prerender';
 import { callSummaryRequest, NO_CALLER_SPEECH_SUMMARY } from '../src/voice-local/local-voice.service';
 import { parseSampleArgs, renderVoiceSamples, SAMPLE_SENTENCE, SPITCH_VOICES } from '../src/voice-local/voice-samples';
-import { streamChat, voiceModel } from '../src/voice-local/llm';
+import { prepareGeminiMessages, streamChat, voiceModel } from '../src/voice-local/llm';
 import { parsePls } from '../src/voice-local/pronunciations-export';
 import { pronounced, PRONUNCIATIONS, pronunciationsFromEnv } from '../src/voice-local/pronounce';
 import { DEFAULT_SENTENCE, parseTakeArgs, renderTakes, takeTexts } from '../src/voice-local/pronunciation-takes';
@@ -1128,5 +1128,23 @@ describe('multilingual phone line: English, Hausa (Amina), and Nigerian Pidgin (
       if (savedKey === undefined) delete process.env.OPENAI_API_KEY;
       else process.env.OPENAI_API_KEY = savedKey;
     }
+  });
+
+  it('sanitizes Gemini message history so consecutive user turns, empty assistant stubs, and trailing assistant turns never cause HTTP 400', () => {
+    const cleaned = prepareGeminiMessages([
+      { role: 'system', content: 'sys' },
+      { role: 'user', content: '[The caller chose Hausa for this call.]' },
+      { role: 'user', content: 'Hausa' },
+      { role: 'assistant', content: '' },
+      { role: 'assistant', content: 'Na gode.' },
+      { role: 'user', content: 'Hanya ta lalace.' },
+      { role: 'assistant', content: 'Wane yanki?' },
+    ]);
+    expect(cleaned).toEqual([
+      { role: 'system', content: 'sys' },
+      { role: 'user', content: '[The caller chose Hausa for this call.]\nHausa' },
+      { role: 'assistant', content: 'Na gode.' },
+      { role: 'user', content: 'Hanya ta lalace.' },
+    ]);
   });
 });

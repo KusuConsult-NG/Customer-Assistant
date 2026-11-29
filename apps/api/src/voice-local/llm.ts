@@ -32,6 +32,50 @@ export function voiceModel(): string {
  * sentence is being spoken while the rest is still being written; tool calls
  * are assembled from their fragments and yielded once, complete.
  */
+/**
+ * Gemini's OpenAI-compatible endpoint strictly rejects:
+ * - requests ending with an `assistant` turn ("Requests ending with a model turn are not supported")
+ * - consecutive `user` or `assistant` turns, or empty `assistant` stubs ("Request contains an invalid argument")
+ * Normalize those before sending to any `gemini-*` model without altering OpenAI payloads.
+ */
+export function prepareGeminiMessages(messages: ChatMessage[]): ChatMessage[] {
+  const out: ChatMessage[] = [];
+  for (const m of messages) {
+    if (m.role === 'assistant') {
+      const text = typeof m.content === 'string' ? m.content.trim() : '';
+      const hasTools = !!m.tool_calls?.length;
+      if (!text && !hasTools) continue;
+      const prev = out[out.length - 1];
+      if (prev && prev.role === 'assistant' && !prev.tool_calls?.length && !hasTools) {
+        prev.content = [prev.content, text].filter(Boolean).join(' ');
+        continue;
+      }
+      out.push({
+        role: 'assistant',
+        content: text || null,
+        ...(hasTools ? { tool_calls: m.tool_calls } : {}),
+      });
+      continue;
+    }
+    if (m.role === 'user') {
+      const text = (m.content ?? '').trim();
+      if (!text) continue;
+      const prev = out[out.length - 1];
+      if (prev && prev.role === 'user') {
+        prev.content = `${prev.content}\n${text}`;
+        continue;
+      }
+      out.push({ role: 'user', content: text });
+      continue;
+    }
+    out.push(m);
+  }
+  while (out.length > 1 && out[out.length - 1].role === 'assistant' && !(out[out.length - 1] as any).tool_calls?.length) {
+    out.pop();
+  }
+  return out;
+}
+
 export async function* streamChat(
   messages: ChatMessage[],
   tools: OpenAiTool[],
@@ -41,18 +85,19 @@ export async function* streamChat(
   const { apiKey } = llmConfig();
   if (!apiKey) throw new Error('No language model key is configured');
   const model = voiceModel();
+  const isGemini = model.toLowerCase().startsWith('gemini-');
   const res = await fetchImpl(chatCompletionsUrl(), {
     method: 'POST',
     headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
     body: JSON.stringify({
       model,
-      messages,
+      messages: isGemini ? prepareGeminiMessages(messages) : messages,
       tools,
       tool_choice: 'auto',
       stream: true,
       temperature: 0.4,
       max_tokens: 600,
-      ...(model.toLowerCase().startsWith('gemini-') ? { reasoning_effort: 'none' } : {}),
+      ...(isGemini ? { reasoning_effort: 'none' } : {}),
     }),
     signal,
   });
