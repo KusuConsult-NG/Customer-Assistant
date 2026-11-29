@@ -33,9 +33,9 @@ const ago = (iso: string) => {
 const secs = (n: number | null) => (n === null ? '—' : n < 60 ? `${n} s` : `${Math.floor(n / 60)} min ${n % 60} s`);
 
 const REASONS: Record<string, string> = {
-  openai_no_credit: 'OpenAI account out of credit',
-  openai_rate_limit: 'OpenAI limit too low',
-  openai_error: 'OpenAI error',
+  openai_no_credit: 'Language model: out of credit or quota',
+  openai_rate_limit: 'Language model: limit too low',
+  openai_error: 'Language model refused the request',
   spitch: 'Voice (Spitch) failing',
   deepgram: 'Speech recognition (Deepgram) failing',
   speech: 'Voice error',
