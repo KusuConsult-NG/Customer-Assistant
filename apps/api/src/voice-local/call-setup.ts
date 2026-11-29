@@ -65,6 +65,7 @@ export const LANGUAGE_RULE =
   `Reply ONLY in the call's language, every sentence, until it changes. Never ask which language the caller prefers: the line has asked. ` +
   `If the caller later clearly asks to change to English, Hausa or Pidgin, call set-call-language with "en", "ha" or "pcm" and continue in that language. Never switch on your own. ` +
   `In Hausa, say "Jihar Filato" for Plateau State, and keep "Jihar Filato" inside the sentence (no full stop straight after it), so the voice does not pause there. ` +
+  `In Hausa, ALWAYS address the caller in the singular — NEVER use plural forms ("ku", "muku", "kuke", "kuna", "naku", "sunanku"): use singular masculine ("ka", "maka", "kake", "kana", "naka", "sunanka") by default or when the caller is male, and switch to singular feminine ("ki", "miki", "kike", "kina", "naki", "sunanki") when their name or words show the caller is female. ` +
   `In Pidgin, speak warm, respectful, natural Nigerian Pidgin. ` +
   `Confirmations: in Hausa, "Eh", "I", "Haka ne", "Daidai ne" and "Gaskiya ne" are a clear yes, and "A'a", "Babu", "Ba haka ba" and "Ba daidai ba" are a no; ` +
   `in Pidgin, "Yes", "Na so", "E correct" and "True" are a clear yes, and "No", "No be so", "E no correct" and "Na lie" are a no, never a yes.\n`;
