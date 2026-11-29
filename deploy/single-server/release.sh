@@ -50,3 +50,77 @@ record_release() {
   echo "$line" >> "$RELEASE_LOG"
   echo "$line"
 }
+
+# ── Gates before a deploy changes anything (29 Nov 2026) ─────────────────────
+
+# Whether CI passed for the commit about to be deployed. AGENTS.md: 100% green
+# CI before deploying; on 29 Nov commit 001c4c5 was deployed with its
+# build-and-test red. Prints one of:
+#   green | red:<check names> | pending:<check names> | unknown:<why>
+# DEPLOY_GITHUB_TOKEN (or the file .deploy-github-token) is needed only if the
+# repository is private: a read-only token with "Checks: read".
+ci_state() {
+  local root="${REPO_ROOT:-../..}" sha repo token url body
+  sha="$(git -C "$root" rev-parse HEAD 2>/dev/null)" || { echo "unknown:not a git checkout"; return; }
+  repo="${DEPLOY_GITHUB_REPO:-$(git -C "$root" remote get-url origin 2>/dev/null | sed -E 's#^(git@github\.com:|https://([^@/]+@)?github\.com/)##; s#\.git$##')}"
+  token="${DEPLOY_GITHUB_TOKEN:-$(cat "${DEPLOY_GITHUB_TOKEN_FILE:-.deploy-github-token}" 2>/dev/null || true)}"
+  url="${GITHUB_API:-https://api.github.com}/repos/$repo/commits/$sha/check-runs?per_page=100"
+  if ! body="$(curl -fsS --max-time 20 -H 'Accept: application/vnd.github+json' ${token:+-H "Authorization: Bearer $token"} "$url" 2>&1)"; then
+    echo "unknown:GitHub did not give the CI result for $repo@${sha:0:12} (${body:0:120})"
+    return
+  fi
+  python3 -c '
+import json, sys
+runs = json.loads(sys.argv[1]).get("check_runs", [])
+if not runs: print("pending:no CI results yet"); sys.exit()
+waiting = [r["name"] for r in runs if r.get("status") != "completed"]
+bad = [r["name"] for r in runs if r.get("status") == "completed" and r.get("conclusion") not in ("success", "skipped", "neutral")]
+print("red:" + ", ".join(sorted(set(bad))) if bad else "pending:" + ", ".join(sorted(set(waiting))) if waiting else "green")
+' "$body" 2>/dev/null || echo "unknown:the CI answer could not be read"
+}
+
+# Stop unless CI is green for this commit. DEPLOY_ALLOW_RED_CI=1 deploys anyway.
+require_green_ci() {
+  [ "${DEPLOY_ALLOW_RED_CI:-}" = "1" ] && { echo "WARNING: deploying WITHOUT checking CI (DEPLOY_ALLOW_RED_CI=1)."; return 0; }
+  case "$(release_commit)" in *+uncommitted) echo "ERROR: the checkout has uncommitted changes, which no CI run has tested. Commit them through a pull request, or re-run with DEPLOY_ALLOW_RED_CI=1." >&2; return 1 ;; esac
+  local state; state="$(ci_state)"
+  case "$state" in
+    green) echo "CI passed for this commit." ;;
+    red:*) echo "ERROR: CI FAILED for this commit (${state#red:}). Nothing was changed. Fix it first, or re-run with DEPLOY_ALLOW_RED_CI=1 to deploy anyway." >&2; return 1 ;;
+    pending:*) echo "ERROR: CI has not finished for this commit (${state#pending:}). Nothing was changed. Wait for it, then re-run." >&2; return 1 ;;
+    *) echo "ERROR: ${state#unknown:}. Nothing was changed. If the repository is private, put a read-only GitHub token in deploy/single-server/.deploy-github-token (chmod 600), or re-run with DEPLOY_ALLOW_RED_CI=1." >&2; return 1 ;;
+  esac
+}
+
+# The nightly backup runs as root and makes folders only root can read. A
+# deploy run by another user then fails halfway through the image build
+# ("open backups/…: permission denied", 29 Nov 2026). Checked first, so it
+# stops before anything is done. Prints what is unreadable, if anything.
+unreadable_backups() {
+  [ -d "${BACKUP_ROOT:-backups}" ] || return 0
+  find "${BACKUP_ROOT:-backups}" -mindepth 1 ! -readable -print -quit 2>/dev/null
+}
+
+# What the api and bridge containers logged, saved before they are replaced:
+# a container's log goes with it, and on 29 Nov five deploys erased the log of
+# every call that failed that morning. Kept LOG_KEEP_DAYS (14), readable by the
+# owner only (the log names callers' turns). Prints the files written.
+save_container_logs() {
+  local dir="${LOG_DIR:-logs}" stamp svc f
+  mkdir -p "$dir" && chmod 700 "$dir"
+  stamp="$(date -u +%Y%m%dT%H%M%SZ)"
+  for svc in ${LOG_SERVICES:-api bridge}; do
+    [ -n "$(dc ps -q "$svc" 2>/dev/null)" ] || continue
+    f="$dir/$stamp-$svc.log.gz"
+    if dc logs --no-color --timestamps "$svc" 2>/dev/null | gzip > "$f"; then chmod 600 "$f"; echo "$f"; fi
+  done
+  find "$dir" -name '*.log.gz' -mtime +"${LOG_KEEP_DAYS:-14}" -delete 2>/dev/null || true
+}
+
+# The new image, with this server's settings: does the language model ACCEPT
+# the calls that failed on 29 Nov (each refusal sent a caller to the backup
+# line)? Runs before any container is replaced, so a failure changes nothing.
+# Uses a few model requests. DEPLOY_SKIP_MODEL_CHECK=1 skips it.
+model_check() {
+  dc run --rm --no-deps -T api sh -c 'node apps/api/dist/voice-local/conversation-check.js "$LOCAL_VOICE_ORGANIZATION_SLUG" --refusals-only'
+}

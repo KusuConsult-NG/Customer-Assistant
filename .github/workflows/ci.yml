@@ -192,3 +192,5 @@ jobs:
         run: bash deploy/single-server/tests/release-test.sh
       - name: The production monitor judges failures right and opens one alert issue
         run: bash scripts/monitor/tests/monitor-test.sh
+      - name: Deploy checks CI, root-only backups and the model before changing anything; keeps logs
+        run: bash deploy/single-server/tests/deploy-gates-test.sh

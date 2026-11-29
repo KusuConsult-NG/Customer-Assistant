@@ -72,3 +72,7 @@ uploads/
 
 # The waiting room recordings, made on the server (bridge/sounds/README.md)
 deploy/single-server/bridge/sounds/queue-*.wav
+
+# Deploy: container logs saved before each deploy, and the read-only CI token
+deploy/single-server/logs/
+deploy/single-server/.deploy-github-token
