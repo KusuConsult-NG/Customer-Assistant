@@ -259,8 +259,8 @@ describe('one language rule for the model', () => {
     expect(pronounced('Gwamnatin Plateau State. Muna aiki a Gyel B da PLASCHEMA.', undefined, 'ha')).toBe(
       'Gwamnatin Jihar Filato. Muna aiki a Gyell B da Plas-cheh-ma.',
     );
-    expect(pronounced('Ta yaya zan iya taimaka maka yau?', undefined, 'ha')).toBe("Ta yaya zan iya tai'maka ma ka yau?");
-    expect(welcomeFor('ha')).toBe("Sannu da zuwa Cibiyar Tuntuɓar Jama'a ta Gwamnatin Jihar Filato. Ta yaya zan iya tai'maka ma ka yau?");
+    expect(pronounced('Ta yaya zan iya taimaka maka yau?', undefined, 'ha')).toBe('Ta yaya zan iya tai-ma-ka ma-ka yau?');
+    expect(welcomeFor('ha')).toBe("Sannu da zuwa Cibiyar Tuntuɓar Jama'a ta Gwamnatin Jihar Filato. Ta yaya zan iya tai-ma-ka ma-ka yau?");
     expect(sentenceEnd('Gwamnatin Jihar Filato. Muna yi maka fatan alheri. ')).toBe('Gwamnatin Jihar Filato. Muna yi maka fatan alheri.'.length);
     expect(farewellFor('ha')).not.toMatch(/Jihar Filato\./);
     // English keeps Platoe as confirmed by ear.

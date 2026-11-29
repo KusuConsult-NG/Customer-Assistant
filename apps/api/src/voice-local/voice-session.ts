@@ -111,7 +111,7 @@ export function onlyAChoice(said: string): boolean {
  * language (zero LLM round trip, cutting the 3–5 s wait down to < 0.5 s).
  */
 export function welcomeFor(lang: CallLanguage, defaultWelcome?: string): string {
-  if (lang === 'ha') return "Sannu da zuwa Cibiyar Tuntuɓar Jama'a ta Gwamnatin Jihar Filato. Ta yaya zan iya tai'maka ma ka yau?";
+  if (lang === 'ha') return "Sannu da zuwa Cibiyar Tuntuɓar Jama'a ta Gwamnatin Jihar Filato. Ta yaya zan iya tai-ma-ka ma-ka yau?";
   if (lang === 'pcm') return 'Thank you well well. How I fit help you today?';
   return defaultWelcome?.trim() || 'How may I help you today?';
 }
