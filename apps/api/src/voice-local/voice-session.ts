@@ -1647,7 +1647,8 @@ export function knowledgeGuidance(result: any): string {
   const found = result?.data?.found !== false && String(result?.speak ?? '').trim() !== '';
   return found
     ? 'Speak this on the phone: if it lists more than three items (events, offices, programmes, steps), first say how many there are, give the first three, and ask whether to continue; give the rest only if they say yes.'
-    : 'Nothing verified was found. Say plainly, in one sentence, that you do not have that information, then offer to have a desk officer call them back (request-callback). Do not suggest other places to ask.';
+    : // The owner's rule of 29 Nov 2026 (call-setup KNOWLEDGE_RULE), not "say you do not have it".
+      'Nothing was found in the State\'s records. If you are confident you know the answer and it is current, give it, saying it is general information, not from the State\'s records ("From what I know, ... but please confirm this with the ministry."), and offer a desk-officer callback for anything official or that the caller will act on. If you are not confident, say plainly that you do not have that information and offer the callback (request-callback). Never invent a name, figure, date or office.';
 }
 
 /** The one Plateau LGA the caller's words name, if exactly one. */

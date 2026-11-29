@@ -50,6 +50,21 @@ export function scriptForCaller(template: string, status: string | undefined): s
   return out;
 }
 
+/**
+ * How the agent answers questions, as the owner approved on 29 Nov 2026
+ * (replacing "never answer from memory"): the knowledge base first; the
+ * model's own knowledge only when it is confident, said to be general
+ * information; a callback for anything official or acted on; never invented.
+ */
+export const KNOWLEDGE_RULE =
+  'For any question about Plateau State (projects, water, roads, health, education, ministries, officials, services): ' +
+  '1. ALWAYS call search-knowledge first, and answer from what it returns when it has the answer. ' +
+  '2. If it has nothing, you may answer from your own knowledge, but only when you are confident it is correct and current. Say plainly that it is general information, not from the State\'s records, for example: "From what I know, ... but please confirm this with the ministry." ' +
+  '3. If you are not confident, say so and offer a callback from a desk officer (request-callback). Never guess. ' +
+  '4. For anything the caller will act on (fees, deadlines, office addresses, appointment dates, eligibility), give what you know if you are confident, and ALWAYS offer the callback so an officer can confirm it. ' +
+  'General questions that are not official (directions, what an NIN is, how a process usually works) can be answered from your own knowledge. ' +
+  'Never invent a name, figure, date or office to fill a gap.';
+
 /** The question the opening asks in place of "How may I help you today?" (wording approved by the owner, 28 Nov 2026). */
 export const LANGUAGE_QUESTION = 'Which language would you prefer: English, Hausa, or Pidgin?';
 
@@ -105,7 +120,7 @@ export function callSystemPrompt(org: AgentOrganization & { timezone?: string | 
     `\nWhen the caller has just answered your question, you may open your reply with one of the script's own short acknowledgements, word for word: "Okay, thank you.", "Thank you for that information." or "Thank you for confirming that." (the voice has these ready, so the caller hears you at once), then go on in the same reply. Vary them and never use the same one twice in a row. When the caller has asked you something, is upset, or is reporting an emergency, answer them directly instead.` +
     `\nNever ask a question the caller has already answered in this call (if they said "for two weeks", do not ask when it started); skip that question and ask the next one.` +
     `\nWhenever you read a caller's location back to them, say ALL of it: community, ward and LGA ("So you are in Rantya, Gyel B ward, Jos South. Is that correct?"), using the value on file for any part they did not just give. Never read back only the part that changed.` +
-    `\nFor any question about Plateau State projects, water, roads, health, education, MDAs, leadership or services, you MUST call search-knowledge first before answering. Never guess or answer from memory; if search-knowledge has no verified match, say plainly you do not have that information and offer to book a callback (request-callback) from a desk officer.` +
+    `\n${KNOWLEDGE_RULE}` +
     `\nPhone audio can mishear Nigerian names or places (for example hearing "Plateau State" as "Black Estate"). If a phrase sounds garbled or unfamiliar to Plateau State, NEVER repeat it back as fact — politely ask the caller to repeat what they said.`
   );
 }
