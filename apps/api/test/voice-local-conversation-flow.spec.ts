@@ -22,7 +22,7 @@ import { parseSampleArgs, renderVoiceSamples, SAMPLE_SENTENCE, SPITCH_VOICES } f
 import { prepareGeminiMessages, streamChat, voiceModel } from '../src/voice-local/llm';
 import { parsePls } from '../src/voice-local/pronunciations-export';
 import { pronounced, PRONUNCIATIONS, pronunciationsFromEnv } from '../src/voice-local/pronounce';
-import { DEFAULT_SENTENCE, parseTakeArgs, renderTakes, takeTexts } from '../src/voice-local/pronunciation-takes';
+import { DEFAULT_HAUSA_SENTENCE, DEFAULT_SENTENCE, parseTakeArgs, renderTakes, takeTexts, takeVoices } from '../src/voice-local/pronunciation-takes';
 import { rms } from '../src/voice-local/pcm';
 import { CachedSpeech, hausaTtsFromEnv, KEEP_COMMAS_MAX_CHARS, RESAMPLER_VERSION, SpitchTts } from '../src/voice-local/tts';
 import { deepgramUrl } from '../src/voice-local/stt';
@@ -613,6 +613,20 @@ describe('pronunciations set on the server, and hearing them first', () => {
     expect(said.filter((s) => s.startsWith('lucy:'))).toHaveLength(3);
     expect(takes[1]).toMatchObject({ voice: 'jude', label: 'spelled: Plah-toe' });
     expect(new Set(stored).size).toBe(6);
+  });
+
+  it('--hausa renders in the Hausa voice only, with a Hausa sentence, and the words exactly as given', async () => {
+    const req = parseTakeArgs(['taimaka maka', 'tai-ma-ka ma-ka', '--hausa']);
+    expect(req).toMatchObject({ word: 'taimaka maka', spellings: ['tai-ma-ka ma-ka'], hausa: true, sentence: DEFAULT_HAUSA_SENTENCE });
+    expect(takeTexts(req).map((t) => t.text)).toEqual(['Ta yaya zan iya taimaka maka yau?', 'Ta yaya zan iya tai-ma-ka ma-ka yau?']);
+    const engine = (voice: string) => ({ name: 'spitch', voice, synthesize: async () => Buffer.alloc(1600) }) as any;
+    const env = { assistant: (g: 'male' | 'female') => engine(g === 'male' ? 'jude' : 'lucy'), hausa: () => engine('amina') };
+    expect(takeVoices(req, env).map((v) => v.name)).toEqual(['spitch-amina']);
+    expect(takeVoices(parseTakeArgs(['Plateau', 'Plah-toe']), env).map((v) => v.name)).toEqual(['spitch-jude', 'spitch-lucy']);
+    expect(() => takeVoices(req, { ...env, hausa: () => null })).toThrow(/Hausa voice is not configured/);
+    const own = parseTakeArgs(['Jihar Filato', 'Jihar-Filato', '--hausa', '--sentence', 'Gwamnatin {word} tana maraba da kai.']);
+    expect(takeTexts(own).map((t) => t.text)).toEqual(['Gwamnatin Jihar Filato tana maraba da kai.', 'Gwamnatin Jihar-Filato tana maraba da kai.']);
+    expect(parseTakeArgs(['Plateau', 'Plah-toe']).hausa).toBe(false);
   });
 
   it('refuses a request it cannot render', () => {

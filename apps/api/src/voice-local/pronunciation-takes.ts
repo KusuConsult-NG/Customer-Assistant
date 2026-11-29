@@ -4,6 +4,14 @@
  *
  *   node apps/api/dist/voice-local/pronunciation-takes.js Plateau "Plah-toe" "Plah toe"
  *   node apps/api/dist/voice-local/pronunciation-takes.js Gyel "Jel" --sentence "You are in {word} B ward."
+ *   node apps/api/dist/voice-local/pronunciation-takes.js "taimaka maka" "tai-ma-ka ma-ka" --hausa
+ *   node apps/api/dist/voice-local/pronunciation-takes.js "Jihar Filato" "Jihar-Filato" --hausa --sentence "Gwamnatin {word} tana maraba da kai."
+ *
+ * With --hausa the takes are rendered in the Hausa voice (Spitch Amina, the
+ * voice a Hausa call uses) instead of the assistant voices, with a Hausa
+ * sentence by default. Each take goes through the same Spitch clean-up a
+ * call's speech does; the line's spellings (pronounce.ts) are NOT applied, so
+ * "as written" is exactly the words given.
  *
  * For each of the line's voices (the male and the female Spitch voice) it
  * renders the sentence with the word as written and with each spelling, keeps
@@ -16,21 +24,27 @@
  */
 import { CALL_RECORDING_BUCKET, signedUrl, uploadObject } from '../common/object-storage';
 import { wavFile } from './pcm';
-import { assistantTtsFromEnv, type SpeechEngine } from './tts';
+import { assistantTtsFromEnv, hausaTtsFromEnv, type SpeechEngine } from './tts';
 
 export const DEFAULT_SENTENCE = 'Thank you for calling the {word} State Government Citizen Contact Centre.';
+export const DEFAULT_HAUSA_SENTENCE = 'Ta yaya zan iya {word} yau?';
 const LINK_SECONDS = 12 * 3600;
 
 export interface TakeRequest {
   word: string;
   spellings: string[];
   sentence: string;
+  /** Render in the Hausa voice (Amina) instead of the assistant voices. */
+  hausa: boolean;
 }
 
 /** `Plateau "Plah-toe" "Plah toe" --sentence "…{word}…"` → what to render. Throws on a bad request. */
 export function parseTakeArgs(argv: string[]): TakeRequest {
   const args = [...argv];
-  let sentence = DEFAULT_SENTENCE;
+  const h = args.indexOf('--hausa');
+  const hausa = h >= 0;
+  if (hausa) args.splice(h, 1);
+  let sentence = hausa ? DEFAULT_HAUSA_SENTENCE : DEFAULT_SENTENCE;
   const at = args.indexOf('--sentence');
   if (at >= 0) {
     sentence = args[at + 1] ?? '';
@@ -38,10 +52,10 @@ export function parseTakeArgs(argv: string[]): TakeRequest {
   }
   const [word, ...spellings] = args.map((a) => a.trim()).filter(Boolean);
   if (!word || !spellings.length) {
-    throw new Error('Usage: node apps/api/dist/voice-local/pronunciation-takes.js <word> <spelling> [spelling…] [--sentence "…{word}…"]');
+    throw new Error('Usage: node apps/api/dist/voice-local/pronunciation-takes.js <word> <spelling> [spelling…] [--sentence "…{word}…"] [--hausa]');
   }
   if (!sentence.includes('{word}')) throw new Error('The --sentence must contain {word}, where the word is said.');
-  return { word, spellings, sentence };
+  return { word, spellings, sentence, hausa };
 }
 
 /** The texts to render: the word as written first, then each spelling. */
@@ -70,15 +84,29 @@ export async function renderTakes(
   return out;
 }
 
-async function main() {
-  const req = parseTakeArgs(process.argv.slice(2));
+/** The voices to render in: the Hausa voice alone with --hausa, else the line's assistant voices. */
+export function takeVoices(
+  req: TakeRequest,
+  env: { assistant: (gender: 'male' | 'female') => SpeechEngine | null; hausa: () => SpeechEngine | null } = { assistant: assistantTtsFromEnv, hausa: hausaTtsFromEnv },
+): Array<{ name: string; engine: SpeechEngine }> {
+  if (req.hausa) {
+    const engine = env.hausa();
+    if (!engine) throw new Error('The Hausa voice is not configured on this server (SPITCH_API_KEY).');
+    return [{ name: `${engine.name}-${(engine as any).voice ?? 'hausa'}`, engine }];
+  }
   const voices: Array<{ name: string; engine: SpeechEngine }> = [];
   for (const gender of ['male', 'female'] as const) {
-    const engine = assistantTtsFromEnv(gender);
+    const engine = env.assistant(gender);
     if (!engine) continue;
     const name = `${engine.name}-${(engine as any).voice ?? gender}`;
     if (!voices.some((v) => v.name === name)) voices.push({ name, engine });
   }
+  return voices;
+}
+
+async function main() {
+  const req = parseTakeArgs(process.argv.slice(2));
+  const voices = takeVoices(req);
   if (!voices.length) throw new Error('No voice is configured on this server (LOCAL_VOICE_TTS_PROVIDER and its key).');
   const takes = await renderTakes(req, voices, {
     upload: (name, wav) => uploadObject(CALL_RECORDING_BUCKET, 'pronunciation-takes', name, wav, 'audio/wav'),
@@ -86,7 +114,11 @@ async function main() {
   });
   console.log(`"${req.sentence.split('{word}').join(req.word)}" — open each link to listen (valid 12 hours):\n`);
   for (const t of takes) console.log(`  ${t.voice.padEnd(14)} ${t.label.padEnd(24)} ${t.link}`);
-  console.log(`\nThen set the one that sounds right in server.env, e.g. LOCAL_VOICE_PRONOUNCE="${req.word}=${req.spellings[0]}", and restart the api.`);
+  if (req.hausa) {
+    console.log('\nHausa spellings are set in the code (pronounce.ts), not in server.env: say which take sounds right, and it is changed there.');
+  } else {
+    console.log(`\nThen set the one that sounds right in server.env, e.g. LOCAL_VOICE_PRONOUNCE="${req.word}=${req.spellings[0]}", and restart the api.`);
+  }
 }
 
 if (require.main === module) {
