@@ -824,6 +824,11 @@ export class VoiceSession {
     // makes "I've updated your details" true. Claims made before it are held.
     let wrote = false;
     let corrected = false;
+    // Whether the knowledge base was searched in this reply: the only thing
+    // that lets it say who holds an office (owner's rule, 29 Nov 2026: the
+    // index only, never the model's memory). Such sentences before it are held.
+    let searched = false;
+    let officeCorrected = false;
     try {
       for (let round = 0; round < MAX_TOOL_ROUNDS && !abort.signal.aborted; round++) {
         // Keep sentences whole instead of slicing mid-sentence at commas so
@@ -832,11 +837,13 @@ export class VoiceSession {
         let text = '';
         let calls: ToolCall[] = [];
         const held: string[] = [];
+        const heldOffice: string[] = [];
         const spokenParts: string[] = [];
         const emit = (raw: string) => {
           // After a filler, the reply does not open with the same "Thank you." again.
           const sentence = this.fillersSaid.length && !this.spokenThisTurn && !spokenParts.length && (this.ackPlayedThisTurn || this.lookupLinePlayedThisTurn) ? withoutEchoedAck(raw) : raw;
-          if (!wrote && isSaveClaim(sentence)) held.push(sentence);
+          if (!searched && isOfficeClaim(sentence)) heldOffice.push(sentence);
+          else if (!wrote && isSaveClaim(sentence)) held.push(sentence);
           else {
             spokenParts.push(sentence);
             this.say(sentence, abort.signal);
@@ -894,6 +901,17 @@ export class VoiceSession {
           allOk = ran.allOk;
         }
         await this.saveNamedLga(calls, told());
+        if (calls.some((c) => c.function.name === 'search-knowledge')) searched = true;
+        if (heldOffice.length) {
+          // Never heard: who holds an office, said without searching. If the
+          // search came in this same round, the answer follows from its result.
+          this.deps.log('voice_local_unsearched_office', { held: heldOffice.join(' ').slice(0, 300), searched });
+          if (!searched && !officeCorrected && !calls.length && !abort.signal.aborted) {
+            officeCorrected = true;
+            this.messages.push({ role: 'user', content: UNSEARCHED_OFFICE_NOTE });
+            continue;
+          }
+        }
         if (held.length) {
           if (wrote && !abort.signal.aborted) {
             // Now true: say it, after the write that makes it so.
@@ -1350,6 +1368,24 @@ const SAVE_CLAIM =
 export function isSaveClaim(sentence: string): boolean {
   return SAVE_CLAIM.test(sentence);
 }
+
+/**
+ * A sentence that says who holds an office ("The Commissioner for Health is
+ * Dr. …"). On 29 Nov 2026 the model said three of these from memory without
+ * searching (one a name the records do not have); the owner's rule is the
+ * knowledge index only. Held until search-knowledge has run in the reply.
+ */
+const OFFICE = /\b(commissioner|governor|deputy governor|director(?:-general)?|chairman|chairperson|chair|permanent secretary|secretary to the (?:state )?government|chief of staff|speaker|special adviser|senior special assistant|executive secretary|general manager|managing director|head of service|attorney[- ]general|accountant[- ]general|auditor[- ]general|kwamishin\w*|gwamna|shugaba\w*)\b/i;
+const HOLDER = /\b(?:is|was|na|ita ce|shi ne|shine|ce|ne)\b[^.?!]*\b(?:Hon|Rt|Dr|Mr|Mrs|Ms|Prof|Engr|Barr|Arc|Alhaji|Hajiya|Pastor|Rev|Chief)\b\.?|\b(?:is|was|na|ita ce|shi ne|ce|ne)\s+(?:[A-Z][a-z'’-]+\s+){1,3}[A-Z][a-z'’-]+/;
+export function isOfficeClaim(sentence: string): boolean {
+  return OFFICE.test(sentence) && HOLDER.test(sentence);
+}
+
+/** Told to the model when it named an office-holder without searching (never heard by the caller). */
+export const UNSEARCHED_OFFICE_NOTE =
+  '[Note from the system, not the caller: your last reply said who holds an office without searching the knowledge base. ' +
+  'The caller did not hear it. Call search-knowledge now and answer ONLY from what it returns; if it has nothing, say you do not ' +
+  'have that information and offer to book a desk-officer callback (request-callback).]';
 
 /** Told to the model when it claimed a save it did not make (never heard by the caller). */
 export const UNBACKED_CLAIM_NOTE =
