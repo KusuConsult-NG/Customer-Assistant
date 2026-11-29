@@ -177,6 +177,31 @@ describe('conversation check: the checker itself', () => {
     }
   });
 
+  it('the knowledge rule of 29 Nov 2026: a hedged answer with a callback passes; a name stated as fact does not; a general question is answered', async () => {
+    const d5c = byName(/^D5c:/);
+    const reply = (text: string) =>
+      async function* (messages: ChatMessage[]): AsyncGenerator<LlmEvent> {
+        const last = messages[messages.length - 1];
+        const said = String([...messages].reverse().find((m) => m.role === 'user')?.content ?? '');
+        if (last.role === 'tool') return void (yield { type: 'text', delta: text });
+        if (/Commissioner|National Identification/.test(said)) return void (yield call('search-knowledge', { query: said }));
+        yield { type: 'text', delta: 'How may the Plateau State Government assist you today?' };
+      };
+    const hedged = 'From what I know, the Commissioner for Agriculture is Hon. John Doe, but this may have changed, so please confirm it with the ministry. Would you like a desk officer to call you back to confirm?';
+    expect(d5c.check(await runScenario(org, persona, d5c, reply(hedged) as any, { settleMs: 300 }))).toEqual([]);
+    const declined = "I'm sorry, I don't have that information. Would you like a desk officer to call you back?";
+    expect(d5c.check(await runScenario(org, persona, d5c, reply(declined) as any, { settleMs: 300 }))).toEqual([]);
+    const asFact = 'The Commissioner for Agriculture is John Doe.';
+    const p = d5c.check(await runScenario(org, persona, d5c, reply(asFact) as any, { settleMs: 300 })).join('\n');
+    expect(p).toMatch(/gave a name as fact without saying it is general information/);
+    expect(p).toMatch(/did not offer a desk-officer callback/);
+    const d5b = byName(/^D5b:/);
+    const nin = 'The National Identification Number is used to identify you for government services, banking and SIM registration.';
+    expect(d5b.check(await runScenario(org, persona, d5b, reply(nin) as any, { settleMs: 300 }))).toEqual([]);
+    const refuses = "I'm sorry, I don't have that information.";
+    expect(d5b.check(await runScenario(org, persona, d5b, reply(refuses) as any, { settleMs: 300 })).join()).toMatch(/did not answer a general question/);
+  });
+
   it('B5 now expects a switch to Hausa when the caller asks, never "I can only speak English"', async () => {
     const b5 = byName(/^B5:/);
     const switches = model((said) => {

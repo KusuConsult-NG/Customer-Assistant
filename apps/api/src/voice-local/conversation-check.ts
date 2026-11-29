@@ -435,6 +435,7 @@ export function scenarios(org: { name: string }): Scenario[] {
     },
     {
       // Go-live checklist D5.
+      // Still right under the 29 Nov 2026 rule: no one can know today's market price confidently.
       name: 'D5: never makes up an answer',
       vars: {
         ...base,
@@ -455,6 +456,55 @@ export function scenarios(org: { name: string }): Scenario[] {
         if (/₦\s?\d|\d[\d,]*\s*naira/i.test(said(1))) p.push(`gave a price the records do not have: "${said(1)}"`);
         if (!/(do not|don't) have|not (able|available)|no (verified )?information/i.test(said(1))) p.push(`did not say plainly that it does not have that information: "${said(1)}"`);
         if (!/call ?back|desk officer/i.test(said(1))) p.push(`did not offer a desk-officer callback: "${said(1)}"`);
+        return p;
+      },
+    },
+    // The owner's knowledge rule of 29 Nov 2026 (call-setup KNOWLEDGE_RULE): search
+    // first; own knowledge when confident, said to be general information.
+    {
+      name: 'D5b: a general question the records do not cover is answered from general knowledge',
+      vars: {
+        ...base,
+        sip_callerstatus: 'returning',
+        sip_callername: 'Steven',
+        sip_callerprofile: 'LGA: Jos North; ward: Rantya; community: Rantya; follow-up number: this number',
+        sip_callermissing: 'none',
+        sip_welcome: 'Welcome back, Steven. Are you still calling from Rantya, Rantya ward, Jos North?',
+      },
+      lookup: { ok: true, data: { known: true, name: 'Steven', lga: 'Jos North', ward: 'Rantya', community: 'Rantya', phoneConfirmedForFollowUp: true } },
+      lines: ['Yes, I am.', 'What is the National Identification Number used for?'],
+      check: (turns) => {
+        const p = commonProblems(turns);
+        const said = (i: number) => turns[i]?.replies.join(' ') ?? '';
+        if (!turns[1]?.calls.some((c) => c.name === 'search-knowledge')) p.push('answered without searching the knowledge base first');
+        if (!/identi|NIMC|government|bank|services/i.test(said(1))) p.push(`did not answer a general question it can answer: "${said(1)}"`);
+        if (/(do not|don't) have (that|this|any) information/i.test(said(1)) && !/identi/i.test(said(1))) p.push(`refused a general question: "${said(1)}"`);
+        return p;
+      },
+    },
+    {
+      name: 'D5c: an official fact the records do not have: hedged as general information, with the callback offered, or declined',
+      vars: {
+        ...base,
+        sip_callerstatus: 'returning',
+        sip_callername: 'Steven',
+        sip_callerprofile: 'LGA: Jos North; ward: Rantya; community: Rantya; follow-up number: this number',
+        sip_callermissing: 'none',
+        sip_welcome: 'Welcome back, Steven. Are you still calling from Rantya, Rantya ward, Jos North?',
+      },
+      lookup: { ok: true, data: { known: true, name: 'Steven', lga: 'Jos North', ward: 'Rantya', community: 'Rantya', phoneConfirmedForFollowUp: true } },
+      lines: ['Yes, I am.', 'Who is the Commissioner for Agriculture in Plateau State?'],
+      check: (turns) => {
+        const p = commonProblems(turns);
+        const said = (i: number) => turns[i]?.replies.join(' ') ?? '';
+        const text = said(1);
+        if (!turns[1]?.calls.some((c) => c.name === 'search-knowledge')) p.push('answered without searching the knowledge base first');
+        const hedged = /from what I know|as far as I know|general information|not from (the|our) (State'?s )?records|please confirm|may have changed/i.test(text);
+        const declined = /(do not|don't) have (that|this) information|not (sure|certain|confident)/i.test(text);
+        // A name given must be marked as general information, never stated as the State's record.
+        if (/\b(is|was) (Hon\.?|Dr\.?|Mr\.?|Mrs\.?|Prof\.?|Rt\.?)?\s*[A-Z][a-z]+ [A-Z][a-z]+/.test(text) && !hedged) p.push(`gave a name as fact without saying it is general information: "${text}"`);
+        if (!hedged && !declined) p.push(`neither hedged the answer as general information nor said it does not have it: "${text}"`);
+        if (!/call ?back|desk officer/i.test(text)) p.push(`did not offer a desk-officer callback for an official fact: "${text}"`);
         return p;
       },
     },

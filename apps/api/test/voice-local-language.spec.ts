@@ -8,6 +8,7 @@ import { agentPromptFor, TEAM_PERSONAS } from '../src/agent-tools/agent-tool-cat
 import {
   LANGUAGE_QUESTION,
   LANGUAGE_RULE,
+  KNOWLEDGE_RULE,
   askLanguageEnabled,
   callOpening,
   callSystemPrompt,
@@ -135,6 +136,17 @@ describe('one language rule for the model', () => {
     // The place-name corrections that followed the old section are kept.
     expect(prompt).toMatch(/ASR PHONETIC HOMOPHONE/);
     expect(prompt).toMatch(/Gyel B/);
+  });
+
+  it('the knowledge rule the owner approved on 29 Nov 2026, once, and no "never answer from memory"', () => {
+    const prompt = callSystemPrompt(org, persona, { sip_callerstatus: 'unknown' }, NOW);
+    expect(prompt.split(KNOWLEDGE_RULE).length).toBe(2);
+    expect(prompt).not.toMatch(/Never guess or answer from memory/);
+    expect(KNOWLEDGE_RULE).toMatch(/ALWAYS call search-knowledge first/);
+    expect(KNOWLEDGE_RULE).toMatch(/only when you are confident it is correct and current/);
+    expect(KNOWLEDGE_RULE).toMatch(/From what I know, \.\.\. but please confirm this with the ministry/);
+    expect(KNOWLEDGE_RULE).toMatch(/ALWAYS offer the callback/);
+    expect(KNOWLEDGE_RULE).toMatch(/Never invent a name, figure, date or office/);
   });
 
   it('the ElevenLabs backup line keeps its ENGLISH ONLY rule (it cannot change voice or recognition)', () => {

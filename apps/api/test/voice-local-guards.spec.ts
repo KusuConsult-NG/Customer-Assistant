@@ -168,7 +168,12 @@ describe('helpers', () => {
 
   it('a knowledge answer comes with how to speak it: three at a time, or no answer and a callback offer', () => {
     expect(knowledgeGuidance({ ok: true, speak: 'Five events…', data: { found: true } })).toMatch(/more than three.*first three.*whether to continue/);
-    expect(knowledgeGuidance({ ok: true, speak: '', data: { found: false } })).toMatch(/do not have that information.*desk officer call them back/);
+    // The owner's rule of 29 Nov 2026: own knowledge only when confident, said to be general information, with the callback offered.
+    const none = knowledgeGuidance({ ok: true, speak: '', data: { found: false } });
+    expect(none).toMatch(/confident/);
+    expect(none).toMatch(/general information, not from the State's records/);
+    expect(none).toMatch(/not confident, say plainly that you do not have that information and offer the callback/);
+    expect(none).toMatch(/Never invent a name, figure, date or office/);
   });
 
   it('names the one LGA a caller said, never a guess', () => {
