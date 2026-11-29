@@ -118,8 +118,10 @@ export class LocalVoiceService implements OnModuleInit, OnModuleDestroy {
   llm = streamChat;
   warmLlm: ((m: any[], t: any[]) => Promise<void>) | undefined = (m, t) => warmPromptCache(m, t);
   assistantEngine: (gender?: 'male' | 'female') => SpeechEngine | null = (gender) => assistantTtsFromEnv(gender);
-  private static readonly defaultGovernorEngine = (key: string): SpeechEngine =>
-    StaticGovernorAudio.fromDisk() ?? new ElevenLabsTts(key, GOVERNOR_VOICE_ID, VOICE_MODEL_ID, VOICE_SETTINGS);
+  /** A marker only: the live line plays the approved recordings (governorVoice); tests replace it with a stand-in. */
+  private static readonly defaultGovernorEngine = (_key: string): SpeechEngine => {
+    throw new Error('The Governor is never synthesised: only the approved recordings are played.');
+  };
   governorEngine: (key: string) => SpeechEngine = LocalVoiceService.defaultGovernorEngine;
 
   constructor(
@@ -443,43 +445,21 @@ export class LocalVoiceService implements OnModuleInit, OnModuleDestroy {
    * directly with zero AI synthesis. Only a test stub replacing `governorEngine`
    * bypasses them.
    */
-  private async governorVoice(organizationId: string): Promise<CachedSpeech | null> {
+  private async governorVoice(_organizationId: string): Promise<CachedSpeech | null> {
     if (this.governorEngine === LocalVoiceService.defaultGovernorEngine) {
       const approved = StaticGovernorAudio.fromDisk();
-      if (approved) {
-        return new CachedSpeech(approved, null);
-      }
-    }
-
-    const spitchKey = process.env.SPITCH_API_KEY?.trim();
-    const spitchGovVoice = process.env.SPITCH_GOVERNOR_VOICE?.trim();
-    if (spitchKey && spitchGovVoice) {
-      return this.spoken(
-        new SpitchTts({
-          key: spitchKey,
-          voice: spitchGovVoice,
-          language: process.env.SPITCH_LANGUAGE?.trim() || 'en',
-          // His own pace setting; unset, he speaks at the assistant's.
-          speed: speedFromEnv('SPITCH_GOVERNOR_SPEED', speedFromEnv('SPITCH_SPEED')),
-        }),
+      if (approved) return new CachedSpeech(approved, null);
+      // AGENTS.md: ONLY the 3 approved recordings may be played for the
+      // Governor; his voice is never synthesised. Without them his words are
+      // said in the ASSISTANT's voice (null here), never in an AI copy of his:
+      // SPITCH_GOVERNOR_VOICE and the ElevenLabs clone used to be the fallback.
+      this.log.error(
+        'voice_local_governor_recordings_missing: data/voice-assets/governor/ has not all of good-morning/good-afternoon/good-evening.wav, so the Governor part of the opening is spoken in the assistant voice',
       );
+      return null;
     }
-
-    const config = await prisma.hostedAgentConfig
-      .findUnique({ where: { organizationId }, select: { apiKey: true } })
-      .catch(() => null);
-    // A clip already on disk needs no key at all; a missing key only means a
-    // new wording falls back to the assistant's voice.
-    // The same rule as ElevenLabsApi.keyFor: the agency's own workspace key,
-    // else the shared key only where sharing is explicitly allowed.
-    let key = '';
-    try {
-      if (config?.apiKey) key = decryptSecret(config.apiKey, `HostedAgentConfig.apiKey org=${organizationId}`);
-      else if (process.env.ELEVENLABS_ALLOW_SHARED_WORKSPACE === '1') key = process.env.ELEVENLABS_API_KEY?.trim() || '';
-    } catch {
-      /* unreadable: cached clips only */
-    }
-    return this.spoken(this.governorEngine(key) as any);
+    // Tests only: a stand-in engine replaces the recordings.
+    return this.spoken(this.governorEngine('') as any);
   }
 
   private clipCheck: ClipCheck | null | undefined;

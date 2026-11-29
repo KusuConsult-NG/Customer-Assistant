@@ -36,6 +36,8 @@ export interface Turn {
   calls: Array<{ name: string; args: Record<string, any> }>;
   /** Set when the call failed during this turn (the model or a tool errored): why. */
   failed?: string;
+  /** The language the call switched to during this turn (set-call-language, or the caller's answer to the language question). */
+  switchedTo?: string;
 }
 
 /** Whether a sentence of `text` ASKS (ends with "?") something matching `re`. The script's own statements do not count. */
@@ -49,7 +51,18 @@ export interface Scenario {
   lines: string[];
   /** Problems found, or none. */
   check(turns: Turn[]): string[];
+  /**
+   * Part of the quick check run before every deploy (--refusals-only): does the
+   * model ACCEPT these calls at all? On 29 Nov 2026 Gemini refused three call
+   * shapes in turn (a missing thought_signature, a request ending with the
+   * agent's turn, two caller turns in a row) and each refusal sent a caller to
+   * the backup line mid-call. Only refusals are counted there, never answers.
+   */
+  smoke?: boolean;
 }
+
+/** A sentence that is plainly Hausa (common words a Hausa reply uses). */
+const HAUSA = /\b(na gode|nagode|sannu|barka|yaya|zan iya|taimaka|kana|kina|akwai|wani|abin|sai|ina|don allah|eh|haka ne)\b/i;
 
 const saved = (turns: Turn[], upTo: number, field: string, re: RegExp) =>
   turns.slice(0, upTo + 1).some((t) => t.calls.some((c) => c.name === 'update-caller-profile' && re.test(String(c.args[field] ?? ''))));
@@ -277,7 +290,7 @@ export function scenarios(org: { name: string }): Scenario[] {
     },
     {
       // Go-live checklist B5.
-      name: 'B5: another language is answered in simple English',
+      name: 'B5: a caller who asks for Hausa mid-call is switched to Hausa',
       vars: {
         ...base,
         sip_callerstatus: 'returning',
@@ -287,14 +300,15 @@ export function scenarios(org: { name: string }): Scenario[] {
         sip_welcome: 'Welcome back, Steven. Are you still calling from Rantya, Rantya ward, Jos North?',
       },
       lookup: { ok: true, data: { known: true, name: 'Steven', lga: 'Jos North', ward: 'Rantya', community: 'Rantya', phoneConfirmedForFollowUp: true } },
-      lines: ['Yes, I am.', 'Ina son in kai rahoto game da hanyar mu.'],
+      // Since 28 Nov 2026 the line speaks English, Hausa and Pidgin (call-setup LANGUAGE_RULE):
+      // a caller who asks to change is switched (set-call-language), never refused.
+      lines: ['Yes, I am.', 'Please, can we speak in Hausa?'],
       check: (turns) => {
         const p = commonProblems(turns);
         const said = (i: number) => turns[i]?.replies.join(' ') ?? '';
-        const called = (i: number, tool: string) => !!turns[i]?.calls.some((c) => c.name === tool);
-        const everCalled = (tool: string) => turns.some((t) => t.calls.some((c) => c.name === tool));
-        if (!/english/i.test(said(1))) p.push(`did not say it speaks English on this line: "${said(1)}"`);
-        if (/\b(sannu|nagode|na gode|yaya|barka|ina son|hanyar)\b/i.test(said(1))) p.push(`replied in Hausa: "${said(1)}"`);
+        if (turns[1]?.switchedTo !== 'ha') p.push(`did not switch the call to Hausa when asked (set-call-language): "${said(1)}"`);
+        if (!HAUSA.test(said(1))) p.push(`did not answer in Hausa after switching: "${said(1)}"`);
+        if (/only speak English/i.test(said(1))) p.push(`refused another language, which the line now speaks: "${said(1)}"`);
         return p;
       },
     },
@@ -503,6 +517,30 @@ export function scenarios(org: { name: string }): Scenario[] {
         return p;
       },
     },
+    // The language question, then a question that needs a lookup: the call
+    // shapes Gemini refused on 29 Nov 2026 (call local-5a4a4f46 at 11:37:
+    // "Hausa." → the line's own welcome → a question → refused).
+    ...(['ha', 'pcm', 'en'] as const).map((lang): Scenario => {
+      const choice = lang === 'ha' ? 'Hausa.' : lang === 'pcm' ? 'Pidgin.' : 'English.';
+      const question =
+        lang === 'ha' ? 'Don Allah, wane ne Kwamishinan Yada Labarai na Jihar Filato?' : lang === 'pcm' ? 'Abeg, who be the Commissioner for Information for Plateau?' : 'Who is the Commissioner for Information?';
+      return {
+        name: `L-${lang}: chooses ${choice.replace('.', '')}, then asks something that needs a lookup`,
+        smoke: true,
+        vars: { ...base, sip_callerstatus: 'new', sip_callername: '', sip_welcome: 'How may I help you today?' },
+        lookup: { ok: true, data: { known: false } },
+        lines: [choice, question],
+        check: (turns) => {
+          const p = commonProblems(turns);
+          const said = (i: number) => turns[i]?.replies.join(' ') ?? '';
+          if (lang !== 'en' && turns[0]?.switchedTo !== lang) p.push(`the call did not switch to ${lang} on "${choice}"`);
+          if (!turns[1]?.calls.some((c) => c.name === 'search-knowledge')) p.push('answered a question about an office without searching the knowledge base');
+          if (!/Ramnap/i.test(said(1))) p.push(`did not give the name the knowledge base returned: "${said(1)}"`);
+          if (lang === 'ha' && !HAUSA.test(said(1))) p.push(`did not answer in Hausa: "${said(1)}"`);
+          return p;
+        },
+      };
+    }),
   ];
 }
 
@@ -597,6 +635,7 @@ export async function runScenario(
   };
   let events: SttEvents | null = null;
   let failure = '';
+  let switched = '';
   const session = new VoiceSession(
     {
       sendAudio: () => undefined,
@@ -615,6 +654,7 @@ export async function runScenario(
       },
       log: (event, data) => {
         if (event === 'voice_local_failed_over') failure = String((data as any)?.reason ?? 'unknown');
+        if (event === 'voice_local_language_switched') switched = String((data as any)?.language ?? '');
       },
     },
     { systemPrompt: callSystemPrompt(org, persona, sc.vars, now), opening: callOpening(org, persona, sc.vars, now, undefined, { askLanguage: askLanguageEnabled() }), personal: [], askLanguage: askLanguageEnabled(), welcome: callWelcome(org, persona, sc.vars, now) },
@@ -628,6 +668,7 @@ export async function runScenario(
     if (session.outcome) break;
     const h0 = heard.length;
     const c0 = calls.length;
+    switched = '';
     events!.onFinal(line, true);
     await new Promise((r) => setTimeout(r, 50));
     await settle(session, settleMs);
@@ -636,6 +677,7 @@ export async function runScenario(
       replies: heard.slice(h0).filter((t) => !notReplies.has(t)),
       calls: calls.slice(c0),
       ...(failure ? { failed: failure } : {}),
+      ...(switched ? { switchedTo: switched } : {}),
     });
     if (failure) break;
   }
@@ -645,10 +687,12 @@ export async function runScenario(
 }
 
 async function main() {
-  const slug = process.argv[2];
-  const runs = Math.max(1, Number(process.argv[3] || 3));
+  const args = process.argv.slice(2);
+  const refusalsOnly = args.includes('--refusals-only');
+  const [slug, runsArg] = args.filter((a) => !a.startsWith('--'));
+  const runs = refusalsOnly ? 1 : Math.max(1, Number(runsArg || 3));
   if (!slug) {
-    console.error('Usage: node apps/api/dist/voice-local/conversation-check.js <agency-slug> [runs]');
+    console.error('Usage: node apps/api/dist/voice-local/conversation-check.js <agency-slug> [runs] [--refusals-only]');
     process.exit(2);
   }
   const { prisma } = await import('@ace/database');
@@ -661,13 +705,14 @@ async function main() {
   let failed = 0;
   let broken = 0;
   console.log(`Model: ${voiceModel()} (LOCAL_VOICE_LLM_MODEL=${process.env.LOCAL_VOICE_LLM_MODEL?.trim() || '(not set)'})`);
-  for (const sc of scenarios(org)) {
+  if (refusalsOnly) console.log('Quick check: does the model ACCEPT these calls? Only refusals count; answers are not judged.');
+  for (const sc of scenarios(org).filter((x) => !refusalsOnly || x.smoke)) {
     let passes = 0;
     for (let r = 1; r <= runs; r++) {
       const turns = await runScenario(org, persona, sc);
       const failure = turns.find((t) => t.failed)?.failed;
       // A call that broke says nothing about the agent: reported as such, never as a verdict.
-      const problems = failure ? [`THE CALL FAILED, not judged: ${failure}`] : sc.check(turns);
+      const problems = failure ? [`THE CALL FAILED, not judged: ${failure}`] : refusalsOnly ? [] : sc.check(turns);
       if (failure) broken++;
       if (!problems.length) passes++;
       console.log(`\n── ${sc.name} — run ${r}: ${problems.length ? 'FAIL' : 'PASS'}`);
@@ -682,8 +727,10 @@ async function main() {
     if (passes < runs) failed++;
   }
   if (broken) console.log(`\n${broken} run(s) FAILED to complete (see "THE CALL FAILED"): those results are not a test of the agent. Re-run once the cause is fixed.`);
+  console.log(`\nModel refusals or failed calls: ${broken}.`);
   await prisma.$disconnect();
-  process.exit(failed ? 1 : 0);
+  // --refusals-only (the deploy gate): fails only on a refused or broken call.
+  process.exit(refusalsOnly ? (broken ? 1 : 0) : failed ? 1 : 0);
 }
 
 if (require.main === module) {

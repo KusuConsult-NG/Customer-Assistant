@@ -34,7 +34,7 @@ import {
   type AgentOrganization,
   type TeamPersona,
 } from '../agent-tools/agent-tool-catalog';
-import { assistantGenderFromEnv, assistantTtsFromEnv, CachedSpeech, ElevenLabsTts, hausaTtsFromEnv, SpitchTts, speedFromEnv, type SpeechEngine } from './tts';
+import { assistantGenderFromEnv, assistantTtsFromEnv, CachedSpeech, ElevenLabsTts, hausaTtsFromEnv, SpitchTts, speedFromEnv, StaticGovernorAudio, type SpeechEngine } from './tts';
 import { TtsCache } from './tts-cache';
 import { clipCheckFromEnv } from './speech-check';
 import { WELCOME_DEFAULT } from '../agent-tools/caller-profile';
@@ -329,20 +329,18 @@ async function main() {
     await prisma.$disconnect();
     process.exit(failedCount ? 1 : 0);
   }
-  const { engine, label: govLabel } = await governorEngineFor(org.id);
-  console.log(`Governor engine: ${govLabel}`);
-  const speech = new CachedSpeech(engine as any, cache, check);
-  const r = await prerender(lines, speech, cache, apply, console.log, { recheck });
-  await cache.flush(); // the clips are written in the background; the process exits below
+  // The Governor's part is ONLY ever the 3 approved recordings (AGENTS.md):
+  // nothing is rendered for it. This used to render it with SPITCH_GOVERNOR_VOICE
+  // or the ElevenLabs clone, clips a call would play if the recordings went missing.
+  const approved = StaticGovernorAudio.resolveDir();
   console.log(
-    `\n${lines.length} Governor lines for ${org.name}: ${r.present} already on disk` +
-      (apply
-        ? `, ${r.rendered} rendered now${recheck ? `, ${r.replaced} replaced (read punctuation aloud)` : ''}, ${r.failed.length} failed.`
-        : `, ${lines.length - r.present} missing or bad. Nothing was rendered; add --apply.`),
+    approved
+      ? `Governor: the 3 approved recordings in ${approved} are played on every call; nothing is rendered for him.`
+      : 'Governor: the approved recordings were NOT found (data/voice-assets/governor/good-morning.wav, good-afternoon.wav, good-evening.wav): calls say his part in the assistant voice until they are restored. Nothing is rendered for him.',
   );
-  for (const f of r.failed) console.log(`  FAILED ${f}`);
+  await cache.flush();
   await prisma.$disconnect();
-  process.exit(r.failed.length + failedCount ? 1 : 0);
+  process.exit(failedCount ? 1 : 0);
 }
 
 if (require.main === module) {

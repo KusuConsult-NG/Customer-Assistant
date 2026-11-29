@@ -78,10 +78,34 @@ export function clearProviderCheckCache(): void {
   spendCache.clear();
 }
 
+/**
+ * Who answers for the language model: LLM_BASE_URL names it. The check used
+ * to say "OpenAI" whatever it checked; on 29 Nov 2026 it reported "Could not
+ * reach OpenAI" while the line ran on Gemini.
+ */
+export function modelProviderName(baseUrl = process.env.LLM_BASE_URL || 'https://api.openai.com/v1'): string {
+  const host = (() => {
+    try {
+      return new URL(baseUrl).host;
+    } catch {
+      return baseUrl;
+    }
+  })();
+  if (/generativelanguage\.googleapis\.com|aiplatform\.googleapis\.com/.test(host)) return 'Gemini';
+  if (/(^|\.)openai\.com$/.test(host)) return 'OpenAI';
+  return host;
+}
+
 /** What an HTTP refusal from the model provider means for the phone line. */
-export function modelRefusal(status: number | undefined, body: string): string {
+export function modelRefusal(status: number | undefined, body: string, provider = 'OpenAI'): string {
   const b = body.toLowerCase();
-  if (/insufficient_quota|no credits|billing/.test(b)) return 'The account has NO CREDIT: every phone call fails over to the backup line. Add credit under Billing.';
+  // Gemini's free tier (29 Nov 2026): 20 requests a day per model, then 429
+  // "You exceeded your current quota, please check your plan and billing
+  // details" — which read as "no credit" here, while the cause was the tier.
+  if (/free_tier|freetier|per ?day|perday/.test(b)) {
+    return `The ${provider} project is on the FREE tier and has used its daily requests: every phone call fails over to the backup line until the daily reset. Use a key from a project with billing enabled.`;
+  }
+  if (/insufficient_quota|no credits|billing/.test(b)) return `The ${provider} account has NO CREDIT: every phone call fails over to the backup line. Add credit under Billing.`;
   if (status === 429 && /tokens per min|request too large/.test(b)) return 'The account\'s tokens-per-minute limit is too low for the call script: calls fail over. Raise it under Limits.';
   if (status === 429) return 'The account is being rate limited: calls may fail over.';
   if (status === 401 || status === 403) return 'The key was refused.';
@@ -97,7 +121,8 @@ async function probe(
     const res = await fetch(url, { ...init, signal: AbortSignal.timeout(TIMEOUT_MS) });
     if (res.ok) return { ok: true, status: res.status };
     const body = await res.text().catch(() => '');
-    return { ok: false, status: res.status, body: body.slice(0, 160) };
+    // Long enough to read the reason (Gemini puts "free_tier" ~600 characters in).
+    return { ok: false, status: res.status, body: body.slice(0, 2000) };
   } catch (err: any) {
     return { ok: false, error: err?.message ?? String(err) };
   }
@@ -310,8 +335,9 @@ export class ProviderHealthService {
   private async languageModel(): Promise<ProviderCheck> {
     const key = process.env.OPENAI_API_KEY;
     const base = {
+      // The id stays 'openai' (alerts and the page key on it); the label names who answers.
       id: 'openai',
-      label: 'Answer synthesis (OpenAI)',
+      label: `Answer synthesis (${modelProviderName()})`,
       consequence:
         'Keyword intents and flows still work — bookings, tickets, callbacks. Anything ' +
         'unmatched falls back to a fixed reply instead of an answer from the knowledge base.',
@@ -320,6 +346,7 @@ export class ProviderHealthService {
       return { ...base, state: 'not_configured', detail: 'OPENAI_API_KEY is not set.' };
     }
     const root = process.env.LLM_BASE_URL || 'https://api.openai.com/v1';
+    const name = modelProviderName(root);
     const r = await probe(`${root}/models`, {
       headers: { Authorization: `Bearer ${key}` },
     });
@@ -327,7 +354,7 @@ export class ProviderHealthService {
       return {
         ...base,
         state: 'failed',
-        detail: r.error ? `Could not reach OpenAI: ${r.error}` : `OpenAI refused the key (HTTP ${r.status}). ${r.body ?? ''}`,
+        detail: r.error ? `Could not reach ${name}: ${r.error}` : `${name} refused the key (HTTP ${r.status}). ${modelRefusal(r.status, r.body ?? '', name)}`,
       };
     }
     // The model list answers even with no credit: ask for one token of the
@@ -337,17 +364,19 @@ export class ProviderHealthService {
       const c = await probe(`${root}/chat/completions`, {
         method: 'POST',
         headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' },
-        body: JSON.stringify({ model, messages: [{ role: 'user', content: 'ok' }], max_tokens: 1 }),
+        // The same request shape a call sends: without reasoning_effort "none"
+        // a Gemini model may think first and outrun the check's time limit.
+        body: JSON.stringify({ model, messages: [{ role: 'user', content: 'ok' }], max_tokens: 1, ...(model.toLowerCase().startsWith('gemini-') ? { reasoning_effort: 'none' } : {}) }),
       });
       return {
         ...base,
         consequence: base.consequence + ' On the phone line, every call fails over to the backup line.',
         state: c.ok ? 'ok' : 'failed',
         detail: c.ok
-          ? `OpenAI accepted the key and answered with ${model} (the account has credit).`
+          ? `${name} accepted the key and answered with ${model} (the account has credit).`
           : c.error
-            ? `Could not reach OpenAI: ${c.error}`
-            : `${model} refused a one-token request (HTTP ${c.status}). ${modelRefusal(c.status, c.body ?? '')}`,
+            ? `Could not reach ${name}: ${c.error}`
+            : `${model} refused a one-token request (HTTP ${c.status}). ${modelRefusal(c.status, c.body ?? '', name)}`,
       };
     });
   }

@@ -23,7 +23,13 @@ fi
 
 release="$(release_commit)"
 say "Deploying commit $release"
-case "$release" in *+uncommitted) echo "WARNING: the checkout has changes that are not committed: this release cannot be identified exactly." ;; esac
+
+# Checked before anything is done (29 Nov 2026: a deploy that failed these
+# halfway, and a commit deployed with its CI red).
+bad="$(unreadable_backups)"
+[ -z "$bad" ] || die "$bad can only be read by root (the nightly backup made it), so building would fail halfway. Run: sudo ./deploy.sh"
+say "Checking CI for this commit"
+require_green_ci || exit 1
 
 # A backup of what is live, taken before anything changes (skipped on a first
 # install, when nothing runs yet). DEPLOY_SKIP_BACKUP=1 deploys without one.
@@ -63,6 +69,17 @@ if [[ "$def" != *'COALESCE("staffName"'* ]]; then
   done
 fi
 
+# The model the new code will use, with this server's settings: does it accept
+# the call shapes it refused on 29 Nov? Before any container is replaced.
+if [ "${DEPLOY_SKIP_MODEL_CHECK:-}" != "1" ] && [ "$(env_get LOCAL_VOICE_PIPELINE)" = "1" ]; then
+  if [ -z "$(env_get LOCAL_VOICE_ORGANIZATION_SLUG)" ]; then
+    echo "WARNING: LOCAL_VOICE_ORGANIZATION_SLUG is empty, so the model check cannot run."
+  else
+    say "Checking that the language model accepts calls (Hausa, Pidgin and English, each with a lookup)"
+    model_check || die "the language model REFUSED or broke a test call (see above). The live line was not touched. Fix the cause, or re-run with DEPLOY_SKIP_MODEL_CHECK=1 to deploy anyway."
+  fi
+fi
+
 # Replacing the api or bridge container ends every call in progress: the
 # caller is cut off mid-sentence (26 Nov 2026, a test call dropped the moment
 # the new api started). Wait for the line to be quiet first. DEPLOY_NOW=1
@@ -87,6 +104,9 @@ if [ "${DEPLOY_NOW:-}" != "1" ] && [ -n "$(dc ps -q bridge 2>/dev/null)" ]; then
     sleep 5; waited=$((waited + 5))
   done
 fi
+
+saved_logs="$(save_container_logs | tr '\n' ' ')"
+[ -z "$saved_logs" ] || say "Saved the running containers' logs: $saved_logs"
 
 say "Starting everything"
 dc up -d --remove-orphans

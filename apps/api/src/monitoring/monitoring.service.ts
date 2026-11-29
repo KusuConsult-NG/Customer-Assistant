@@ -3,7 +3,7 @@ import * as fs from 'fs';
 import { prisma } from '@ace/database';
 import { ProviderHealthService, type ProviderCheck } from '../diagnostics/provider-health.service';
 import { LocalVoiceService } from '../voice-local/local-voice.service';
-import { spitchCircuitState } from '../voice-local/tts';
+import { spitchCircuitState, spitchUsage, type SpitchUsage } from '../voice-local/tts';
 import { storageRoot } from '../common/object-storage';
 
 /**
@@ -27,6 +27,10 @@ export const ALERTS = {
   diskMinFreePercent: 15,
   /** Callers in the last hour who waited the whole limit (or found the waiting room full) before this is critical; one is a warning. */
   queueUnansweredPerHour: 5,
+  /** Share of Spitch's per-minute speech allowance, in the busiest minute, before it is a warning. */
+  spitchNearLimit: 0.8,
+  /** A sentence that waited this long for a free Spitch slot is a warning. */
+  spitchLongWaitMs: 1_000,
 };
 
 /** The waiting room in numbers: who waited, for how long, and who could not be answered. */
@@ -76,7 +80,7 @@ export interface HealthSnapshot {
   now: Date;
   external: { last: { at: Date; status: string; detail: any } | null; checks24h: number; failed24h: number };
   providers: ProviderCheck[];
-  voice: { enabled: boolean; ready: boolean; missing: string[]; spitchCircuitOpen: boolean };
+  voice: { enabled: boolean; ready: boolean; missing: string[]; spitchCircuitOpen: boolean; spitch?: SpitchUsage };
   phone: { callsToday: number; failoversLastHour: number; failovers24h: Array<{ reason: string; count: number }>; lastFailover: { at: Date; reason: string } | null };
   queue: QueueSummary;
   backup: { last: { at: Date; status: string; detail: any } | null };
@@ -108,6 +112,18 @@ export function alertsFor(s: HealthSnapshot): Alert[] {
 
   if (s.voice.enabled && !s.voice.ready) {
     out.push({ id: 'voice-not-ready', severity: 'critical', title: 'The phone line is not answering calls itself', detail: `Every call goes to the backup line. Missing: ${s.voice.missing.join(', ') || 'the call listener'}.` });
+  }
+  const sp = s.voice.spitch;
+  if (sp && (sp.busiestMinuteSpeechSeconds >= ALERTS.spitchNearLimit * sp.speechAllowancePerMinute || sp.longestWaitMsLastHour >= ALERTS.spitchLongWaitMs)) {
+    out.push({
+      id: 'spitch-capacity',
+      severity: 'warning',
+      title: 'The phone line voice (Spitch) is near its limits',
+      detail:
+        `Busiest minute in the last hour: ${sp.busiestMinuteSpeechSeconds} s of speech of ${sp.speechAllowancePerMinute} s allowed; ` +
+        `${sp.atOncePeakLastHour} of ${sp.atOnceLimit} sentences at once; longest wait for a free slot ${(sp.longestWaitMsLastHour / 1000).toFixed(1)} s. ` +
+        'Callers wait longer for replies. A higher Spitch tier raises both limits (then set SPITCH_MAX_CONCURRENCY and SPITCH_SPEECH_SECONDS_PER_MIN).',
+    });
   }
   if (s.voice.spitchCircuitOpen) {
     out.push({ id: 'spitch-circuit', severity: 'critical', title: 'The phone line voice (Spitch) keeps failing', detail: 'New calls are sent to the backup line until Spitch answers again.' });
@@ -193,7 +209,7 @@ export class MonitoringService {
       now,
       external: { last: lastExternal ? { at: lastExternal.createdAt, status: lastExternal.status, detail: lastExternal.detail } : null, checks24h, failed24h },
       providers: providerReport.providers,
-      voice: { enabled: r.enabled, ready: r.ready, missing: r.missing, spitchCircuitOpen: spitchCircuitState().open },
+      voice: { enabled: r.enabled, ready: r.ready, missing: r.missing, spitchCircuitOpen: spitchCircuitState().open, spitch: spitchUsage(now.getTime()) },
       phone: {
         callsToday,
         failoversLastHour,

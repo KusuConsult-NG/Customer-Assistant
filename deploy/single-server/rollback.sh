@@ -13,6 +13,8 @@ source "$(dirname "$0")/release.sh"
 DOMAIN="$(env_get DOMAIN)"
 
 restore_previous_images || die "nothing to roll back to: no :previous images (they exist after the first deploy made by this deploy.sh)"
+saved_logs="$(save_container_logs | tr '\n' ' ')"
+[ -z "$saved_logs" ] || say "Saved the running containers' logs: $saved_logs"
 say "Restarting on the previous images"
 dc up -d --remove-orphans
 wait_healthy api 80

@@ -15,7 +15,7 @@ import { createTenant, dropTenant, type TestTenant } from './support/tenant';
 import { alertsFor, ALERTS, diskFree, summarizeQueue, type HealthSnapshot } from '../src/monitoring/monitoring.service';
 import { failoverReason, recordSystemEvent } from '../src/monitoring/system-events';
 import { monitorTokenMatches } from '../src/monitoring/monitoring.controller';
-import { clearProviderCheckCache, modelRefusal, ProviderHealthService } from '../src/diagnostics/provider-health.service';
+import { clearProviderCheckCache, modelProviderName, modelRefusal, ProviderHealthService } from '../src/diagnostics/provider-health.service';
 
 const NOW = new Date('2026-11-28T12:00:00Z');
 const minsAgo = (m: number) => new Date(NOW.getTime() - m * 60_000);
@@ -91,6 +91,14 @@ describe('alerts on the System Health page', () => {
       averageWaitSeconds24h: 96, // (40 + 20 + 180 + 180 + 60) / 5
     });
     expect(summarizeQueue([], NOW)).toMatchObject({ waitingNow: 0, longestWaitSeconds24h: null, averageWaitSeconds24h: null });
+  });
+
+  it('Spitch near its limits: a busy minute or a long wait for a slot is a warning, with the numbers', () => {
+    const sp = (busiest: number, wait: number) => ({ ...healthy(), voice: { ...healthy().voice, spitch: { atOnceLimit: 2, atOnceNow: 0, atOncePeakLastHour: 2, busiestMinuteSpeechSeconds: busiest, speechAllowancePerMinute: 180, waitsLastHour: wait ? 3 : 0, longestWaitMsLastHour: wait } } });
+    expect(ids(sp(100, 200))).toEqual([]);
+    expect(alertsFor(sp(150, 0))[0]).toMatchObject({ id: 'spitch-capacity', severity: 'warning' });
+    expect(alertsFor(sp(150, 0))[0].detail).toMatch(/150 s of speech of 180 s allowed; 2 of 2 sentences at once/);
+    expect(ids(sp(10, ALERTS.spitchLongWaitMs))).toEqual(['spitch-capacity']);
   });
 
   it('providers: the voice, model and recognition are critical; email is a warning', () => {
@@ -191,6 +199,49 @@ describe('provider checks that spend a fraction of a cent', () => {
     s = (await new ProviderHealthService().check('org')).providers.find((p) => p.id === 'spitch')!;
     expect(s).toMatchObject({ state: 'failed' });
     expect(s.detail).toMatch(/Spitch refused \(HTTP 401\)/);
+  });
+
+  it('Gemini: named as Gemini, asked the way a call asks, and its free-tier daily limit called what it is (29 Nov 2026)', async () => {
+    process.env.LLM_BASE_URL = 'https://generativelanguage.googleapis.com/v1beta/openai';
+    process.env.LOCAL_VOICE_LLM_MODEL = 'gemini-3.8-flash';
+    // What Gemini answered the server on 29 Nov 2026 (shortened only where marked).
+    const freeTier = JSON.stringify([
+      {
+        error: {
+          code: 429,
+          message:
+            'You exceeded your current quota, please check your plan and billing details. For more information on this error, head to: https://aistudio.google.com/docs/rate-limits. To monitor your current usage, head to: https://ai.dev/rate-limit. \n* Quota exceeded for metric: generativelanguage.googleapis.com/generate_content_free_tier_requests, limit: 20, model: gemini-3.8-flash, description: Generate content requests per day limit exceeded on Free Tier.',
+          status: 'RESOURCE_EXHAUSTED',
+        },
+      },
+    ]);
+    const bodies: any[] = [];
+    (global as any).fetch = async (url: string, init?: any) => {
+      calls.push(String(url));
+      if (/chat\/completions/.test(String(url))) {
+        bodies.push(JSON.parse(init.body));
+        return new Response(freeTier, { status: 429 });
+      }
+      return new Response('{"data":[]}', { status: 200 });
+    };
+    const c = await openai();
+    expect(c.label).toBe('Answer synthesis (Gemini)');
+    expect(c.state).toBe('failed');
+    expect(c.detail).toMatch(/FREE tier and has used its daily requests/);
+    expect(c.detail).not.toMatch(/OpenAI|NO CREDIT/);
+    expect(bodies[0]).toMatchObject({ model: 'gemini-3.8-flash', reasoning_effort: 'none', max_tokens: 1 });
+    // And unreachable says so, by name.
+    clearProviderCheckCache();
+    (global as any).fetch = async () => {
+      throw new Error('The operation was aborted due to timeout');
+    };
+    expect((await openai()).detail).toBe('Could not reach Gemini: The operation was aborted due to timeout');
+  });
+
+  it('names the provider from LLM_BASE_URL', () => {
+    expect(modelProviderName('https://generativelanguage.googleapis.com/v1beta/openai')).toBe('Gemini');
+    expect(modelProviderName('https://api.openai.com/v1')).toBe('OpenAI');
+    expect(modelProviderName('https://api.groq.com/openai/v1')).toBe('api.groq.com');
   });
 
   it('explains each refusal for the phone line', () => {

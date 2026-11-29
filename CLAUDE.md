@@ -16,5 +16,6 @@ Read and obey **`AGENTS.md`** in full before making any code, infrastructure, or
   - Never cache citizen PII in `tts-cache` (`isCacheable()`).
   - Fillers only from `voice-local/fillers.ts` (owner-approved 28 Nov 2026): never repeated in a call, no warm line after distress; never add lookup-bridge phrases to the model's instructions.
 - [ ] **Protect Docker builds & secrets:** Never commit `server.env`, `bridge.env`, or credentials. Keep `deploy/single-server/backups` and `deploy/single-server/server.env` in `.dockerignore`.
+- [ ] **Model changes:** never change `LOCAL_VOICE_LLM_MODEL` / `LLM_BASE_URL` / the model key without running `conversation-check.js` against the real model; `deploy.sh` runs its quick `--refusals-only` check itself and stops on a refusal.
 - [ ] **Verify before claiming done:** Run `npm --workspace=@ace/api run build`, Jest regression tests, and confirm **100% green GitHub Actions CI** before recommending deployment or live test calls.
 - [ ] **Honest reporting:** Never fabricate test outputs, load numbers, or vendor SLA claims. Distinguish directly verified facts from items requiring user or vendor confirmation (see `docs/reliability/USER_ACTIONS_REQUIRED.md`).

@@ -12,7 +12,10 @@ interface HealthStatus {
   alerts: Array<{ id: string; severity: 'critical' | 'warning'; title: string; detail: string }>;
   external: { last: { at: string; status: string; detail: any } | null; checks24h: number; failed24h: number; uptime24hPercent: number | null };
   providers: Array<{ id: string; label: string; state: 'ok' | 'failed' | 'not_configured'; detail: string; consequence: string }>;
-  voice: { enabled: boolean; ready: boolean; missing: string[]; spitchCircuitOpen: boolean };
+  voice: {
+    enabled: boolean; ready: boolean; missing: string[]; spitchCircuitOpen: boolean;
+    spitch?: { atOnceLimit: number; atOnceNow: number; atOncePeakLastHour: number; busiestMinuteSpeechSeconds: number; speechAllowancePerMinute: number; waitsLastHour: number; longestWaitMsLastHour: number };
+  };
   phone: { callsToday: number; failoversLastHour: number; failovers24h: Array<{ reason: string; count: number }>; lastFailover: { at: string; reason: string } | null };
   queue: {
     waitingNow: number; joined24h: number; admitted24h: number; abandoned24h: number; timedOut24h: number; full24h: number;
@@ -33,9 +36,9 @@ const ago = (iso: string) => {
 const secs = (n: number | null) => (n === null ? '—' : n < 60 ? `${n} s` : `${Math.floor(n / 60)} min ${n % 60} s`);
 
 const REASONS: Record<string, string> = {
-  openai_no_credit: 'OpenAI account out of credit',
-  openai_rate_limit: 'OpenAI limit too low',
-  openai_error: 'OpenAI error',
+  openai_no_credit: 'Language model: out of credit or quota',
+  openai_rate_limit: 'Language model: limit too low',
+  openai_error: 'Language model refused the request',
   spitch: 'Voice (Spitch) failing',
   deepgram: 'Speech recognition (Deepgram) failing',
   speech: 'Voice error',
@@ -165,6 +168,21 @@ export default function SystemHealthPage() {
             <Card icon={<PhoneCall className="w-4 h-4" />} title="Phone line">
               <Row label="Answering calls itself" value={!status.voice.enabled ? 'Off (backup line answers)' : status.voice.ready ? 'Yes' : 'NO'} bad={status.voice.enabled && !status.voice.ready} />
               <Row label="Voice (Spitch)" value={status.voice.spitchCircuitOpen ? 'FAILING' : 'OK'} bad={status.voice.spitchCircuitOpen} />
+              {status.voice.spitch && (
+                <>
+                  <Row
+                    label="Spitch, busiest minute (last hour)"
+                    value={`${status.voice.spitch.busiestMinuteSpeechSeconds} s of ${status.voice.spitch.speechAllowancePerMinute} s speech`}
+                    bad={status.voice.spitch.busiestMinuteSpeechSeconds >= 0.8 * status.voice.spitch.speechAllowancePerMinute}
+                  />
+                  <Row label="Spitch, sentences at once (peak)" value={`${status.voice.spitch.atOncePeakLastHour} of ${status.voice.spitch.atOnceLimit}`} />
+                  <Row
+                    label="Waited for Spitch (last hour)"
+                    value={status.voice.spitch.waitsLastHour ? `${status.voice.spitch.waitsLastHour} sentences, longest ${(status.voice.spitch.longestWaitMsLastHour / 1000).toFixed(1)} s` : 'none'}
+                    bad={status.voice.spitch.longestWaitMsLastHour >= 1000}
+                  />
+                </>
+              )}
               <Row label="Calls today" value={status.phone.callsToday} />
               <Row label="Sent to the backup line (last hour)" value={status.phone.failoversLastHour} bad={status.phone.failoversLastHour > 0} />
               {status.phone.failovers24h.length > 0 && (

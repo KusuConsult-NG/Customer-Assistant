@@ -284,8 +284,70 @@ function spitchMaxConcurrency(): number {
   return Number.isFinite(n) && n >= 1 ? Math.floor(n) : 2;
 }
 
+// ── How close the line runs to Spitch's limits (System Health, 29 Nov 2026) ──
+// Spitch limits two things per account tier: requests at once ("At once": 3
+// on Tier 1, of which the line uses SPITCH_MAX_CONCURRENCY) and seconds of
+// speech generated per minute (180 on Tier 1). Measured here, for the last
+// hour since the API started, so the tier is chosen from real calls.
+const HOUR_MS = 3_600_000;
+const spitchWaits: Array<{ at: number; ms: number }> = [];
+const spitchSpeechByMinute = new Map<number, number>();
+const spitchPeakByMinute = new Map<number, number>();
+function pruneSpitchUsage(now: number): void {
+  while (spitchWaits.length && now - spitchWaits[0].at > HOUR_MS) spitchWaits.shift();
+  const oldest = Math.floor((now - HOUR_MS) / 60_000);
+  for (const m of [...spitchSpeechByMinute.keys()]) if (m < oldest) spitchSpeechByMinute.delete(m);
+  for (const m of [...spitchPeakByMinute.keys()]) if (m < oldest) spitchPeakByMinute.delete(m);
+}
+function noteSpitchInFlight(now = Date.now()): void {
+  const m = Math.floor(now / 60_000);
+  spitchPeakByMinute.set(m, Math.max(spitchPeakByMinute.get(m) ?? 0, spitchInFlight));
+}
+/** Seconds of speech a Spitch request returned (8 kHz 16-bit audio). */
+export function noteSpitchSpeech(pcm: Buffer, now = Date.now()): void {
+  const m = Math.floor(now / 60_000);
+  spitchSpeechByMinute.set(m, (spitchSpeechByMinute.get(m) ?? 0) + pcm.length / 16_000);
+  pruneSpitchUsage(now);
+}
+/** Spitch's per-minute speech allowance on this account's tier (SPITCH_SPEECH_SECONDS_PER_MIN; Tier 1: 180). */
+export function spitchSpeechAllowance(): number {
+  const n = Number(process.env.SPITCH_SPEECH_SECONDS_PER_MIN || 180);
+  return Number.isFinite(n) && n > 0 ? n : 180;
+}
+export interface SpitchUsage {
+  /** Requests the line lets run at once (SPITCH_MAX_CONCURRENCY). */
+  atOnceLimit: number;
+  atOnceNow: number;
+  atOncePeakLastHour: number;
+  /** Seconds of speech in the busiest minute of the last hour, and the tier's allowance. */
+  busiestMinuteSpeechSeconds: number;
+  speechAllowancePerMinute: number;
+  /** Sentences that waited for a free slot in the last hour, and the longest wait. */
+  waitsLastHour: number;
+  longestWaitMsLastHour: number;
+}
+export function spitchUsage(now = Date.now()): SpitchUsage {
+  pruneSpitchUsage(now);
+  return {
+    atOnceLimit: spitchMaxConcurrency(),
+    atOnceNow: spitchInFlight,
+    atOncePeakLastHour: Math.max(0, ...spitchPeakByMinute.values()),
+    busiestMinuteSpeechSeconds: Math.round(Math.max(0, ...spitchSpeechByMinute.values())),
+    speechAllowancePerMinute: spitchSpeechAllowance(),
+    waitsLastHour: spitchWaits.length,
+    longestWaitMsLastHour: Math.max(0, ...spitchWaits.map((w) => w.ms)),
+  };
+}
+/** For tests. */
+export function resetSpitchUsage(): void {
+  spitchWaits.length = 0;
+  spitchSpeechByMinute.clear();
+  spitchPeakByMinute.clear();
+}
+
 async function withSpitchSlot<T>(fn: () => Promise<T>, signal?: AbortSignal): Promise<T> {
   if (spitchInFlight >= spitchMaxConcurrency()) {
+    const queuedAt = Date.now();
     // Wait for a slot to be HANDED over: the releasing request passes its slot
     // to the first waiter without giving it back, so a newcomer arriving in
     // between cannot take it too and make it three in flight (Tier 1's cap).
@@ -303,9 +365,11 @@ async function withSpitchSlot<T>(fn: () => Promise<T>, signal?: AbortSignal): Pr
       signal?.addEventListener('abort', onAbort, { once: true });
       spitchQueue.push(wake);
     });
+    spitchWaits.push({ at: Date.now(), ms: Date.now() - queuedAt });
   } else {
     spitchInFlight++;
   }
+  noteSpitchInFlight();
   try {
     return await fn();
   } finally {
@@ -465,6 +529,7 @@ export class SpitchTts implements SpeechEngine {
     try {
       const audio = await withSpitchSlot(attempt, signal);
       recordSpitchSuccess();
+      noteSpitchSpeech(audio);
       return audio;
     } catch (err) {
       if (!signal?.aborted) recordSpitchFailure();
