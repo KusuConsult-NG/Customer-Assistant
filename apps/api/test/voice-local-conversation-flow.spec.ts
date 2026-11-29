@@ -1130,21 +1130,55 @@ describe('multilingual phone line: English, Hausa (Amina), and Nigerian Pidgin (
     }
   });
 
-  it('sanitizes Gemini message history so consecutive user turns, empty assistant stubs, and trailing assistant turns never cause HTTP 400', () => {
+  it('sanitizes Gemini message history (consecutive turns, empty stubs, trailing assistant, orphaned tools) and retries once on HTTP 503', async () => {
+    const validCall = { id: 'c_ok', type: 'function' as const, function: { name: 'search-knowledge', arguments: '{"q":"water"}' } };
+    const danglingCall = { id: 'c_drop', type: 'function' as const, function: { name: 'lookup-customer', arguments: '{}' } };
     const cleaned = prepareGeminiMessages([
       { role: 'system', content: 'sys' },
       { role: 'user', content: '[The caller chose Hausa for this call.]' },
       { role: 'user', content: 'Hausa' },
       { role: 'assistant', content: '' },
       { role: 'assistant', content: 'Na gode.' },
+      { role: 'tool', tool_call_id: 'c_orphan', content: '{"ok":true}' },
       { role: 'user', content: 'Hanya ta lalace.' },
+      { role: 'assistant', content: null, tool_calls: [danglingCall] },
+      { role: 'user', content: 'Bari in sake fada.' },
+      { role: 'assistant', content: null, tool_calls: [validCall] },
+      { role: 'tool', tool_call_id: 'c_ok', content: '{"found":true}' },
       { role: 'assistant', content: 'Wane yanki?' },
     ]);
     expect(cleaned).toEqual([
       { role: 'system', content: 'sys' },
       { role: 'user', content: '[The caller chose Hausa for this call.]\nHausa' },
       { role: 'assistant', content: 'Na gode.' },
-      { role: 'user', content: 'Hanya ta lalace.' },
+      { role: 'user', content: 'Hanya ta lalace.\nBari in sake fada.' },
+      { role: 'assistant', content: null, tool_calls: [validCall] },
+      { role: 'tool', tool_call_id: 'c_ok', content: '{"found":true}' },
     ]);
+
+    const savedKey = process.env.OPENAI_API_KEY;
+    process.env.OPENAI_API_KEY = 'test-key';
+    let attempts = 0;
+    const fakeFetch = (async () => {
+      attempts++;
+      if (attempts === 1) return new Response('{"error":{"code":503,"message":"high demand"}}', { status: 503 });
+      const enc = new TextEncoder();
+      const stream = new ReadableStream({
+        start(c) {
+          c.enqueue(enc.encode('data: {"choices":[{"delta":{"content":"Sannu"}}]}\n\ndata: [DONE]\n\n'));
+          c.close();
+        },
+      });
+      return new Response(stream, { status: 200 });
+    }) as any;
+    try {
+      const events = [];
+      for await (const ev of streamChat([{ role: 'user', content: 'hi' }], [], new AbortController().signal, fakeFetch)) events.push(ev);
+      expect(attempts).toBe(2);
+      expect(events).toEqual([{ type: 'text', delta: 'Sannu' }]);
+    } finally {
+      if (savedKey === undefined) delete process.env.OPENAI_API_KEY;
+      else process.env.OPENAI_API_KEY = savedKey;
+    }
   });
 });
