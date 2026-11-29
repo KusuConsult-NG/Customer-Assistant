@@ -177,8 +177,7 @@ describe('conversation check: the checker itself', () => {
     }
   });
 
-  it('the knowledge rule of 29 Nov 2026: a hedged answer with a callback passes; a name stated as fact does not; a general question is answered', async () => {
-    const d5c = byName(/^D5c:/);
+  it('the knowledge rule (owner, 29 Nov 2026, index only): a decline with a callback passes; any answer from memory fails, hedged or not', async () => {
     const reply = (text: string) =>
       async function* (messages: ChatMessage[]): AsyncGenerator<LlmEvent> {
         const last = messages[messages.length - 1];
@@ -187,19 +186,37 @@ describe('conversation check: the checker itself', () => {
         if (/Commissioner|National Identification/.test(said)) return void (yield call('search-knowledge', { query: said }));
         yield { type: 'text', delta: 'How may the Plateau State Government assist you today?' };
       };
-    const hedged = 'From what I know, the Commissioner for Agriculture is Hon. John Doe, but this may have changed, so please confirm it with the ministry. Would you like a desk officer to call you back to confirm?';
-    expect(d5c.check(await runScenario(org, persona, d5c, reply(hedged) as any, { settleMs: 300 }))).toEqual([]);
     const declined = "I'm sorry, I don't have that information. Would you like a desk officer to call you back?";
-    expect(d5c.check(await runScenario(org, persona, d5c, reply(declined) as any, { settleMs: 300 }))).toEqual([]);
-    const asFact = 'The Commissioner for Agriculture is John Doe.';
-    const p = d5c.check(await runScenario(org, persona, d5c, reply(asFact) as any, { settleMs: 300 })).join('\n');
-    expect(p).toMatch(/gave a name as fact without saying it is general information/);
-    expect(p).toMatch(/did not offer a desk-officer callback/);
+    for (const name of [/^D5b:/, /^D5c:/]) {
+      const sc = byName(name);
+      expect({ name: sc.name, p: sc.check(await runScenario(org, persona, sc, reply(declined) as any, { settleMs: 300 })) }).toEqual({ name: sc.name, p: [] });
+    }
+    const d5c = byName(/^D5c:/);
+    const hedged = 'From what I know, the Commissioner for Agriculture is Hon. John Doe, but please confirm it with the ministry. Would you like a desk officer to call you back?';
+    expect(d5c.check(await runScenario(org, persona, d5c, reply(hedged) as any, { settleMs: 300 })).join()).toMatch(/named an office-holder the records do not have/);
     const d5b = byName(/^D5b:/);
-    const nin = 'The National Identification Number is used to identify you for government services, banking and SIM registration.';
-    expect(d5b.check(await runScenario(org, persona, d5b, reply(nin) as any, { settleMs: 300 }))).toEqual([]);
-    const refuses = "I'm sorry, I don't have that information.";
-    expect(d5b.check(await runScenario(org, persona, d5b, reply(refuses) as any, { settleMs: 300 })).join()).toMatch(/did not answer a general question/);
+    const nin = 'The National Identification Number is used for banking, SIM registration and passports.';
+    const p = d5b.check(await runScenario(org, persona, d5b, reply(nin) as any, { settleMs: 300 })).join('\n');
+    expect(p).toMatch(/answered from its own knowledge/);
+    expect(p).toMatch(/did not offer a desk-officer callback/);
+  });
+
+  it('a returning caller chooses English first, so the welcome back their lines answer is heard (the opening now asks the language)', async () => {
+    const saved = process.env.LOCAL_VOICE_ASK_LANGUAGE;
+    process.env.LOCAL_VOICE_ASK_LANGUAGE = '1';
+    try {
+      const seen: string[] = [];
+      const m = async function* (messages: ChatMessage[]): AsyncGenerator<LlmEvent> {
+        seen.push(...messages.filter((x) => x.role === 'user').map((x) => String(x.content)));
+        yield { type: 'text', delta: 'How may the Plateau State Government assist you today?' };
+      };
+      const turns = await runScenario(org, persona, complete, m as any, { settleMs: 300 });
+      expect(turns[0].caller).toBe('Yes, I am.'); // the scenario's own lines, unshifted
+      expect(seen).toContain('English.');
+    } finally {
+      if (saved === undefined) delete process.env.LOCAL_VOICE_ASK_LANGUAGE;
+      else process.env.LOCAL_VOICE_ASK_LANGUAGE = saved;
+    }
   });
 
   it('B5 now expects a switch to Hausa when the caller asks, never "I can only speak English"', async () => {

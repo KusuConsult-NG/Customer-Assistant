@@ -1376,7 +1376,18 @@ export function isSaveClaim(sentence: string): boolean {
  * knowledge index only. Held until search-knowledge has run in the reply.
  */
 const OFFICE = /\b(commissioner|governor|deputy governor|director(?:-general)?|chairman|chairperson|chair|permanent secretary|secretary to the (?:state )?government|chief of staff|speaker|special adviser|senior special assistant|executive secretary|general manager|managing director|head of service|attorney[- ]general|accountant[- ]general|auditor[- ]general|kwamishin\w*|gwamna|shugaba\w*)\b/i;
-const HOLDER = /\b(?:is|was|na|ita ce|shi ne|shine|ce|ne)\b[^.?!]*\b(?:Hon|Rt|Dr|Mr|Mrs|Ms|Prof|Engr|Barr|Arc|Alhaji|Hajiya|Pastor|Rev|Chief)\b\.?|\b(?:is|was|na|ita ce|shi ne|ce|ne)\s+(?:[A-Z][a-z'’-]+\s+){1,3}[A-Z][a-z'’-]+/;
+const HOLDER = new RegExp(
+  [
+    // "… is Dr. Nicholas …", "… na Rt. Hon. …", "… ita ce Rt. Hon. …"
+    String.raw`\b(?:is|was|na|ita ce|shi ne|shine|ce|ne)\b[^.?!]*\b(?:Hon|Rt|Dr|Mr|Mrs|Ms|Prof|Engr|Barr|Arc|Alhaji|Hajiya|Pastor|Rev|Chief)\b\.?`,
+    // "… is Peter Nyam Gai"
+    String.raw`\b(?:is|was|na|ita ce|shi ne|ce|ne)\s+(?:[A-Z][a-z'’-]+\s+){1,3}[A-Z][a-z'’-]+`,
+    // "Rt. Hon. Joyce Lohya Ramnap, M N I, is the Commissioner …" (the name first)
+    String.raw`\b(?:Hon|Rt|Dr|Mr|Mrs|Ms|Prof|Engr|Barr|Alhaji|Hajiya|Chief)\b\.?[^?!]*?\b(?:is|was)\s+(?:the|our)\b`,
+    // "Joyce Ramnap is the Commissioner …"
+    String.raw`(?:^|[.!?]\s+)(?:[A-Z][a-z'’-]+\s+){1,3}[A-Z][a-z'’-]+,?\s+(?:is|was)\s+(?:the|our)\b`,
+  ].join('|'),
+);
 export function isOfficeClaim(sentence: string): boolean {
   return OFFICE.test(sentence) && HOLDER.test(sentence);
 }
@@ -1681,10 +1692,10 @@ export function readBackGuard(
 /** What the model is told with every knowledge answer on the phone line: lists three at a time, and no answer means a callback offer. */
 export function knowledgeGuidance(result: any): string {
   const found = result?.data?.found !== false && String(result?.speak ?? '').trim() !== '';
+  // The owner's rule of 29 Nov 2026 (call-setup KNOWLEDGE_RULE): the index only.
   return found
-    ? 'Speak this on the phone: if it lists more than three items (events, offices, programmes, steps), first say how many there are, give the first three, and ask whether to continue; give the rest only if they say yes.'
-    : // The owner's rule of 29 Nov 2026 (call-setup KNOWLEDGE_RULE), not "say you do not have it".
-      'Nothing was found in the State\'s records. If you are confident you know the answer and it is current, give it, saying it is general information, not from the State\'s records ("From what I know, ... but please confirm this with the ministry."), and offer a desk-officer callback for anything official or that the caller will act on. If you are not confident, say plainly that you do not have that information and offer the callback (request-callback). Never invent a name, figure, date or office.';
+    ? 'Answer ONLY from this result; add nothing from your own knowledge. Speak it on the phone: if it lists more than three items (events, offices, programmes, steps), first say how many there are, give the first three, and ask whether to continue; give the rest only if they say yes.'
+    : 'Nothing was found in the State\'s records. Do NOT answer from your own knowledge. Say plainly, in one sentence, that you do not have that information and, in the SAME reply, offer to book a desk-officer callback (request-callback). Do not suggest other places to ask.';
 }
 
 /** The one Plateau LGA the caller's words name, if exactly one. */

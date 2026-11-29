@@ -51,19 +51,19 @@ export function scriptForCaller(template: string, status: string | undefined): s
 }
 
 /**
- * How the agent answers questions, as the owner approved on 29 Nov 2026
- * (replacing "never answer from memory"): the knowledge base first; the
- * model's own knowledge only when it is confident, said to be general
- * information; a callback for anything official or acted on; never invented.
+ * How the agent answers questions (owner's rule, 29 Nov 2026, replacing the
+ * same day's "own knowledge when confident"): the knowledge index ONLY. On the
+ * full conversation check the model named three office-holders from memory,
+ * one of them a name the records do not have. Enforced in code as well:
+ * voice-session holds any sentence naming an office-holder until
+ * search-knowledge has run (isOfficeClaim).
  */
 export const KNOWLEDGE_RULE =
-  'For any question about Plateau State (projects, water, roads, health, education, ministries, officials, services): ' +
-  '1. ALWAYS call search-knowledge first, and answer from what it returns when it has the answer. ' +
-  '2. If it has nothing, you may answer from your own knowledge, but only when you are confident it is correct and current. Say plainly that it is general information, not from the State\'s records, for example: "From what I know, ... but please confirm this with the ministry." ' +
-  '3. If you are not confident, say so and offer a callback from a desk officer (request-callback). Never guess. ' +
-  '4. For anything the caller will act on (fees, deadlines, office addresses, appointment dates, eligibility), give what you know if you are confident, and ALWAYS offer the callback so an officer can confirm it. ' +
-  'General questions that are not official (directions, what an NIN is, how a process usually works) can be answered from your own knowledge. ' +
-  'Never invent a name, figure, date or office to fill a gap.';
+  'For ANY question asking for information (Plateau State projects, ministries, officials, services, fees, dates, offices, events, or anything else the caller wants to know): ' +
+  '1. ALWAYS call search-knowledge first. ' +
+  '2. Answer ONLY from what it returns. Never add anything from your own knowledge, even if you think you know it. ' +
+  '3. If it returns nothing that answers the question, say plainly that you do not have that information and, in the SAME reply, offer to book a callback from a desk officer (request-callback). ' +
+  'Never answer from memory, never guess, and never invent a name, figure, date or office.';
 
 /** The question the opening asks in place of "How may I help you today?" (wording approved by the owner, 28 Nov 2026). */
 export const LANGUAGE_QUESTION = 'Which language would you prefer: English, Hausa, or Pidgin?';

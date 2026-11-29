@@ -11,6 +11,8 @@ import {
   digitsSpoken,
   isCallerRefusal,
   knowledgeGuidance,
+  isOfficeClaim,
+  UNSEARCHED_OFFICE_NOTE,
   lgaNamed,
   readBackGuard,
   spellingPatienceMs,
@@ -168,12 +170,64 @@ describe('helpers', () => {
 
   it('a knowledge answer comes with how to speak it: three at a time, or no answer and a callback offer', () => {
     expect(knowledgeGuidance({ ok: true, speak: 'Five events…', data: { found: true } })).toMatch(/more than three.*first three.*whether to continue/);
-    // The owner's rule of 29 Nov 2026: own knowledge only when confident, said to be general information, with the callback offered.
+    // The owner's rule of 29 Nov 2026: the index only; nothing found -> say so and offer the callback, in the same reply.
+    expect(knowledgeGuidance({ ok: true, speak: 'Five events…', data: { found: true } })).toMatch(/Answer ONLY from this result; add nothing from your own knowledge/);
     const none = knowledgeGuidance({ ok: true, speak: '', data: { found: false } });
-    expect(none).toMatch(/confident/);
-    expect(none).toMatch(/general information, not from the State's records/);
-    expect(none).toMatch(/not confident, say plainly that you do not have that information and offer the callback/);
-    expect(none).toMatch(/Never invent a name, figure, date or office/);
+    expect(none).toMatch(/Do NOT answer from your own knowledge/);
+    expect(none).toMatch(/you do not have that information and, in the SAME reply, offer to book a desk-officer callback/);
+    expect(none).not.toMatch(/confident|general information/);
+  });
+
+  it('knows a sentence that says who holds an office, in English, Hausa and Pidgin, and not one that only mentions an office', () => {
+    for (const t of [
+      'The Commissioner for Health in Plateau State is Dr. Nicholas Ba\'amlong.',
+      'The Commissioner for Agriculture in Plateau State is Hon. Peter Nyam Gai.',
+      'Rt. Hon. Joyce Lohya Ramnap, M N I, is the Commissioner for Information and Communication.',
+      'The Commissioner for Information and Communication na Rt. Hon. Joyce Lohya Ramnap, M N I.',
+      'Kwamishiniyar Yada Labarai da Sadarwa ta Jihar Filato ita ce Rt. Hon. Joyce Lohya Ramnap, M N I.',
+      'The Governor of Plateau State is Barr. Caleb Mutfwang.',
+      'The Permanent Secretary is Mrs Jane Dung.',
+    ]) expect({ t, office: isOfficeClaim(t) }).toEqual({ t, office: true });
+    for (const t of [
+      'Your report will be directed to the appropriate government office.',
+      'Who is the Commissioner for Health?',
+      'I do not have the name of the Commissioner for Agriculture. Would you like a desk officer to call you back?',
+      'The Ministry of Health is in charge of hospitals.',
+      'Thank you for calling the Plateau State Government Citizen Contact Centre.',
+      'The Governor\'s greeting is played at the start of the call.',
+    ]) expect({ t, office: isOfficeClaim(t) }).toEqual({ t, office: false });
+  });
+
+  it('an office-holder named without searching is never heard: the model is told to search, and answers from the result', async () => {
+    const { s, say, tools, logs, messages } = await session((m) => {
+      const last = m[m.length - 1];
+      if (last.role === 'tool') return [{ type: 'text', delta: 'The Commissioner for Health is Dr. Nicholas Ba\'amlong. Anything else?' }];
+      if (last.role === 'user' && /Note from the system.*without searching/.test(String(last.content))) return [call('search-knowledge', { query: 'Commissioner for Health' })];
+      if (last.role === 'user' && /Commissioner for Health/.test(String(last.content))) return [{ type: 'text', delta: 'The Commissioner for Health is Dr. Someone Frommemory. Anything else?' }];
+      return [{ type: 'text', delta: 'How may I help?' }];
+    }, (name) => (name === 'search-knowledge' ? { ok: true, speak: "The Commissioner for Health is Dr. Nicholas Ba'amlong.", data: { found: true } } : { ok: true }));
+    await say('Who is the Commissioner for Health?');
+    const heard = s.transcript.filter((t: any) => t.role === 'agent').map((t: any) => t.message).join(' | ');
+    expect(heard).not.toMatch(/Frommemory/);
+    expect(heard).toMatch(/Nicholas Ba'amlong/);
+    expect(tools.map((t) => t.name)).toContain('search-knowledge');
+    expect(logs).toContain('voice_local_unsearched_office');
+    expect(messages().some((m) => m.role === 'user' && m.content === UNSEARCHED_OFFICE_NOTE)).toBe(true);
+    await s.finish('completed');
+  });
+
+  it('a name said in the same reply as the search waits for the result; a name from the result is spoken at once', async () => {
+    const { s, say, logs } = await session((m) => {
+      const last = m[m.length - 1];
+      if (last.role === 'tool') return [{ type: 'text', delta: 'The Commissioner for Information is Rt. Hon. Joyce Lohya Ramnap.' }];
+      return [{ type: 'text', delta: 'The Commissioner for Information is Hon. Guess Work. ' }, call('search-knowledge', { query: 'Commissioner for Information' })];
+    }, (name) => (name === 'search-knowledge' ? { ok: true, speak: 'The Commissioner for Information is Rt. Hon. Joyce Lohya Ramnap.', data: { found: true } } : { ok: true }));
+    await say('Who is the Commissioner for Information?');
+    const heard = s.transcript.filter((t: any) => t.role === 'agent').map((t: any) => t.message).join(' | ');
+    expect(heard).not.toMatch(/Guess Work/);
+    expect(heard).toMatch(/Joyce Lohya Ramnap/);
+    expect(logs.filter((l) => l === 'voice_local_unsearched_office')).toHaveLength(1);
+    await s.finish('completed');
   });
 
   it('names the one LGA a caller said, never a guess', () => {
