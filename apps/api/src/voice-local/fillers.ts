@@ -40,8 +40,48 @@ export const LOOKUP_LINES = [
   'Just a moment, I am pulling that up.',
 ];
 
-/** Every filler: recorded ahead of time, and never mistaken for a reply. */
+/** Every English filler: recorded ahead of time, and never mistaken for a reply. */
 export const ALL_FILLERS = [...ACK_LINES, ...WARM_LINES, ...LOOKUP_LINES];
+
+/** Owner-approved Hausa fillers (29 Nov 2026, singular, pre-rendered in Amina's voice). */
+export const HAUSA_ACK_LINES = [
+  'To, na gode.',
+  'Na ji, na gode.',
+  'Na fahimta, na gode.',
+  'Madalla, na rubuta.',
+  'Haka ne, ina tare da kai.',
+  'Na gode da wannan bayanin.',
+  'To, ya bayyana.',
+  'Na ji sosai, na gode.',
+];
+export const HAUSA_WARM_LINES = ['To, kada ka damu, muna tare da kai.'];
+export const HAUSA_LOOKUP_LINES = [
+  'Bari in duba maka yanzu.',
+  'Dan jira kadan, ina dubawa.',
+  'Ina bincika maka wannan yanzu.',
+  'Dan dakata kadan, ina duba bayanin.',
+];
+export const ALL_HAUSA_FILLERS = [...HAUSA_ACK_LINES, ...HAUSA_WARM_LINES, ...HAUSA_LOOKUP_LINES];
+
+/** Owner-approved Nigerian Pidgin fillers (29 Nov 2026, pre-rendered in Lucy's voice). */
+export const PIDGIN_ACK_LINES = [
+  'Okay, I don hear you.',
+  'Thank you well well.',
+  'I understand you, thank you.',
+  'No wahala, I don note am.',
+  'I dey follow you, thank you.',
+  'That one clear well well.',
+  'Okay, I don get am.',
+  'Thank you as you explain am.',
+];
+export const PIDGIN_WARM_LINES = ['No worry at all, we go sort you out.'];
+export const PIDGIN_LOOKUP_LINES = [
+  'Make I check am for you now.',
+  'Hold on small, I dey check am.',
+  'Abeg wait small, I dey look into am.',
+  'Just small time, I dey pull am up.',
+];
+export const ALL_PIDGIN_FILLERS = [...PIDGIN_ACK_LINES, ...PIDGIN_WARM_LINES, ...PIDGIN_LOOKUP_LINES];
 
 /** A line is not reused while it is among the last this many said. */
 export const RECENT_BLOCK = 5;
@@ -79,8 +119,17 @@ export function pickFiller(pool: readonly string[], said: readonly string[], ran
 }
 
 /** The acknowledgement pool for this call: the warm line only while the call is calm. */
-export function ackPool(calm: boolean): string[] {
+export function ackPool(calm: boolean, lang: 'en' | 'ha' | 'pcm' = 'en'): string[] {
+  if (lang === 'ha') return calm ? [...HAUSA_ACK_LINES, ...HAUSA_WARM_LINES] : [...HAUSA_ACK_LINES];
+  if (lang === 'pcm') return calm ? [...PIDGIN_ACK_LINES, ...PIDGIN_WARM_LINES] : [...PIDGIN_ACK_LINES];
   return calm ? [...ACK_LINES, ...WARM_LINES] : [...ACK_LINES];
+}
+
+/** The lookup/checking pool for this call's language. */
+export function lookupPool(lang: 'en' | 'ha' | 'pcm' = 'en'): readonly string[] {
+  if (lang === 'ha') return HAUSA_LOOKUP_LINES;
+  if (lang === 'pcm') return PIDGIN_LOOKUP_LINES;
+  return LOOKUP_LINES;
 }
 
 /**

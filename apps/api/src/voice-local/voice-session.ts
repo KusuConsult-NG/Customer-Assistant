@@ -1,6 +1,6 @@
 import { FRAME_BYTES, FRAME_MS } from './audiosocket';
 import { CallRecorder, forPlayback, rms, silence, toFrames } from './pcm';
-import { ALL_FILLERS, LOOKUP_LINES, ackPool, isDistress, pickFiller, withoutEchoedAck } from './fillers';
+import { ALL_FILLERS, ALL_HAUSA_FILLERS, ALL_PIDGIN_FILLERS, ackPool, isDistress, lookupPool, pickFiller, withoutEchoedAck } from './fillers';
 import { SentenceSplitter, type ChatMessage, type LlmEvent, type ToolCall } from './llm';
 import type { CachedSpeech } from './tts';
 import type { SttEvents, SttFactory, SttLanguage, SttStream } from './stt';
@@ -107,6 +107,16 @@ export function onlyAChoice(said: string): boolean {
 }
 
 /**
+ * Instant welcome spoken from disk right after the caller chooses their
+ * language (zero LLM round trip, cutting the 3–5 s wait down to < 0.5 s).
+ */
+export function welcomeFor(lang: CallLanguage, defaultWelcome?: string): string {
+  if (lang === 'ha') return 'Na gode. Ta yaya zan iya taimaka maka yau?';
+  if (lang === 'pcm') return 'Thank you well well. How I fit help you today?';
+  return defaultWelcome?.trim() || 'How may I help you today?';
+}
+
+/**
  * Official PHASE 10 farewell in each supported call language, spoken by the
  * line itself if the model calls `end_call` without speaking a goodbye first
  * (observed in Hausa on 29 Nov 2026).
@@ -135,15 +145,15 @@ export const TOOL_FILLER_MS = 1_500;
  * model saying its own, which the varied, never-repeated lines replace.
  * LOCAL_VOICE_ACK_AFTER_MS=0 switches them off.
  */
-export const ACK_AFTER_MS = 700;
+export const ACK_AFTER_MS = 350;
 function ackAfterMs(): number {
   const raw = process.env.LOCAL_VOICE_ACK_AFTER_MS?.trim();
   if (raw === '0' || raw === 'off' || raw === 'false') return 0;
   const n = Number(raw);
-  return Number.isFinite(n) && n >= 200 ? n : ACK_AFTER_MS;
+  return Number.isFinite(n) && n >= 150 ? n : ACK_AFTER_MS;
 }
 // The lines themselves, and how each is chosen: fillers.ts.
-export { ALL_FILLERS } from './fillers';
+export { ALL_FILLERS, ALL_HAUSA_FILLERS, ALL_PIDGIN_FILLERS } from './fillers';
 /** After the caller carries on speaking: how long to wait for the rest of their words before answering what was said. */
 export const CONTINUATION_WAIT_MS = 2_500;
 /**
@@ -654,15 +664,20 @@ export class VoiceSession {
     };
     this.deps.log('voice_local_language_answer', { chose: lang ?? 'none', words: said.split(/\s+/).length });
     if (!lang) return asTurn();
-    if (lang !== 'en') await this.switchCallLanguage(lang);
-    if (this.outcome) return;
     const name = lang === 'ha' ? 'Hausa' : lang === 'pcm' ? 'Nigerian Pidgin' : 'English';
-    if (!onlyAChoice(said)) return asTurn(`[The caller chose ${name} for this call. Reply only in ${name} from now on.]`);
-    if (lang !== 'en') {
-      return asTurn(`[The caller chose ${name} for this call. Reply only in ${name} from now on. Thank them briefly and ask how you can help them today, in ${name}.]`);
+    if (!onlyAChoice(said)) {
+      if (lang !== 'en') await this.switchCallLanguage(lang);
+      if (this.outcome) return;
+      return asTurn(`[The caller chose ${name} for this call. Reply only in ${name} from now on.]`);
     }
-    // English: the welcome, said by the line itself (no model round trip).
-    const welcome = this.setup.welcome?.trim() || 'How may I help you today?';
+    // Instant welcome from disk for English, Hausa, and Pidgin (zero LLM round trip).
+    // Kick off STT hot-swap in parallel: switchCallLanguage sets activeLanguage
+    // synchronously before its first await, so activeVoice() already selects Amina for Hausa.
+    const switching = lang !== 'en' ? this.switchCallLanguage(lang) : null;
+    const welcome = welcomeFor(lang, this.setup.welcome);
+    if (lang !== 'en') {
+      this.messages.push({ role: 'user', content: `[The caller chose ${name} for this call. Reply only in ${name} from now on.]` });
+    }
     this.messages.push({ role: 'user', content: said });
     this.messages.push({ role: 'assistant', content: welcome });
     this.transcript.push({ role: 'agent', message: welcome, atSecs: this.secs() });
@@ -672,6 +687,7 @@ export class VoiceSession {
     } catch (err: any) {
       this.fail(`speech: ${err?.message ?? err}`);
     }
+    if (switching) await switching;
   }
 
   /** The opening is still playing and has not yet reached its question. */
@@ -729,12 +745,12 @@ export class VoiceSession {
     this.lookupLinePlayedThisTurn = false;
     if (this.ackTimer) clearTimeout(this.ackTimer);
     const delay = ackAfterMs();
-    if (delay <= 0 || this.activeLanguage !== 'en') return;
+    if (delay <= 0) return;
     this.ackTimer = setTimeout(() => {
       this.ackTimer = null;
       if (this.turnFirstAudio || this.outcome || this.playQueue.length || this.ackPlayedThisTurn) return;
-      if (this.inGreeting() || this.activeLanguage !== 'en') return;
-      const text = this.playFiller(ackPool(this.calm));
+      if (this.inGreeting()) return;
+      const text = this.playFiller(ackPool(this.calm, this.activeLanguage));
       if (!text) return;
       this.ackPlayedThisTurn = true;
       this.deps.log('voice_local_ack', { text, ms: this.now() - this.turnStartedAt });
@@ -742,16 +758,15 @@ export class VoiceSession {
     this.ackTimer.unref?.();
   }
 
-  /** One filler from `pool`, from disk, never one already said in this call. Null when none is on disk or non-English. */
+  /** One filler from `pool` in the active language's voice, from disk, never repeated. Null when none is on disk. */
   private playFiller(pool: readonly string[]): string | null {
-    // English fillers are switched off in Hausa and Pidgin until translated clips are approved.
-    if (this.activeLanguage !== 'en') return null;
-    const unavailable = pool.filter((t) => !this.deps.assistantVoice.peek(t));
+    const voice = this.activeVoice();
+    const unavailable = pool.filter((t) => !voice.peek(t));
     const text = pickFiller(
       pool.filter((t) => !unavailable.includes(t)),
       this.fillersSaid,
     );
-    const clip = text ? this.deps.assistantVoice.peek(text) : null;
+    const clip = text ? voice.peek(text) : null;
     if (!text || !clip) return null;
     this.fillersSaid.push(text);
     this.enqueue(forPlayback(clip));
@@ -1018,13 +1033,13 @@ export class VoiceSession {
         allOk = false;
       }
       args = guard.args;
-      // A slow lookup or booking gets one line from LOOKUP_LINES per turn,
-      // only when fillers are on (English calls only) and nothing is playing.
+      // A slow lookup or booking gets one line from the active language's lookup pool per turn,
+      // only when fillers are on and nothing is playing.
       const filler =
-        ackAfterMs() > 0 && this.activeLanguage === 'en'
+        ackAfterMs() > 0
           ? setTimeout(() => {
-              if (this.lookupLinePlayedThisTurn || signal.aborted || this.playQueue.length > 0 || this.activeLanguage !== 'en') return;
-              const text = this.playFiller(LOOKUP_LINES);
+              if (this.lookupLinePlayedThisTurn || signal.aborted || this.playQueue.length > 0) return;
+              const text = this.playFiller(lookupPool(this.activeLanguage));
               if (text) {
                 this.lookupLinePlayedThisTurn = true;
                 this.deps.log('voice_local_lookup_line', { text, tool: call.function.name });

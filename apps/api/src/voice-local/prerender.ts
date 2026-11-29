@@ -34,12 +34,12 @@ import {
   type AgentOrganization,
   type TeamPersona,
 } from '../agent-tools/agent-tool-catalog';
-import { assistantGenderFromEnv, assistantTtsFromEnv, CachedSpeech, ElevenLabsTts, SpitchTts, speedFromEnv, type SpeechEngine } from './tts';
+import { assistantGenderFromEnv, assistantTtsFromEnv, CachedSpeech, ElevenLabsTts, hausaTtsFromEnv, SpitchTts, speedFromEnv, type SpeechEngine } from './tts';
 import { TtsCache } from './tts-cache';
 import { clipCheckFromEnv } from './speech-check';
 import { WELCOME_DEFAULT } from '../agent-tools/caller-profile';
 import { LANGUAGE_QUESTION } from './call-setup';
-import { ALL_FILLERS, openingSegments, openingSentences, spokenParts } from './voice-session';
+import { ALL_FILLERS, ALL_HAUSA_FILLERS, ALL_PIDGIN_FILLERS, farewellFor, openingSegments, openingSentences, spokenParts, welcomeFor } from './voice-session';
 import { SentenceSplitter } from './llm';
 
 /** A moment in each greeting period at the agency's clock (Lagos is UTC+1 with no DST). */
@@ -105,7 +105,13 @@ export function assistantStaticLines(org: AgentOrganization): string[] {
   const b = sentences(sample('Chundung'));
   const shared = [...a].filter((t) => b.has(t) && !/\{\{|\{[a-z]+\}/.test(t));
   // The language question ends the opening in place of the welcome, which is then said after "English".
-  return [...new Set([...shared, WELCOME_DEFAULT, LANGUAGE_QUESTION, ...ALL_FILLERS])];
+  // Pidgin uses the same assistant voice (Lucy), so its welcome, farewell, and fillers are pre-rendered here too.
+  return [...new Set([...shared, WELCOME_DEFAULT, LANGUAGE_QUESTION, welcomeFor('pcm'), farewellFor('pcm'), ...ALL_FILLERS, ...ALL_PIDGIN_FILLERS])];
+}
+
+/** Fixed Hausa clips rendered in the Hausa voice (Amina): instant welcome, farewell, and owner-approved fillers. */
+export function hausaStaticLines(): string[] {
+  return [...new Set([welcomeFor('ha'), farewellFor('ha'), ...ALL_HAUSA_FILLERS])];
 }
 
 /**
@@ -300,6 +306,21 @@ async function main() {
           : `, ${assistantLines.length - r.present} missing or bad.`),
     );
     for (const f of r.failed) console.log(`  FAILED ${f}`);
+  }
+
+  // 3. Hausa fixed lines (instant welcome, farewell, and fillers) in the Hausa voice (Amina).
+  // Skip the English Deepgram punctuation check so Hausa words are not judged against English ASR.
+  const hausaEngine = hausaTtsFromEnv();
+  if (hausaEngine) {
+    const hLines = hausaStaticLines();
+    const hLabel = `${hausaEngine.name}${(hausaEngine as any).voice ? ` (voice ${(hausaEngine as any).voice}, ha)` : ''}`;
+    const hr = await prerender(hLines, new CachedSpeech(hausaEngine as any, cache), cache, apply, console.log, { recheck: false });
+    failedCount += hr.failed.length;
+    console.log(
+      `Hausa ${hLabel}: ${hLines.length} fixed lines, ${hr.present} already on disk` +
+        (apply ? `, ${hr.rendered} rendered now, ${hr.failed.length} failed.` : `, ${hLines.length - hr.present} missing.`),
+    );
+    for (const f of hr.failed) console.log(`  FAILED ${f}`);
   }
 
   if (!lines.length) {

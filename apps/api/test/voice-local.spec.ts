@@ -570,19 +570,20 @@ describe('voice-local: a whole call over AudioSocket', () => {
     try {
       const hausaCall = await call('+2348031110051', 'Hausa.', async () => {
         await until(() => logged.some((l) => l.startsWith('voice_local_language_switched')), 5_000);
-        await until(() => calls.length === 1, 5_000);
-        // Recognition reconnected in Hausa; the model was told the choice and asked to greet in Hausa.
+        // Recognition reconnected in Hausa; the instant Hausa welcome played with zero LLM round trip.
         expect(sttLanguages).toEqual(['en', 'ha']);
         expect(JSON.parse(logged.find((l) => l.startsWith('voice_local_language_switched'))!.replace(/^[^{]*/, ''))).toMatchObject({ language: 'ha', stt: 'ha' });
-        expect(lastUser(calls[0]).slice(-2)).toEqual([
-          '[The caller chose Hausa for this call. Reply only in Hausa from now on. Thank them briefly and ask how you can help them today, in Hausa.]',
-          'Hausa.',
-        ]);
-        // No English filler on a Hausa call, however slow the reply.
+        expect(calls).toHaveLength(0);
+        // Next turn goes to the model with the Hausa lock note; no English filler plays even when slow.
         await new Promise((r) => setTimeout(r, 600));
         slow = 1_500;
         stt.events!.onFinal('Hanyar mu ta lalace.', true);
-        await until(() => calls.length === 2, 5_000);
+        await until(() => calls.length === 1, 5_000);
+        expect(lastUser(calls[0]).slice(-3)).toEqual([
+          '[The caller chose Hausa for this call. Reply only in Hausa from now on.]',
+          'Hausa.',
+          'Hanyar mu ta lalace.',
+        ]);
         await new Promise((r) => setTimeout(r, 1_800));
         expect(logged.some((l) => l.startsWith('voice_local_ack'))).toBe(false);
       });
@@ -597,9 +598,13 @@ describe('voice-local: a whole call over AudioSocket', () => {
       expect(opening).not.toContain('How may I help you today?');
 
       await call('+2348031110052', 'Pidgin please.', async () => {
-        await until(() => calls.length === 1, 5_000);
+        await until(() => logged.some((l) => l.startsWith('voice_local_language_switched')), 5_000);
         expect(sttLanguages).toEqual(['en']); // Pidgin is heard by the English recogniser
-        expect(lastUser(calls[0])[lastUser(calls[0]).length - 2]).toMatch(/^\[The caller chose Nigerian Pidgin for this call/);
+        expect(calls).toHaveLength(0); // instant Pidgin welcome from disk, no model round trip
+        await new Promise((r) => setTimeout(r, 400));
+        stt.events!.onFinal('Our road spoil.', true);
+        await until(() => calls.length === 1, 5_000);
+        expect(lastUser(calls[0]).some((t) => /^\[The caller chose Nigerian Pidgin for this call/.test(t))).toBe(true);
       });
 
       const englishCall = await call('+2348031110053', 'English.', async () => {

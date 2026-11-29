@@ -15,8 +15,9 @@ import {
   multilingualScript,
   withLanguageQuestion,
 } from '../src/voice-local/call-setup';
+import { hausaStaticLines } from '../src/voice-local/prerender';
 import { CachedSpeech } from '../src/voice-local/tts';
-import { farewellFor, languageChoice, onlyAChoice, VoiceSession } from '../src/voice-local/voice-session';
+import { ALL_HAUSA_FILLERS, farewellFor, languageChoice, onlyAChoice, VoiceSession, welcomeFor } from '../src/voice-local/voice-session';
 import { localDescription, localToolDefinitions } from '../src/voice-local/voice-tools';
 
 const org = {
@@ -127,8 +128,8 @@ describe('one language rule for the model', () => {
     expect(prompt).not.toMatch(/, in English\)/);
     // The model is never told to ask the language: the line has asked.
     expect(prompt).not.toMatch(/ask which language they prefer/i);
-    // The Hausa and Pidgin yes/no words (PR #164) and Hausa singular address rule are in the one rule.
-    for (const w of ['"Eh"', '"Haka ne"', '"A\'a"', '"Ba haka ba"', '"Na so"', '"No be so"', '"Na lie"', 'singular masculine', 'singular feminine']) {
+    // The Hausa and Pidgin yes/no words (PR #164), Hausa singular address, and full Pidgin rule are in the one rule.
+    for (const w of ['"Eh"', '"Haka ne"', '"A\'a"', '"Ba haka ba"', '"Na so"', '"No be so"', '"Na lie"', 'singular masculine', 'singular feminine', 'FULL Nigerian Pidgin']) {
       expect(prompt).toContain(w);
     }
     // The place-name corrections that followed the old section are kept.
@@ -188,5 +189,55 @@ describe('one language rule for the model', () => {
     expect(aminaSaid).toContain(farewellFor('ha'));
     expect(farewellFor('pcm')).toMatch(/Plateau State Government Citizen Contact Centre/);
     expect(farewellFor('en')).toMatch(/Thank you for calling/);
+  }, 15_000);
+
+  it('plays an instant welcome from disk after choosing Hausa or Pidgin with zero LLM round trips', async () => {
+    const aminaSaid: string[] = [];
+    const lucySaid: string[] = [];
+    let llmCalls = 0;
+    let sttEv: any = null;
+    const tone = Buffer.alloc(16 * 80);
+    const makeSession = () =>
+      new VoiceSession(
+        {
+          sendAudio: () => undefined,
+          close: () => undefined,
+          stt: async (ev) => {
+            sttEv = ev;
+            return { send: () => undefined, close: () => undefined };
+          },
+          assistantVoice: new CachedSpeech({ name: 'spitch', voice: 'lucy', synthesize: async (t: string) => (lucySaid.push(t), tone) } as any, null),
+          hausaVoice: new CachedSpeech({ name: 'spitch', voice: 'amina', synthesize: async (t: string) => (aminaSaid.push(t), tone) } as any, null),
+          governorVoice: null,
+          llm: async function* () {
+            llmCalls++;
+            yield { type: 'text' as const, delta: 'Should not be called.' };
+          },
+          tools: localToolDefinitions({ contactCentre: true }),
+          runTool: async () => ({ ok: true }),
+          log: () => undefined,
+        },
+        { systemPrompt: 'test', opening: `Hello. ${LANGUAGE_QUESTION}`, personal: [], askLanguage: true },
+      );
+
+    const sHa = makeSession();
+    await sHa.start();
+    await new Promise((r) => setTimeout(r, 150));
+    sttEv.onFinal('Hausa', true);
+    for (let i = 0; i < 60 && aminaSaid.length === 0; i++) await new Promise((r) => setTimeout(r, 20));
+    await sHa.finish('completed');
+    expect(aminaSaid).toContain(welcomeFor('ha'));
+    expect(llmCalls).toBe(0);
+
+    const sPcm = makeSession();
+    await sPcm.start();
+    await new Promise((r) => setTimeout(r, 150));
+    sttEv.onFinal('Pidgin', true);
+    for (let i = 0; i < 60 && !lucySaid.includes(welcomeFor('pcm')); i++) await new Promise((r) => setTimeout(r, 20));
+    await sPcm.finish('completed');
+    expect(lucySaid).toContain(welcomeFor('pcm'));
+    expect(llmCalls).toBe(0);
+
+    expect(hausaStaticLines()).toEqual(expect.arrayContaining([welcomeFor('ha'), farewellFor('ha'), ...ALL_HAUSA_FILLERS]));
   }, 15_000);
 });
