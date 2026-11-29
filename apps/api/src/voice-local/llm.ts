@@ -37,8 +37,23 @@ export function voiceModel(): string {
  * - requests ending with an `assistant` turn ("Requests ending with a model turn are not supported")
  * - consecutive `user` or `assistant` turns, or empty `assistant` stubs ("Request contains an invalid argument")
  * - orphaned `tool` responses or dangling `assistant.tool_calls` without matching `tool` responses
+ * - `assistant.tool_calls[].function.arguments` that are not a valid JSON object
+ *   (caught on 29 Nov 2026 in `conversation-check` L-ha: Gemini streamed invalid JSON
+ *   arguments, VoiceSession replied "The arguments were not valid JSON. Try again.",
+ *   and echoing the malformed arguments back in history caused Gemini to reject the
+ *   retry turn with HTTP 400 INVALID_ARGUMENT)
  * Normalize those before sending to any `gemini-*` model without altering OpenAI payloads.
  */
+function validGeminiToolArgs(raw: string | undefined): string {
+  try {
+    const parsed = JSON.parse(raw || '{}');
+    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) return raw || '{}';
+  } catch {
+    /* malformed JSON from a streamed tool call */
+  }
+  return '{}';
+}
+
 export function prepareGeminiMessages(messages: ChatMessage[]): ChatMessage[] {
   const out: ChatMessage[] = [];
   let pendingCallStart = -1;
@@ -77,7 +92,14 @@ export function prepareGeminiMessages(messages: ChatMessage[]): ChatMessage[] {
       out.push({
         role: 'assistant',
         content: text || null,
-        ...(hasTools ? { tool_calls: m.tool_calls } : {}),
+        ...(hasTools
+          ? {
+              tool_calls: m.tool_calls!.map((tc) => ({
+                ...tc,
+                function: { ...tc.function, arguments: validGeminiToolArgs(tc.function.arguments) },
+              })),
+            }
+          : {}),
       });
       continue;
     }

@@ -1063,8 +1063,11 @@ export class VoiceSession {
       }
       let args: Record<string, any> = {};
       try {
-        args = JSON.parse(call.function.arguments || '{}');
+        const parsed = JSON.parse(call.function.arguments || '{}');
+        if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new Error('Tool arguments must be a JSON object');
+        args = parsed;
       } catch {
+        allOk = false;
         this.messages.push({ role: 'tool', tool_call_id: call.id, content: '{"ok":false,"message":"The arguments were not valid JSON. Try again."}' });
         continue;
       }
