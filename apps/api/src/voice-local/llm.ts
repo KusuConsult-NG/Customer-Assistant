@@ -146,11 +146,24 @@ export async function* streamChat(
       signal,
     });
   let res = await doFetch();
-  // One fast retry on transient 5xx/503 demand spikes before failing over to ElevenLabs.
-  if (!res.ok && TRANSIENT_LLM_STATUSES.has(res.status) && !signal.aborted) {
-    await res.text().catch(() => '');
-    await waitAbortable(300, signal);
-    if (!signal.aborted) res = await doFetch();
+  // One fast retry before failing over to the backup line: on a transient
+  // 5xx/503, and, for Gemini, on a 400 INVALID_ARGUMENT. On 29 Nov 2026 the
+  // deploy's model check saw Gemini refuse a Pidgin call with "Request contains
+  // an invalid argument" while the same request shape in Hausa was accepted a
+  // moment later. Asking once more costs about a second; failing over costs
+  // the caller the call. A refusal that repeats is still a refusal.
+  if (!res.ok && !signal.aborted) {
+    const status = res.status;
+    const body = await res.text().catch(() => '');
+    const retry = TRANSIENT_LLM_STATUSES.has(status) || (isGemini && status === 400 && /INVALID_ARGUMENT/.test(body));
+    if (retry) {
+      // eslint-disable-next-line no-console
+      console.warn(`voice_local_llm_retry status=${status} model=${model} reason=${body.replace(/\s+/g, ' ').slice(0, 120)}`);
+      await waitAbortable(300, signal);
+      if (!signal.aborted) res = await doFetch();
+    } else {
+      res = new Response(body, { status, statusText: res.statusText });
+    }
   }
   if (!res.ok || !res.body) {
     throw new Error(`Language model refused (HTTP ${res.status}) ${(await res.text().catch(() => '')).slice(0, 200)}`);
