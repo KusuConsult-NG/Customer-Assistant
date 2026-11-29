@@ -39,7 +39,8 @@ import { TtsCache } from './tts-cache';
 import { clipCheckFromEnv } from './speech-check';
 import { WELCOME_DEFAULT } from '../agent-tools/caller-profile';
 import { LANGUAGE_QUESTION } from './call-setup';
-import { ALL_FILLERS, ALL_HAUSA_FILLERS, ALL_PIDGIN_FILLERS, farewellFor, openingSegments, openingSentences, spokenParts, welcomeFor } from './voice-session';
+import { pronounced } from './pronounce';
+import { ALL_FILLERS, ALL_HAUSA_FILLERS, ALL_PIDGIN_FILLERS, clipSentences, farewellFor, openingSegments, openingSentences, spokenParts, welcomeClipsFor } from './voice-session';
 import { SentenceSplitter } from './llm';
 
 /** A moment in each greeting period at the agency's clock (Lagos is UTC+1 with no DST). */
@@ -106,12 +107,28 @@ export function assistantStaticLines(org: AgentOrganization): string[] {
   const shared = [...a].filter((t) => b.has(t) && !/\{\{|\{[a-z]+\}/.test(t));
   // The language question ends the opening in place of the welcome, which is then said after "English".
   // Pidgin uses the same assistant voice (Lucy), so its welcome, farewell, and fillers are pre-rendered here too.
-  return [...new Set([...shared, WELCOME_DEFAULT, LANGUAGE_QUESTION, welcomeFor('pcm'), farewellFor('pcm'), ...ALL_FILLERS, ...ALL_PIDGIN_FILLERS])];
+  return [
+    ...new Set([
+      ...shared,
+      WELCOME_DEFAULT,
+      LANGUAGE_QUESTION,
+      ...welcomeClipsFor('pcm'),
+      ...clipSentences(farewellFor('pcm')),
+      ...ALL_FILLERS,
+      ...ALL_PIDGIN_FILLERS,
+    ]),
+  ];
 }
 
 /** Fixed Hausa clips rendered in the Hausa voice (Amina): instant welcome, farewell, and owner-approved fillers. */
 export function hausaStaticLines(): string[] {
-  return [...new Set([welcomeFor('ha'), farewellFor('ha'), ...ALL_HAUSA_FILLERS])];
+  return [
+    ...new Set([
+      ...welcomeClipsFor('ha'),
+      ...clipSentences(farewellFor('ha')),
+      ...ALL_HAUSA_FILLERS,
+    ].map((l) => pronounced(l, undefined, 'ha'))),
+  ];
 }
 
 /**

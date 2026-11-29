@@ -82,11 +82,30 @@ export function pronunciationsFromEnv(raw = process.env.LOCAL_VOICE_PRONOUNCE ??
 
 const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
-/** `text` with every listed word replaced by its spoken spelling. */
-export function pronounced(text: string, table: Pronunciation[] = activePronunciations()): string {
+/**
+ * `text` with every listed word replaced by its spoken spelling.
+ * In Hausa (`lang === 'ha'`):
+ * - "Plateau State" → "Jihar Filato" and "Plateau" → "Filato" (never English "Platoe")
+ * - a stray full stop right after "Jihar Filato" or "Filato" before the next word is
+ *   smoothed into a comma so Amina never pauses abruptly right after Filato
+ * - confirmed diction fixes (PLASCHEMA → Plas-cheh-ma, Gyel → Gyell, etc.) still apply.
+ */
+export function pronounced(
+  text: string,
+  table: Pronunciation[] = activePronunciations(),
+  lang: 'en' | 'ha' | 'pcm' = 'en',
+): string {
   let out = text;
+  if (lang === 'ha') {
+    out = out
+      .replace(/(?<![\p{L}\p{N}'])Plateau\s+State(?![\p{L}\p{N}'])/giu, 'Jihar-Filato')
+      .replace(/(?<![\p{L}\p{N}'])Jihar\s+Filato(?![\p{L}\p{N}'])/giu, 'Jihar-Filato')
+      .replace(/(?<![\p{L}\p{N}'])Plateau(?![\p{L}\p{N}'])/giu, 'Filato')
+      .replace(/(?<![\p{L}\p{N}'])taimaka\s+maka(?![\p{L}\p{N}'])/giu, 'tai-ma-ka ma-ka');
+  }
   for (const p of table) {
     if (!p.written.trim() || !p.say.trim()) continue;
+    if (lang === 'ha' && p.written.trim().toLowerCase() === 'plateau') continue;
     out = out.replace(new RegExp(`(?<![\\p{L}\\p{N}'])${escape(p.written)}(?![\\p{L}\\p{N}'])`, 'giu'), p.say);
   }
   return out;

@@ -946,7 +946,7 @@ describe('multilingual phone line: English, Hausa (Amina), and Nigerian Pidgin (
     sttEv.onFinal('Hausa please', true);
     for (let i = 0; i < 100 && (session.busy || aminaSaid.length === 0); i++) await new Promise((r) => setTimeout(r, 20));
     expect(sttLangs).toEqual(['en', 'ha']);
-    expect(aminaSaid).toContain('Sannu da zuwa, ta yaya zan iya taimaka maka yau?');
+    expect(aminaSaid).toContain('Sannu da zuwa, ta yaya zan iya tai-ma-ka ma-ka yau?');
 
     sttEv.onFinal('Switch to Pidgin', true);
     for (let i = 0; i < 100 && (session.busy || !lucySaid.some((s) => /No wahala/.test(s))); i++) await new Promise((r) => setTimeout(r, 20));
