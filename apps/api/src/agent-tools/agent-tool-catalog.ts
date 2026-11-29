@@ -422,7 +422,7 @@ export function agentToolCatalog(
         community: askedOf('string', "The caller's community or neighbourhood, e.g. 'Angwan Rukuba', 'Tudun Wada'."),
         homeAddress: askedOf('string', "The caller's street address or landmark, if they gave one, e.g. 'Beside GTBank, Pankshin'."),
         occupation: askedOf('string', "What the caller does for work, ONLY if they said so unprompted. Never ask it."),
-        preferredLanguage: askedOf('string', "Only if the caller SAYS they would prefer a language other than English (e.g. 'Hausa'), so a desk officer who speaks it can call them back. Recorded for officers only: this call stays in English regardless. Never guess it."),
+        preferredLanguage: askedOf('string', "The caller's preferred language ('English', 'Hausa', or 'Pidgin') when they state or switch to one, so future calls and desk-officer callbacks use it. Never guess it."),
         phoneConfirmedForFollowUp: askedOf('boolean', 'true if the caller agreed that the number they are calling from may be used for subsequent communication; false if they asked for another number.'),
         alternativePhone: askedOf('string', "Another number to reach the caller on, ONLY if they gave one and you read it back and they confirmed it. When the caller's number is not shown (caller status withheld), this is REQUIRED: it becomes their record."),
         alternativePhoneConfirmed: askedOf(
