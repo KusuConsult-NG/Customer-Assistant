@@ -808,9 +808,11 @@ describe('voice-local: a whole call over AudioSocket', () => {
         const last = seen[seen.length - 1];
         const users = last.filter((m) => m.role === 'user').map((m) => m.content);
         expect(users).toEqual(["I'm calling you from Rantya, Kabong ward."]);
-        // Exactly one reply was spoken, for the whole answer (the acknowledgements put on disk are not replies).
+        // Exactly one reply was spoken, for the whole answer (the acknowledgements put on disk are not replies;
+        // when a filler played at 350 ms, withoutEchoedAck strips the duplicated "Thank you.").
         const replies = assistant.said.slice(before).filter((t) => !ALL_FILLERS.includes(t));
-        expect(replies).toEqual(['Thank you. Which ward is that in?']);
+        expect(replies).toHaveLength(1);
+        expect(replies[0]).toMatch(/^(Thank you\. )?Which ward is that in\?$/);
         // And the model was asked once for the first half (dropped) and once for the whole: never answered twice.
         expect(seen.length).toBeLessThanOrEqual(2);
       } finally {
