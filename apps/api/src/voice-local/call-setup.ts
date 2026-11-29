@@ -50,8 +50,41 @@ export function scriptForCaller(template: string, status: string | undefined): s
   return out;
 }
 
+/** The question the opening asks in place of "How may I help you today?" (wording approved by the owner, 28 Nov 2026). */
+export const LANGUAGE_QUESTION = 'Which language would you prefer: English, Hausa, or Pidgin?';
+
+/** Whether the local line asks the caller's language (LOCAL_VOICE_ASK_LANGUAGE=0 turns it off). */
+export function askLanguageEnabled(): boolean {
+  return !/^(0|off|false|no)$/i.test(process.env.LOCAL_VOICE_ASK_LANGUAGE?.trim() ?? '');
+}
+
+/** The one language rule on this line. Replaces the agency script's ENGLISH ONLY rules, which stay for the ElevenLabs backup line (it cannot change voice or recognition). */
+export const LANGUAGE_RULE =
+  `## Language — the call's language\n\n` +
+  `This line speaks English, Hausa and Nigerian Pidgin. The line itself asks the caller which they prefer at the start of the call and tells you their choice in a note; until then, and if they did not choose, the call is in English. ` +
+  `Reply ONLY in the call's language, every sentence, until it changes. Never ask which language the caller prefers: the line has asked. ` +
+  `If the caller later clearly asks to change to English, Hausa or Pidgin, call set-call-language with "en", "ha" or "pcm" and continue in that language. Never switch on your own. ` +
+  `In Hausa, say "Jihar Filato" for Plateau State, and keep "Jihar Filato" inside the sentence (no full stop straight after it), so the voice does not pause there. ` +
+  `In Pidgin, speak warm, respectful, natural Nigerian Pidgin. ` +
+  `Confirmations: in Hausa, "Eh", "I", "Haka ne", "Daidai ne" and "Gaskiya ne" are a clear yes, and "A'a", "Babu", "Ba haka ba" and "Ba daidai ba" are a no; ` +
+  `in Pidgin, "Yes", "Na so", "E correct" and "True" are a clear yes, and "No", "No be so", "E no correct" and "Na lie" are a no, never a yes.\n`;
+
+/**
+ * The agency script for the multilingual local line: the ENGLISH ONLY section
+ * and its reminders replaced by LANGUAGE_RULE. One rule per topic (AGENTS.md):
+ * left in, "never switch language" sat beside "switch when the caller
+ * chooses", and the model could take either side.
+ */
+export function multilingualScript(template: string): string {
+  return template
+    .replace(/## Language — ENGLISH ONLY\n[\s\S]*?(?=\n- \*\*ASR PHONETIC)/, LANGUAGE_RULE)
+    .replace(/ Ask everything in English\./g, " Ask everything in the call's language.")
+    .replace(/ONE QUESTION AT A TIME, in English, BEFORE/g, "ONE QUESTION AT A TIME, in the call's language, BEFORE")
+    .replace(/^ {2}- LANGUAGE: ENGLISH ONLY[^\n]*$/m, "  - LANGUAGE: the call's language (see Language — the call's language).");
+}
+
 export function callSystemPrompt(org: AgentOrganization & { timezone?: string | null }, persona: TeamPersona, vars: CallVariables, now: Date): string {
-  const template = scriptForCaller(agentPromptFor(org, persona), vars.sip_callerstatus);
+  const template = multilingualScript(scriptForCaller(agentPromptFor(org, persona), vars.sip_callerstatus));
   const used = [...new Set([...template.matchAll(/\{\{\s*([a-z_]+)\s*\}\}/g)].map((m) => m[1]))];
   return (
     template +
@@ -69,15 +102,7 @@ export function callSystemPrompt(org: AgentOrganization & { timezone?: string | 
     `\nNever ask a question the caller has already answered in this call (if they said "for two weeks", do not ask when it started); skip that question and ask the next one.` +
     `\nWhenever you read a caller's location back to them, say ALL of it: community, ward and LGA ("So you are in Rantya, Gyel B ward, Jos South. Is that correct?"), using the value on file for any part they did not just give. Never read back only the part that changed.` +
     `\nFor any question about Plateau State projects, water, roads, health, education, MDAs, leadership or services, you MUST call search-knowledge first before answering. Never guess or answer from memory; if search-knowledge has no verified match, say plainly you do not have that information and offer to book a callback (request-callback) from a desk officer.` +
-    `\nPhone audio can mishear Nigerian names or places (for example hearing "Plateau State" as "Black Estate"). If a phrase sounds garbled or unfamiliar to Plateau State, NEVER repeat it back as fact — politely ask the caller to repeat what they said.` +
-    `\n\n## Preferred Language on This Line (English, Hausa, or Nigerian Pidgin — overrides the ENGLISH ONLY rule above)` +
-    `\n- This live line supports **three languages**: **English (\`en\`)**, **Hausa (\`ha\`)**, and **Nigerian Pidgin (\`pcm\`)**.` +
-    `\n- On the caller's first reply after the opening (unless they already clearly stated their language), warmly ask which language they prefer — English, Hausa, or Pidgin — before collecting further details.` +
-    `\n- As soon as the caller chooses a language (or clearly asks to speak Hausa or Pidgin), call \`set-call-language\` with \`language: "en"\`, \`"ha"\`, or \`"pcm"\` in that same turn, then continue the ENTIRE call in that language. Never switch language unprompted when a caller is speaking English.` +
-    `\n- **English (\`en\`):** continue in warm, clear Nigerian English exactly as written above.` +
-    `\n- **Hausa (\`ha\`):** speak warm, natural Northern Nigerian Hausa (using "Jihar Filato" for Plateau State). Write smooth, flowing sentences — NEVER put a full stop right after "Jihar Filato" or "Plateau" before continuing the same thought so the voice (Amina) speaks smoothly without an awkward pause.` +
-    `\n- **Nigerian Pidgin (\`pcm\`):** speak warm, respectful, natural Nigerian Pidgin (Lucy's voice) — clear, polite, and easy to follow.` +
-    `\n- **Confirmations in Hausa and Pidgin:** treat clear affirmatives — Hausa ("Eh", "I", "Haka ne", "Daidai ne", "Gaskiya ne") and Pidgin ("Yes", "Na so", "E correct", "True") — as a clear yes; treat refusals — Hausa ("A'a", "Babu", "Ba haka ba", "Ba daidai ba") and Pidgin ("No", "No be so", "E no correct", "Na lie") — as a no, never as a yes.`
+    `\nPhone audio can mishear Nigerian names or places (for example hearing "Plateau State" as "Black Estate"). If a phrase sounds garbled or unfamiliar to Plateau State, NEVER repeat it back as fact — politely ask the caller to repeat what they said.`
   );
 }
 
@@ -87,10 +112,41 @@ export function callSystemPrompt(org: AgentOrganization & { timezone?: string | 
  * clip ever matched). An agency opening with a Governor part keeps it for
  * every caller; otherwise the conversation-start override, else the default.
  */
-export function callOpening(org: AgentOrganization, persona: TeamPersona, vars: CallVariables, now: Date, override?: string): string {
+export function callOpening(org: AgentOrganization, persona: TeamPersona, vars: CallVariables, now: Date, override?: string, opts: { askLanguage?: boolean } = {}): string {
+  const opening = openingTemplate(org, persona, now, override);
+  return fillVariables(opts.askLanguage ? withLanguageQuestion(opening).opening : opening, vars);
+}
+
+function openingTemplate(org: AgentOrganization, persona: TeamPersona, now: Date, override?: string): string {
   const hasGovernorIntro = /<governor>/i.test(org.welcomeMessage ?? '');
-  return fillVariables(
-    hasGovernorIntro ? openingForUnknownCaller(renderWelcome(org, now, persona)) : (override ?? firstMessageFor(org, persona)),
-    vars,
-  );
+  return hasGovernorIntro ? openingForUnknownCaller(renderWelcome(org, now, persona)) : (override ?? firstMessageFor(org, persona));
+}
+
+/** The question an opening ends with ("How may I help you today?"), if it ends with one. */
+const FINAL_QUESTION = /(^|[.!?>]\s*)([^.!?<>]+\?)\s*$/;
+
+/**
+ * The opening asking the caller's language in place of its own closing
+ * question: {{sip_welcome}} ("How may I help you today?", or a returning
+ * caller's welcome back) or, where the agency's text ends with a question of
+ * its own, that question. `welcome` is what it would have asked, said once
+ * the caller chooses English (null: the {{sip_welcome}} of the call). An
+ * opening with no closing question gets the language question at its end.
+ */
+export function withLanguageQuestion(opening: string): { opening: string; welcome: string | null } {
+  if (/\{\{\s*sip_welcome\s*\}\}/.test(opening)) {
+    return { opening: opening.replace(/\{\{\s*sip_welcome\s*\}\}/g, LANGUAGE_QUESTION), welcome: null };
+  }
+  const m = opening.match(FINAL_QUESTION);
+  if (m) {
+    const start = (m.index ?? 0) + m[1].length;
+    return { opening: `${opening.slice(0, start)}${LANGUAGE_QUESTION}`, welcome: m[2].trim() };
+  }
+  return { opening: `${opening.trimEnd()} ${LANGUAGE_QUESTION}`, welcome: null };
+}
+
+/** What the opening would have ended with: said after the caller chooses English. */
+export function callWelcome(org: AgentOrganization, persona: TeamPersona, vars: CallVariables, now: Date, override?: string): string {
+  const own = withLanguageQuestion(openingTemplate(org, persona, now, override)).welcome;
+  return fillVariables(own ?? '{{sip_welcome}}', vars).trim() || 'How may I help you today?';
 }

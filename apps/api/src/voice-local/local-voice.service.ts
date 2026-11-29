@@ -24,7 +24,7 @@ import { organizationForDialledNumber } from '../common/dialled-number';
 import { CALL_RECORDING_BUCKET, storageDriver, uploadObject } from '../common/object-storage';
 import { FRAME_BYTES, FrameReader, KIND, encodeFrame, uuidFromPayload } from './audiosocket';
 import { mulawBufferToSlin, warmResampler } from './pcm';
-import { callOpening, callSystemPrompt } from './call-setup';
+import { askLanguageEnabled, callOpening, callSystemPrompt, callWelcome } from './call-setup';
 import { streamChat, warmPromptCache } from './llm';
 import { deepgramStt, type SttFactory } from './stt';
 import {
@@ -399,7 +399,8 @@ export class LocalVoiceService implements OnModuleInit, OnModuleDestroy {
     vars.organization_name ||= org.name;
     const now = new Date();
     const systemPrompt = callSystemPrompt(agentOrg, persona, vars, now);
-    const opening = callOpening(agentOrg, persona, vars, now, start.conversation_config_override?.agent.first_message);
+    const askLanguage = askLanguageEnabled();
+    const opening = callOpening(agentOrg, persona, vars, now, start.conversation_config_override?.agent.first_message, { askLanguage });
 
     const speechEngine = this.assistantEngine(persona.gender);
     if (!speechEngine) throw new Error('speech is not configured');
@@ -426,7 +427,7 @@ export class LocalVoiceService implements OnModuleInit, OnModuleDestroy {
         runTool: (name, args) => runLocalTool(this.tools, name, args, { organizationId: reg.organizationId, callerNumber, conversationId }),
         log: (event, detail) => this.log.log(`${event} uuid=${reg.uuid} ${detail ? JSON.stringify(detail) : ''}`),
       },
-      { systemPrompt, opening, personal: [vars.sip_callername].filter(Boolean) as string[] },
+      { systemPrompt, opening, personal: [vars.sip_callername].filter(Boolean) as string[], askLanguage, welcome: callWelcome(agentOrg, persona, vars, now, start.conversation_config_override?.agent.first_message) },
     );
     this.live.add(session);
     void session.done.then(() => this.after(reg, session));
