@@ -23,6 +23,7 @@
  */
 import { isPlateauStateOrg, TEAM_PERSONAS, type AgentOrganization, type TeamPersona } from '../agent-tools/agent-tool-catalog';
 import { askLanguageEnabled, callOpening, callSystemPrompt, callWelcome, type CallVariables } from './call-setup';
+import { chatCompletionsUrl, llmConfig } from '@ace/orchestrator';
 import { streamChat, voiceModel } from './llm';
 import type { SttEvents } from './stt';
 import { CachedSpeech, type SpeechEngine } from './tts';
@@ -38,6 +39,71 @@ export interface Turn {
   failed?: string;
   /** The language the call switched to during this turn (set-call-language, or the caller's answer to the language question). */
   switchedTo?: string;
+  /** When the model refused: the exact request it refused (scripted test data only), for diagnoseRefusal. */
+  refusedRequest?: string;
+}
+
+/**
+ * Which part of a refused request the model objects to: the request replayed
+ * with one thing changed at a time. On 29 Nov 2026 Gemini refused the Hausa
+ * and Pidgin test calls with only "Request contains an invalid argument"
+ * (twice in a row, after passing 9 of 9 an hour earlier), and nothing in the
+ * request's shape differed from the English call it accepted.
+ */
+export async function diagnoseRefusal(
+  body: string,
+  fetchImpl: typeof fetch = fetch,
+): Promise<Array<{ variant: string; status: number; accepted: boolean; detail: string }>> {
+  const req = JSON.parse(body);
+  const { apiKey } = llmConfig();
+  const without = (k: string) => Object.fromEntries(Object.entries(req).filter(([key]) => key !== k));
+  const variants: Array<[string, unknown]> = [
+    ['as refused, sent again', req],
+    ['without the tools', Object.fromEntries(Object.entries(req).filter(([k]) => k !== 'tools' && k !== 'tool_choice'))],
+    ['without reasoning_effort', without('reasoning_effort')],
+    ['not streamed', { ...req, stream: false }],
+    [
+      'without the language note',
+      {
+        ...req,
+        messages: req.messages
+          .map((m: any) => (m.role === 'user' && typeof m.content === 'string' ? { ...m, content: m.content.split('\n').filter((l: string) => !/^\[The caller chose/.test(l)).join('\n') } : m))
+          .filter((m: any) => !(m.role === 'user' && !String(m.content ?? '').trim())),
+      },
+    ],
+    ['system prompt cut to 4,000 characters', { ...req, messages: req.messages.map((m: any) => (m.role === 'system' ? { ...m, content: String(m.content).slice(0, 4000) } : m)) }],
+  ];
+  const out: Array<{ variant: string; status: number; accepted: boolean; detail: string }> = [];
+  for (const [variant, payload] of variants) {
+    try {
+      const res = await fetchImpl(chatCompletionsUrl(), {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+        signal: AbortSignal.timeout(20_000),
+      });
+      const text = await res.text().catch(() => '');
+      out.push({ variant, status: res.status, accepted: res.ok, detail: res.ok ? '' : text.replace(/\s+/g, ' ').slice(0, 160) });
+    } catch (e: any) {
+      out.push({ variant, status: 0, accepted: false, detail: String(e?.message ?? e).slice(0, 160) });
+    }
+  }
+  return out;
+}
+
+/** The refused request's shape, without the long script: roles, lengths, and the (scripted) turns. */
+export function describeRequest(body: string): string[] {
+  const req = JSON.parse(body);
+  const lines = [
+    `model=${req.model} stream=${req.stream} tools=${(req.tools ?? []).length} (${(req.tools ?? []).map((t: any) => t.function?.name).join(', ')}) ` +
+      `tool_choice=${req.tool_choice ?? '-'} reasoning_effort=${req.reasoning_effort ?? '-'} temperature=${req.temperature ?? '-'} max_tokens=${req.max_tokens ?? '-'}`,
+  ];
+  for (const m of req.messages ?? []) {
+    const content = typeof m.content === 'string' ? m.content : JSON.stringify(m.content);
+    const shown = m.role === 'system' ? `(${content.length} characters)` : JSON.stringify(content);
+    lines.push(`  ${m.role}${m.tool_calls ? ` +${m.tool_calls.length} tool call(s)` : ''}${m.tool_call_id ? ` [${m.tool_call_id}]` : ''}: ${shown}`);
+  }
+  return lines;
 }
 
 /** Whether a sentence of `text` ASKS (ends with "?") something matching `re`. The script's own statements do not count. */
@@ -636,6 +702,12 @@ export async function runScenario(
   let events: SttEvents | null = null;
   let failure = '';
   let switched = '';
+  // The last request sent to the model, kept so a refusal can be diagnosed.
+  let lastRequest = '';
+  const recordingFetch = ((url: any, init: any) => {
+    if (init?.body && JSON.parse(init.body).max_tokens !== 1) lastRequest = String(init.body);
+    return fetch(url, init);
+  }) as typeof fetch;
   const session = new VoiceSession(
     {
       sendAudio: () => undefined,
@@ -646,7 +718,7 @@ export async function runScenario(
       },
       assistantVoice: new CachedSpeech(engine as any, null),
       governorVoice: null,
-      llm: (m, t, s) => llm(m, t, s),
+      llm: (m, t, s) => (llm === streamChat ? streamChat(m, t, s, recordingFetch) : llm(m, t, s)),
       tools: localToolDefinitions({ contactCentre: isPlateauStateOrg(org) }),
       runTool: async (name, args) => {
         calls.push({ name, args });
@@ -677,6 +749,7 @@ export async function runScenario(
       replies: heard.slice(h0).filter((t) => !notReplies.has(t)),
       calls: calls.slice(c0),
       ...(failure ? { failed: failure } : {}),
+      ...(failure && lastRequest && /refused/i.test(failure) ? { refusedRequest: lastRequest } : {}),
       ...(switched ? { switchedTo: switched } : {}),
     });
     if (failure) break;
@@ -722,6 +795,13 @@ async function main() {
         for (const rep of t.replies) console.log(`  AGENT:  ${rep}`);
       }
       for (const p of problems) console.log(`  ✗ ${p}`);
+      const refused = turns.find((t) => t.refusedRequest)?.refusedRequest;
+      if (refused && refusalsOnly) {
+        console.log('  The request the model refused (scripted test data):');
+        for (const l of describeRequest(refused)) console.log(`    ${l}`);
+        console.log('  The same request with one thing changed at a time:');
+        for (const d of await diagnoseRefusal(refused)) console.log(`    ${d.accepted ? 'accepted' : 'REFUSED '} ${d.variant}${d.accepted ? '' : `  (HTTP ${d.status}) ${d.detail}`}`);
+      }
     }
     console.log(`== ${sc.name}: ${passes}/${runs} passed`);
     if (passes < runs) failed++;
