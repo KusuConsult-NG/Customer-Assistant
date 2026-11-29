@@ -120,6 +120,8 @@ describe('one language rule for the model', () => {
     expect(prompt).not.toMatch(/Ask everything in English/);
     // The model is never told to ask the language: the line has asked.
     expect(prompt).not.toMatch(/ask which language they prefer/i);
+    // The Hausa and Pidgin yes/no words (PR #164) are in the one rule.
+    for (const w of ['"Eh"', '"Haka ne"', '"A\'a"', '"Ba haka ba"', '"Na so"', '"No be so"', '"Na lie"']) expect(prompt).toContain(w);
     // The place-name corrections that followed the old section are kept.
     expect(prompt).toMatch(/ASR PHONETIC HOMOPHONE/);
     expect(prompt).toMatch(/Gyel B/);
