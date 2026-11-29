@@ -100,7 +100,7 @@ export function pronounced(
     out = out
       .replace(/(?<![\p{L}\p{N}'])Plateau\s+State(?![\p{L}\p{N}'])/giu, 'Jihar Filato')
       .replace(/(?<![\p{L}\p{N}'])Plateau(?![\p{L}\p{N}'])/giu, 'Filato')
-      .replace(/(Jihar\s+Filato|Filato)\.\s+(?=\S)/giu, '$1, ');
+      .replace(/(?<![\p{L}\p{N}'])taimaka\s+maka(?![\p{L}\p{N}'])/giu, "tai'maka ma ka");
   }
   for (const p of table) {
     if (!p.written.trim() || !p.say.trim()) continue;

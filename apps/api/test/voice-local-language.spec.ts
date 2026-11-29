@@ -255,11 +255,12 @@ describe('one language rule for the model', () => {
     expect(hausaStaticLines()).toEqual(expect.arrayContaining([welcomeFor('ha'), farewellFor('ha'), ...ALL_HAUSA_FILLERS]));
   }, 15_000);
 
-  it('applies Hausa diction corrections (Plateau -> Jihar Filato, no full-stop pause after Filato, Gyell, Plas-cheh-ma) without changing English', () => {
+  it('applies Hausa diction corrections (Plateau -> Jihar Filato, tai\'maka ma ka, Gyell, Plas-cheh-ma) without changing English', () => {
     expect(pronounced('Gwamnatin Plateau State. Muna aiki a Gyel B da PLASCHEMA.', undefined, 'ha')).toBe(
-      'Gwamnatin Jihar Filato, Muna aiki a Gyell B da Plas-cheh-ma.',
+      'Gwamnatin Jihar Filato. Muna aiki a Gyell B da Plas-cheh-ma.',
     );
-    expect(pronounced('Jihar Filato. Ta yaya zan taimaka?', undefined, 'ha')).toBe('Jihar Filato, Ta yaya zan taimaka?');
+    expect(pronounced('Ta yaya zan iya taimaka maka yau?', undefined, 'ha')).toBe("Ta yaya zan iya tai'maka ma ka yau?");
+    expect(welcomeFor('ha')).toBe("Sannu da zuwa Cibiyar Tuntuɓar Jama'a ta Gwamnatin Jihar Filato. Ta yaya zan iya tai'maka ma ka yau?");
     expect(sentenceEnd('Gwamnatin Jihar Filato. Muna yi maka fatan alheri. ')).toBe('Gwamnatin Jihar Filato. Muna yi maka fatan alheri.'.length);
     expect(farewellFor('ha')).not.toMatch(/Jihar Filato\./);
     // English keeps Platoe as confirmed by ear.
