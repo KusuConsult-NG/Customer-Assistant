@@ -20,7 +20,7 @@ import { createTenant, dropTenant, type TestTenant } from './support/tenant';
 import { LocalVoiceService, QUEUE_CALLBACK_REASON } from '../src/voice-local/local-voice.service';
 import { FRAME_BYTES, FrameReader, KIND, encodeFrame, uuidFromPayload, uuidToPayload } from '../src/voice-local/audiosocket';
 import { SentenceSplitter, type ChatMessage, type LlmEvent } from '../src/voice-local/llm';
-import { CachedSpeech, isCacheable, type SpeechEngine } from '../src/voice-local/tts';
+import { CachedSpeech, StaticGovernorAudio, isCacheable, type SpeechEngine } from '../src/voice-local/tts';
 import { TtsCache } from '../src/voice-local/tts-cache';
 import { localToolDefinitions, runLocalTool } from '../src/voice-local/voice-tools';
 import { ALL_FILLERS, isGreetingReply, openingSegments, speakable, spokenParts } from '../src/voice-local/voice-session';
@@ -896,6 +896,39 @@ describe('voice-local: a whole call over AudioSocket', () => {
     await until(() => voice.outcomeOf(uuid) !== 'unknown' && voice.outcomeOf(uuid) !== 'fallback');
     expect(voice.outcomeOf(uuid)).toBe('caller_hung_up');
   }, 15_000);
+});
+
+describe('voice-local: the Governor is only ever his approved recordings', () => {
+  it('plays the three approved recordings; without them, his words in the assistant voice, never an AI copy of his', async () => {
+    const savedEngine = voice.governorEngine;
+    const savedSpitch = process.env.SPITCH_GOVERNOR_VOICE;
+    const savedKey = process.env.SPITCH_API_KEY;
+    voice.governorEngine = (LocalVoiceService as any).defaultGovernorEngine;
+    try {
+      const live = await (voice as any).governorVoice(tenant.orgId);
+      expect(live?.engine?.name).toBe('governor-approved-wav');
+      // The recordings missing, and a Spitch "Governor voice" configured (as on the server on 29 Nov 2026).
+      process.env.SPITCH_GOVERNOR_VOICE = 'voice_clone_test';
+      process.env.SPITCH_API_KEY = 'sp-test';
+      const missing = jest.spyOn(StaticGovernorAudio, 'fromDisk').mockReturnValue(null);
+      const errors = jest.spyOn((voice as any).log, 'error').mockImplementation(() => undefined);
+      try {
+        expect(await (voice as any).governorVoice(tenant.orgId)).toBeNull();
+        expect(String(errors.mock.calls[0]?.[0])).toMatch(/voice_local_governor_recordings_missing/);
+      } finally {
+        missing.mockRestore();
+        errors.mockRestore();
+      }
+      // The engine itself refuses to synthesise him.
+      expect(() => (LocalVoiceService as any).defaultGovernorEngine('k')).toThrow(/never synthesised/);
+    } finally {
+      voice.governorEngine = savedEngine;
+      if (savedSpitch === undefined) delete process.env.SPITCH_GOVERNOR_VOICE;
+      else process.env.SPITCH_GOVERNOR_VOICE = savedSpitch;
+      if (savedKey === undefined) delete process.env.SPITCH_API_KEY;
+      else process.env.SPITCH_API_KEY = savedKey;
+    }
+  });
 });
 
 describe('voice-local: registration never costs a call', () => {

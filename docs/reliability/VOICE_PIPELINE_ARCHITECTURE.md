@@ -21,7 +21,7 @@ Asterisk 20.6 (`ace-bridge-1`)
 NestJS Local Voice Engine (`ace-api-1`)
    ├── Persona Selection: 50/50 random from 100 male (`jude`) / 100 female (`lucy`) Plateau personas
    ├── Opening Clips (0 ms API latency, pre-rendered on `/data/files/tts-cache`):
-   │     1. Time-of-day Governor greeting (`SPITCH_GOVERNOR_VOICE`)
+   │     1. Time-of-day Governor greeting (the 3 approved recordings, `data/voice-assets/governor/`; never synthesised)
    │     2. NDPA privacy & recording disclosure (`jude` or `lucy`)
    ├── Live Turn Loop:
    │     • Inbound 8 kHz PCM (µ-law decoded) → Deepgram Nova-3 WebSocket (STT)

@@ -11,7 +11,7 @@ Treat this codebase as **critical government production infrastructure**, not an
 1. **Approved Production Stack (Retain Unless Explicitly Authorised):**
    - **Host:** MTN Cloud Nigeria VPS (Docker Compose: Caddy, Next.js `web`, NestJS `api`, Asterisk 20 `bridge`, PostgreSQL 17, Redis 7.4 + BullMQ, Qdrant).
    - **Telephony:** AlphaTech PBX & SIP trunk (`+2348000000456`) → Asterisk 20 → local AudioSocket (`127.0.0.1:9092`).
-   - **Primary Voice AI Pipeline (`LOCAL_VOICE_PIPELINE=1`):** Deepgram Nova-3 (STT) → OpenAI `gpt-4o` (the voice line's model; `LOCAL_VOICE_LLM_MODEL` on the server decides, and a change is compared on the server with `conversation-check.js` first) → Spitch (primary Nigerian TTS, `jude` / `lucy` + cloned Governor greeting `SPITCH_GOVERNOR_VOICE`).
+   - **Primary Voice AI Pipeline (`LOCAL_VOICE_PIPELINE=1`):** Deepgram Nova-3 (STT) → OpenAI `gpt-4o` (the voice line's model; `LOCAL_VOICE_LLM_MODEL` on the server decides, and a change is compared on the server with `conversation-check.js` first) → Spitch (primary Nigerian TTS, `jude` / `lucy`). The Governor's greeting is only ever the 3 approved recordings; `SPITCH_GOVERNOR_VOICE` is no longer used for calls (29 Nov 2026).
    - **Warm Voice Backup:** ElevenLabs Conversational AI (automatic failover when local registration returns `fallback <reason>` or an AudioSocket leg fails).
    - **Messaging:** Meta WhatsApp Cloud API.
    - **Networking:** Galaxy Backbone DNS + Caddy TLS + WireGuard administrative VPN.
