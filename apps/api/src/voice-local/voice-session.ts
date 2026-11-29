@@ -208,6 +208,21 @@ export const MIN_PREBUFFER_MS = 1_000;
  * apart — breathless. With it the gap is about 0.36 s, a speaker's pause.
  */
 export const SENTENCE_GAP_MS = 200;
+/**
+ * The same silence on a Hausa call. Amina's own pause between two sentences,
+ * measured in the owner's recording of the Hausa welcome (29 Nov 2026), is
+ * about 0.28 s; with the clip trims that is 30 + 120 + 130 ms. At 200 ms
+ * (about 0.36 s) the owner heard Hausa replies pause between sentences
+ * instead of reading straight on. LOCAL_VOICE_HAUSA_SENTENCE_GAP_MS tunes it
+ * (0 to 1000 ms) without a code change.
+ */
+export const HAUSA_SENTENCE_GAP_MS = 120;
+export function hausaSentenceGapMs(): number {
+  const raw = process.env.LOCAL_VOICE_HAUSA_SENTENCE_GAP_MS?.trim();
+  if (!raw) return HAUSA_SENTENCE_GAP_MS;
+  const n = Number(raw);
+  return Number.isFinite(n) && n >= 0 && n <= 1000 ? Math.round(n) : HAUSA_SENTENCE_GAP_MS;
+}
 /** Between the two halves of a long sentence split at its comma: a comma's pause. */
 export const CLAUSE_GAP_MS = 60;
 /**
@@ -724,7 +739,7 @@ export class VoiceSession {
       for (let i = 0; i < parts.length; i++) {
         const r = await this.activeVoice().speak(pronounced(parts[i], undefined, lang), { personal: this.setup.personal });
         if (this.outcome) break;
-        if (i > 0) this.enqueue(silence(SENTENCE_GAP_MS));
+        if (i > 0) this.enqueue(silence(this.sentenceGapMs()));
         this.enqueue(forPlayback(r.audio));
       }
     } catch (err: any) {
@@ -814,7 +829,7 @@ export class VoiceSession {
     this.fillersSaid.push(text);
     this.enqueue(forPlayback(clip));
     // A breath between the filler and the reply that follows it.
-    this.enqueue(silence(SENTENCE_GAP_MS));
+    this.enqueue(silence(this.sentenceGapMs()));
     return text;
   }
 
@@ -1012,7 +1027,7 @@ export class VoiceSession {
             for (let i = 0; i < parts.length; i++) {
               const r = await this.activeVoice().speak(pronounced(parts[i], undefined, this.activeLanguage), { personal: this.setup.personal });
               if (this.outcome) break;
-              if (i > 0) this.enqueue(silence(SENTENCE_GAP_MS));
+              if (i > 0) this.enqueue(silence(this.sentenceGapMs()));
               this.enqueue(forPlayback(r.audio));
             }
           } catch {
@@ -1165,7 +1180,7 @@ export class VoiceSession {
   /** `clause`: the second half of a sentence split at its comma (a shorter pause before it). */
   private enqueueSpoken(clip: Buffer, text: string, cached: boolean, clause = false): void {
     // A pause before every sentence but the reply's first, so the voice breathes.
-    if (this.spokenThisTurn) this.enqueue(silence(clause ? CLAUSE_GAP_MS : SENTENCE_GAP_MS));
+    if (this.spokenThisTurn) this.enqueue(silence(clause ? CLAUSE_GAP_MS : this.sentenceGapMs()));
     this.spokenThisTurn += (this.spokenThisTurn ? ' ' : '') + text;
     if (this.turnStartedAt && !this.turnFirstAudio) {
       this.turnFirstAudio = this.now();
@@ -1195,6 +1210,11 @@ export class VoiceSession {
   }
 
   /** One clip of a reply. `text` is what the caller is told (and recorded); the voice is given its spoken form. */
+  /** The silence between two sentences in the call's language (Hausa: hausaSentenceGapMs). */
+  private sentenceGapMs(): number {
+    return this.activeLanguage === 'ha' ? hausaSentenceGapMs() : SENTENCE_GAP_MS;
+  }
+
   private sayPart(text: string, clause: boolean, signal: AbortSignal): void {
     if (this.turnStartedAt && !this.turnFirstSentence) this.turnFirstSentence = this.now();
     this.turnPendingSynths++;

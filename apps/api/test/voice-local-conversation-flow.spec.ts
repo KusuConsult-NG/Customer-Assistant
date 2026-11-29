@@ -14,6 +14,7 @@
  *     the voice whole;
  *   - words the ElevenLabs dictionary said right had no way to be fixed.
  */
+import { LANGUAGE_QUESTION } from '../src/voice-local/call-setup';
 import { agentPromptFor, CONTACT_CENTRE_TOOLS, SYSTEM_PROMPT } from '../src/agent-tools/agent-tool-catalog';
 import { callSystemPrompt } from '../src/voice-local/call-setup';
 import { scriptLines } from '../src/voice-local/prerender';
@@ -39,6 +40,8 @@ import {
   REPLY_DEADLINE_MS,
   replyDeadlineMs,
   SENTENCE_GAP_MS,
+  HAUSA_SENTENCE_GAP_MS,
+  hausaSentenceGapMs,
   splitLongSentence,
   STOP_WORD,
   unconfirmedReport,
@@ -213,7 +216,7 @@ describe('the call loop speaks with pauses, in parts, and in the right words', (
     return buf;
   };
 
-  async function run(opening: string, reply: string) {
+  async function run(opening: string, reply: string, opts: { hausa?: boolean } = {}) {
     const asked: string[] = [];
     const frames: Buffer[] = [];
     let stt: any = null;
@@ -235,6 +238,7 @@ describe('the call loop speaks with pauses, in parts, and in the right words', (
           return { send: () => undefined, close: () => undefined };
         },
         assistantVoice: new CachedSpeech(engine as any, null),
+        ...(opts.hausa ? { hausaVoice: new CachedSpeech(engine as any, null) } : {}),
         governorVoice: null,
         llm: async function* () {
           yield { type: 'text' as const, delta: reply };
@@ -243,18 +247,24 @@ describe('the call loop speaks with pauses, in parts, and in the right words', (
         runTool: async () => ({ ok: true }),
         log: (e) => logs.push(e),
       },
-      { systemPrompt: 'test', opening, personal: [] },
+      { systemPrompt: 'test', opening, personal: [], ...(opts.hausa ? { askLanguage: true } : {}) },
     );
     await session.start();
     await new Promise((r) => setTimeout(r, 600));
     const openingFrames = frames.splice(0);
+    let welcomeFrames: Buffer[] = [];
+    if (opts.hausa) {
+      stt.onFinal('Hausa', true);
+      await new Promise((r) => setTimeout(r, 600));
+      welcomeFrames = frames.splice(0);
+    }
     stt.onFinal('Where am I?', true);
     const until = Date.now() + 4_000;
     while (Date.now() < until && (session.busy || !logs.includes('voice_local_turn'))) await new Promise((r) => setTimeout(r, 20));
     await new Promise((r) => setTimeout(r, 100));
     const replyFrames = frames.splice(0);
     await session.finish('completed');
-    return { asked, openingFrames, replyFrames, transcript: session.transcript };
+    return { asked, openingFrames, welcomeFrames, replyFrames, transcript: session.transcript };
   }
 
   /** Silent runs (in frames) strictly between the first and last audible frame. */
@@ -281,6 +291,44 @@ describe('the call loop speaks with pauses, in parts, and in the right words', (
     // The opening's two sentences play back to back, as before.
     expect(gaps(openingFrames).every((g) => g <= 1)).toBe(true);
   }, 15_000);
+
+  it('on a Hausa call the pause between sentences is the shorter Hausa one (owner, 29 Nov 2026), and English keeps its own', async () => {
+    const saved = process.env.LOCAL_VOICE_HAUSA_SENTENCE_GAP_MS;
+    try {
+      delete process.env.LOCAL_VOICE_HAUSA_SENTENCE_GAP_MS;
+      const ha = await run(`Hello. ${LANGUAGE_QUESTION}`, 'Kana Jos ta Arewa. Haka ne?', { hausa: true });
+      const replyGaps = gaps(ha.replyFrames);
+      expect(replyGaps.length).toBe(1);
+      expect(replyGaps[0]).toBeGreaterThanOrEqual(HAUSA_SENTENCE_GAP_MS / 20);
+      expect(replyGaps[0]).toBeLessThanOrEqual(HAUSA_SENTENCE_GAP_MS / 20 + 2);
+      expect(replyGaps[0]).toBeLessThan(SENTENCE_GAP_MS / 20);
+      // The synthesised Hausa welcome's two sentences get the same pause.
+      expect(gaps(ha.welcomeFrames)).toEqual([replyGaps[0]]);
+      // A server setting changes it without a code change.
+      process.env.LOCAL_VOICE_HAUSA_SENTENCE_GAP_MS = '60';
+      expect(gaps((await run(`Hello. ${LANGUAGE_QUESTION}`, 'Kana Jos ta Arewa. Haka ne?', { hausa: true })).replyFrames)[0]).toBeLessThanOrEqual(60 / 20 + 2);
+      // English is unchanged.
+      const en = gaps((await run('Welcome to the centre.', 'You are in Jos North. Is that correct?')).replyFrames);
+      expect(en[0]).toBeGreaterThanOrEqual(SENTENCE_GAP_MS / 20);
+    } finally {
+      if (saved === undefined) delete process.env.LOCAL_VOICE_HAUSA_SENTENCE_GAP_MS;
+      else process.env.LOCAL_VOICE_HAUSA_SENTENCE_GAP_MS = saved;
+    }
+  }, 30_000);
+
+  it('reads the Hausa gap setting safely', () => {
+    const saved = process.env.LOCAL_VOICE_HAUSA_SENTENCE_GAP_MS;
+    try {
+      for (const [raw, ms] of [[undefined, HAUSA_SENTENCE_GAP_MS], ['', HAUSA_SENTENCE_GAP_MS], ['0', 0], ['90', 90], ['-5', HAUSA_SENTENCE_GAP_MS], ['5000', HAUSA_SENTENCE_GAP_MS], ['abc', HAUSA_SENTENCE_GAP_MS]] as const) {
+        if (raw === undefined) delete process.env.LOCAL_VOICE_HAUSA_SENTENCE_GAP_MS;
+        else process.env.LOCAL_VOICE_HAUSA_SENTENCE_GAP_MS = raw;
+        expect({ raw, ms: hausaSentenceGapMs() }).toEqual({ raw, ms });
+      }
+    } finally {
+      if (saved === undefined) delete process.env.LOCAL_VOICE_HAUSA_SENTENCE_GAP_MS;
+      else process.env.LOCAL_VOICE_HAUSA_SENTENCE_GAP_MS = saved;
+    }
+  });
 
   it('sends a long sentence to the voice in two parts', async () => {
     const long =
