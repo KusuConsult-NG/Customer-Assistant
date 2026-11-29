@@ -29,6 +29,8 @@ import { deepgramUrl } from '../src/voice-local/stt';
 import { localToolDefinitions } from '../src/voice-local/voice-tools';
 import {
   ALL_FILLERS,
+  ALL_HAUSA_FILLERS,
+  ALL_PIDGIN_FILLERS,
   isBargeIn,
   lastCallerWords,
   LONG_SENTENCE_CHARS,
@@ -955,9 +957,9 @@ describe('multilingual phone line: English, Hausa (Amina), and Nigerian Pidgin (
     await session.finish('completed');
   }, 15_000);
 
-  it('switches English fillers off in Hausa and Pidgin so callers never hear English filler clips', async () => {
+  it('plays English fillers in English, Hausa fillers in Hausa, and Pidgin fillers in Pidgin (never mixing languages)', async () => {
     const savedAck = process.env.LOCAL_VOICE_ACK_AFTER_MS;
-    process.env.LOCAL_VOICE_ACK_AFTER_MS = '200';
+    process.env.LOCAL_VOICE_ACK_AFTER_MS = '150';
     try {
       const logs: Array<{ event: string; data?: any }> = [];
       let sttEv: any = null;
@@ -966,8 +968,9 @@ describe('multilingual phone line: English, Hausa (Amina), and Nigerian Pidgin (
       const mem = new Map<string, Buffer>();
       const cache = { get: (k: string) => mem.get(k) ?? null, put: (k: string, v: Buffer) => mem.set(k, v) } as any;
       const voice = new CachedSpeech({ name: 'spitch', voice: 'lucy', synthesize: async () => tone } as any, cache);
-      // Pre-populate cache with English fillers so they WOULD play if enabled.
-      for (const line of ALL_FILLERS) voice.install(line, tone);
+      const hausaVoice = new CachedSpeech({ name: 'spitch', voice: 'amina', synthesize: async () => tone } as any, cache);
+      for (const line of [...ALL_FILLERS, ...ALL_PIDGIN_FILLERS]) voice.install(line, tone);
+      for (const line of ALL_HAUSA_FILLERS) hausaVoice.install(line, tone);
       let phase: 'en' | 'switch-ha' | 'ha' | 'switch-pcm' | 'pcm' = 'en';
       const session = new VoiceSession(
         {
@@ -978,12 +981,12 @@ describe('multilingual phone line: English, Hausa (Amina), and Nigerian Pidgin (
             return { send: () => undefined, close: () => undefined };
           },
           assistantVoice: voice,
-          hausaVoice: new CachedSpeech({ name: 'spitch', voice: 'amina', synthesize: async () => tone } as any, null),
+          hausaVoice,
           governorVoice: null,
           llm: async function* (messages) {
             const last = messages[messages.length - 1];
             if (phase === 'en') {
-              await new Promise((r) => setTimeout(r, 350));
+              await new Promise((r) => setTimeout(r, 300));
               yield { type: 'text' as const, delta: 'Sure, let me help you with that.' };
               return;
             }
@@ -996,7 +999,7 @@ describe('multilingual phone line: English, Hausa (Amina), and Nigerian Pidgin (
               return;
             }
             if (phase === 'ha') {
-              await new Promise((r) => setTimeout(r, 350));
+              await new Promise((r) => setTimeout(r, 300));
               yield { type: 'text' as const, delta: 'Na gode sosai da bayanin ka.' };
               return;
             }
@@ -1008,7 +1011,7 @@ describe('multilingual phone line: English, Hausa (Amina), and Nigerian Pidgin (
               yield { type: 'text' as const, delta: 'No wahala.' };
               return;
             }
-            await new Promise((r) => setTimeout(r, 350));
+            await new Promise((r) => setTimeout(r, 300));
             yield { type: 'text' as const, delta: 'I don hear you well.' };
           },
           tools: localToolDefinitions({ contactCentre: true }),
@@ -1027,25 +1030,24 @@ describe('multilingual phone line: English, Hausa (Amina), and Nigerian Pidgin (
         while (Date.now() < until && session.busy) await new Promise((r) => setTimeout(r, 20));
       };
 
-      // English turn: slow reply triggers an English acknowledgement filler.
       phase = 'en';
       await runTurn('I have a question about water.');
-      const enAcks = logs.filter((l) => l.event === 'voice_local_ack').length;
-      expect(enAcks).toBe(1);
+      const enAck = logs.filter((l) => l.event === 'voice_local_ack').pop()?.data?.text;
+      expect(ALL_FILLERS).toContain(enAck);
 
-      // Switch to Hausa, then run a slow Hausa turn: zero English fillers.
       phase = 'switch-ha';
       await runTurn('Hausa please.');
       phase = 'ha';
       await runTurn('Ina son rahoto game da hanya.');
-      expect(logs.filter((l) => l.event === 'voice_local_ack').length).toBe(enAcks);
+      const haAck = logs.filter((l) => l.event === 'voice_local_ack').pop()?.data?.text;
+      expect(ALL_HAUSA_FILLERS).toContain(haAck);
 
-      // Switch to Pidgin, then run a slow Pidgin turn: zero English fillers.
       phase = 'switch-pcm';
       await runTurn('Pidgin please.');
       phase = 'pcm';
       await runTurn('Our road spoil for Bukuru.');
-      expect(logs.filter((l) => l.event === 'voice_local_ack').length).toBe(enAcks);
+      const pcmAck = logs.filter((l) => l.event === 'voice_local_ack').pop()?.data?.text;
+      expect(ALL_PIDGIN_FILLERS).toContain(pcmAck);
 
       await session.finish('completed');
     } finally {

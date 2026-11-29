@@ -3,7 +3,26 @@
  * call, the warm line never after distress, and a reply that does not open
  * with the same "Thank you." the filler has just said.
  */
-import { ACK_LINES, ALL_FILLERS, LOOKUP_LINES, RECENT_BLOCK, WARM_LINES, ackPool, isDistress, pickFiller, withoutEchoedAck } from '../src/voice-local/fillers';
+import {
+  ACK_LINES,
+  ALL_FILLERS,
+  ALL_HAUSA_FILLERS,
+  ALL_PIDGIN_FILLERS,
+  HAUSA_ACK_LINES,
+  HAUSA_LOOKUP_LINES,
+  HAUSA_WARM_LINES,
+  LOOKUP_LINES,
+  PIDGIN_ACK_LINES,
+  PIDGIN_LOOKUP_LINES,
+  PIDGIN_WARM_LINES,
+  RECENT_BLOCK,
+  WARM_LINES,
+  ackPool,
+  isDistress,
+  lookupPool,
+  pickFiller,
+  withoutEchoedAck,
+} from '../src/voice-local/fillers';
 import { isCacheable } from '../src/voice-local/tts';
 
 describe('fillers', () => {
@@ -49,9 +68,20 @@ describe('fillers', () => {
     expect(pickFiller(ACK_LINES, [ACK_LINES[0]], () => 0)).toBe(ACK_LINES[1]);
   });
 
-  it('the warm line only while the call is calm', () => {
+  it('the warm line only while the call is calm (English, Hausa, and Pidgin)', () => {
     expect(ackPool(true)).toEqual([...ACK_LINES, ...WARM_LINES]);
     expect(ackPool(false)).toEqual(ACK_LINES);
+    expect(ackPool(true, 'ha')).toEqual([...HAUSA_ACK_LINES, ...HAUSA_WARM_LINES]);
+    expect(ackPool(false, 'ha')).toEqual(HAUSA_ACK_LINES);
+    expect(ackPool(true, 'pcm')).toEqual([...PIDGIN_ACK_LINES, ...PIDGIN_WARM_LINES]);
+    expect(ackPool(false, 'pcm')).toEqual(PIDGIN_ACK_LINES);
+    expect(lookupPool('en')).toEqual(LOOKUP_LINES);
+    expect(lookupPool('ha')).toEqual(HAUSA_LOOKUP_LINES);
+    expect(lookupPool('pcm')).toEqual(PIDGIN_LOOKUP_LINES);
+    for (const l of [...ALL_HAUSA_FILLERS, ...ALL_PIDGIN_FILLERS]) {
+      expect(l.split(/\s+/).length).toBeGreaterThanOrEqual(2);
+      expect(isCacheable(l)).toBe(true);
+    }
   });
 
   it('hears distress, and does not mistake ordinary words for it', () => {
