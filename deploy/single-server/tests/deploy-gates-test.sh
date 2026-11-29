@@ -48,22 +48,27 @@ answer 200 'not json'
 case "$(ci_state)" in unknown:*) ;; *) fail "an unreadable answer, read as: $(ci_state)" ;; esac
 grep -q "/repos/owner/repo/commits/$SHA/check-runs" <(curl -s -o /dev/null -w '%{url_effective}' "$GITHUB_API/repos/owner/repo/commits/$SHA/check-runs") || fail "asked GitHub about the wrong commit"
 
-# 2. The gate: only green passes, unless overridden, and it says why.
-if [ -z "$(git -C "$REPO_ROOT" status --porcelain --untracked-files=no)" ]; then
-  answer 200 "$(run "$ok")"
-  require_green_ci > /dev/null || fail "refused a green commit"
-  answer 200 "$(run '{"name":"build-and-test","status":"completed","conclusion":"failure"}')"
-  out="$(require_green_ci 2>&1)" && fail "deployed a red commit"
-  grep -q "CI FAILED for this commit (build-and-test)" <<< "$out" || fail "red, but said: $out"
-  DEPLOY_ALLOW_RED_CI=1 require_green_ci > /dev/null || fail "the override did not override"
-  answer 404 '{}'
-  out="$(require_green_ci 2>&1)" && fail "deployed with no CI result"
-  grep -q "deploy-github-token" <<< "$out" || fail "no CI result, but did not say how to give a token: $out"
-else
-  echo "(skipping the gate's own checks: this checkout has uncommitted changes, which the gate refuses by design)"
-  out="$(require_green_ci 2>&1)" && fail "deployed uncommitted changes"
-  grep -q "uncommitted changes" <<< "$out" || fail "uncommitted, but said: $out"
-fi
+# 2. The gate: only green passes, unless overridden, and it says why. The
+# commit is stood in for, so this runs on a checkout with local edits too.
+real_release_commit="$(declare -f release_commit)"
+release_commit() { echo 0123456789ab; }
+answer 200 "$(run "$ok")"
+require_green_ci > /dev/null || fail "refused a green commit"
+answer 200 "$(run '{"name":"build-and-test","status":"completed","conclusion":"failure"}')"
+out="$(require_green_ci 2>&1)" && fail "deployed a red commit"
+grep -q "CI FAILED for this commit (build-and-test)" <<< "$out" || fail "red, but said: $out"
+answer 200 "$(run '{"name":"build-and-test","status":"in_progress","conclusion":null}')"
+out="$(require_green_ci 2>&1)" && fail "deployed while CI was still running"
+grep -q "has not finished" <<< "$out" || fail "running, but said: $out"
+DEPLOY_ALLOW_RED_CI=1 require_green_ci > /dev/null || fail "the override did not override"
+answer 404 '{}'
+out="$(require_green_ci 2>&1)" && fail "deployed with no CI result"
+grep -q "deploy-github-token" <<< "$out" || fail "no CI result, but did not say how to give a token: $out"
+release_commit() { echo 0123456789ab+uncommitted; }
+answer 200 "$(run "$ok")"
+out="$(require_green_ci 2>&1)" && fail "deployed uncommitted changes"
+grep -q "uncommitted changes" <<< "$out" || fail "uncommitted, but said: $out"
+eval "$real_release_commit"
 
 # 3. A backup folder only root can read stops the deploy before it starts.
 mkdir -p "$T/backups/20261129T013408Z" && echo x > "$T/backups/20261129T013408Z/db.dump"
@@ -91,11 +96,11 @@ grep -q -- "run --rm --no-deps -T api sh -c node apps/api/dist/voice-local/conve
 
 # 6. deploy.sh makes these checks before the backup, and the model check before the restart.
 d="$(cat deploy.sh)"
-before() { local a b; a="$(grep -n -m1 -F -- "$1" deploy.sh | cut -d: -f1)"; b="$(grep -n -m1 -F -- "$2" deploy.sh | cut -d: -f1)"; [ -n "$a" ] && [ -n "$b" ] && [ "$a" -lt "$b" ] || fail "deploy.sh: '$1' must come before '$2'"; }
+before() { local a b; a="$(grep -n -m1 -F -- "$1" deploy.sh | cut -d: -f1 || true)"; b="$(grep -n -m1 -F -- "$2" deploy.sh | cut -d: -f1 || true)"; [ -n "$a" ] && [ -n "$b" ] && [ "$a" -lt "$b" ] || fail "deploy.sh: '$1' must come before '$2' (found at lines '${a:-none}' and '${b:-none}')"; }
 before 'unreadable_backups' './backup.sh'
 before 'require_green_ci' './backup.sh'
 before 'model_check ||' 'dc up -d --remove-orphans'
 before 'save_container_logs' 'dc up -d --remove-orphans'
 grep -q 'save_container_logs' rollback.sh || fail "rollback.sh does not keep the logs"
-! grep -q 'require_green_ci' rollback.sh || fail "a rollback (the emergency path) must not wait for CI"
+grep -q 'require_green_ci' rollback.sh && fail "a rollback (the emergency path) must not wait for CI"
 echo "PASS: CI gate (green/red/running/unknown, override), root-only backups stop the deploy first, logs kept before a restart, model check before the restart"
