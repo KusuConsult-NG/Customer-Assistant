@@ -93,6 +93,14 @@ describe('alerts on the System Health page', () => {
     expect(summarizeQueue([], NOW)).toMatchObject({ waitingNow: 0, longestWaitSeconds24h: null, averageWaitSeconds24h: null });
   });
 
+  it('Spitch near its limits: a busy minute or a long wait for a slot is a warning, with the numbers', () => {
+    const sp = (busiest: number, wait: number) => ({ ...healthy(), voice: { ...healthy().voice, spitch: { atOnceLimit: 2, atOnceNow: 0, atOncePeakLastHour: 2, busiestMinuteSpeechSeconds: busiest, speechAllowancePerMinute: 180, waitsLastHour: wait ? 3 : 0, longestWaitMsLastHour: wait } } });
+    expect(ids(sp(100, 200))).toEqual([]);
+    expect(alertsFor(sp(150, 0))[0]).toMatchObject({ id: 'spitch-capacity', severity: 'warning' });
+    expect(alertsFor(sp(150, 0))[0].detail).toMatch(/150 s of speech of 180 s allowed; 2 of 2 sentences at once/);
+    expect(ids(sp(10, ALERTS.spitchLongWaitMs))).toEqual(['spitch-capacity']);
+  });
+
   it('providers: the voice, model and recognition are critical; email is a warning', () => {
     const p = (id: string) => ({ ...healthy(), providers: [{ id, label: id, state: 'failed' as const, detail: 'refused', consequence: 'x' }] });
     expect(alertsFor(p('openai'))[0].severity).toBe('critical');

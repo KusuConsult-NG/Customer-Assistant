@@ -16,6 +16,8 @@ import {
   YarnGptTts,
   spitchDeadlineMs,
   spitchSlotsInUse,
+  spitchUsage,
+  resetSpitchUsage,
 } from '../src/voice-local/tts';
 import { PLATEAU_FEMALE_NAMES, PLATEAU_MALE_NAMES, SYSTEM_PROMPT, pickPlateauPersona } from '../src/agent-tools/agent-tool-catalog';
 
@@ -163,6 +165,38 @@ describe('voice-local TTS providers & PCM downsampling', () => {
       expect(spitchSlotsInUse()).toBe(0);
     } finally {
       (global as any).fetch = realFetch;
+    }
+  });
+
+  it('measures how close the line runs to Spitch\'s limits: at once, waits, and seconds of speech per minute', async () => {
+    process.env.SPITCH_MAX_CONCURRENCY = '2';
+    delete process.env.SPITCH_SPEECH_SECONDS_PER_MIN;
+    resetSpitchUsage();
+    const realFetch = global.fetch;
+    const wav = wavFile(Buffer.alloc(24000 * 2), 1, 24000); // one second of speech
+    (global as any).fetch = async () => {
+      await new Promise((r) => setTimeout(r, 40));
+      return new Response(new Uint8Array(wav), { status: 200 });
+    };
+    try {
+      const tts = new SpitchTts({ key: 'k' });
+      await Promise.all([0, 1, 2, 3].map((i) => tts.synthesize(`sentence ${i}`)));
+      const u = spitchUsage();
+      expect(u.atOnceLimit).toBe(2);
+      expect(u.atOncePeakLastHour).toBe(2);
+      expect(u.atOnceNow).toBe(0);
+      expect(u.waitsLastHour).toBe(2); // four sentences, two slots: two waited
+      expect(u.longestWaitMsLastHour).toBeGreaterThanOrEqual(30);
+      expect(u.busiestMinuteSpeechSeconds).toBe(4);
+      expect(u.speechAllowancePerMinute).toBe(180); // Tier 1 unless set
+      process.env.SPITCH_SPEECH_SECONDS_PER_MIN = '1200';
+      expect(spitchUsage().speechAllowancePerMinute).toBe(1200);
+      // An hour later, it has all aged out.
+      expect(spitchUsage(Date.now() + 61 * 60_000)).toMatchObject({ waitsLastHour: 0, busiestMinuteSpeechSeconds: 0, atOncePeakLastHour: 0 });
+    } finally {
+      (global as any).fetch = realFetch;
+      delete process.env.SPITCH_SPEECH_SECONDS_PER_MIN;
+      resetSpitchUsage();
     }
   });
 
