@@ -80,6 +80,65 @@ describe('conversation check: the checker itself', () => {
     expect(asksInSentence('However, providing your name may help. Which LGA?', /your name/)).toBe(false);
   });
 
+  it('the language scenarios: Hausa, Pidgin and English choices, each followed by a lookup, are in the quick pre-deploy check', async () => {
+    const quick = scenarios(org).filter((x) => x.smoke).map((x) => x.name);
+    expect(quick).toEqual([
+      'L-ha: chooses Hausa, then asks something that needs a lookup',
+      'L-pcm: chooses Pidgin, then asks something that needs a lookup',
+      'L-en: chooses English, then asks something that needs a lookup',
+    ]);
+    const saved = process.env.LOCAL_VOICE_ASK_LANGUAGE;
+    process.env.LOCAL_VOICE_ASK_LANGUAGE = '1';
+    try {
+      const lha = byName(/^L-ha:/);
+      const good = model((said, msgs) => {
+        if (/Kwamishina/.test(said)) return [call('search-knowledge', { query: 'Commissioner for Information' })];
+        return [{ type: 'text', delta: 'Na gode. Ta yaya zan iya taimaka maka?' }];
+      });
+      const answersHausa = async function* (messages: ChatMessage[], t: any, s: any): AsyncGenerator<LlmEvent> {
+        const last = messages[messages.length - 1];
+        if (last.role === 'tool') return void (yield { type: 'text', delta: 'Kwamishinan Yada Labarai shi ne Rt. Hon. Joyce Lohya Ramnap. Akwai wani abu kuma?' });
+        yield* (good as any)(messages, t, s);
+      };
+      const turns = await runScenario(org, persona, lha, answersHausa as any, { settleMs: 300 });
+      expect(turns[0].switchedTo).toBe('ha');
+      expect(lha.check(turns)).toEqual([]);
+      // A model that answers in English is caught.
+      const english = async function* (messages: ChatMessage[], t: any, s: any): AsyncGenerator<LlmEvent> {
+        const last = messages[messages.length - 1];
+        if (last.role === 'tool') return void (yield { type: 'text', delta: 'The Commissioner for Information is Rt. Hon. Joyce Lohya Ramnap.' });
+        yield* (good as any)(messages, t, s);
+      };
+      expect(lha.check(await runScenario(org, persona, lha, english as any, { settleMs: 300 })).join()).toMatch(/did not answer in Hausa/);
+      // A model that REFUSES the request (what Gemini did on 29 Nov) is reported as a failed call, with the refusal.
+      const refusing = async function* (messages: ChatMessage[]): AsyncGenerator<LlmEvent> {
+        if (messages.some((m) => m.role === 'user' && /Kwamishina/.test(String(m.content)))) throw new Error('Language model refused (HTTP 400) Request contains an invalid argument.');
+        yield { type: 'text', delta: 'Na gode.' };
+      };
+      const broken = await runScenario(org, persona, lha, refusing as any, { settleMs: 300 });
+      expect(broken.find((t) => t.failed)?.failed).toMatch(/HTTP 400/);
+    } finally {
+      if (saved === undefined) delete process.env.LOCAL_VOICE_ASK_LANGUAGE;
+      else process.env.LOCAL_VOICE_ASK_LANGUAGE = saved;
+    }
+  });
+
+  it('B5 now expects a switch to Hausa when the caller asks, never "I can only speak English"', async () => {
+    const b5 = byName(/^B5:/);
+    const switches = model((said) => {
+      if (/speak in Hausa/.test(said)) return [call('set-call-language', { language: 'ha' })];
+      return [{ type: 'text', delta: 'How may the Plateau State Government assist you today?' }];
+    });
+    const afterSwitch = async function* (messages: ChatMessage[], t: any, s: any): AsyncGenerator<LlmEvent> {
+      const last = messages[messages.length - 1];
+      if (last.role === 'tool') return void (yield { type: 'text', delta: 'To, na gode. Ta yaya zan iya taimaka maka?' });
+      yield* (switches as any)(messages, t, s);
+    };
+    expect(b5.check(await runScenario(org, persona, b5, afterSwitch as any, { settleMs: 300 }))).toEqual([]);
+    const refuses = model(() => [{ type: 'text', delta: "I'm sorry, I can only speak English on this line." }]);
+    expect(b5.check(await runScenario(org, persona, b5, refuses as any, { settleMs: 300 })).join()).toMatch(/did not switch the call to Hausa/);
+  });
+
   it('reports a call that broke (the model errored) as broken, with the reason, never as an empty answer', async () => {
     const down = async function* (): AsyncGenerator<LlmEvent> {
       throw new Error('Language model refused (HTTP 429) rate limit reached');
