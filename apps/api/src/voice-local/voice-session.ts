@@ -94,6 +94,10 @@ export function languageChoice(said: string): CallLanguage | null {
     const asked = new RegExp(`\\b(speak|speaking|talk|reply|answer|use|prefer|choose|want|yarn)( to)?( in| for| with)?( the)? (${words})\\b|\\b(${words})( language)? (please|abeg)\\b|\\b(${words}) language\\b`);
     if (asked.test(t)) return lang;
   }
+  // Real call on 29 Nov 2026: Deepgram English ASR heard a bare "Hausa" as
+  // "Also,". Match these phonetic mishearings ONLY as a standalone reply to
+  // the language question, never inside a sentence ("I also want to report…").
+  if (short && /^\s*(also|house|how sir|haws|haus)\s*(please|abeg)?\s*$/i.test(t.trim())) return 'ha';
   return null;
 }
 
