@@ -40,7 +40,7 @@ import { clipCheckFromEnv } from './speech-check';
 import { WELCOME_DEFAULT } from '../agent-tools/caller-profile';
 import { LANGUAGE_QUESTION } from './call-setup';
 import { pronounced } from './pronounce';
-import { ALL_FILLERS, ALL_HAUSA_FILLERS, ALL_PIDGIN_FILLERS, clipSentences, farewellFor, openingSegments, openingSentences, spokenParts, welcomeFor } from './voice-session';
+import { ALL_FILLERS, ALL_HAUSA_FILLERS, ALL_PIDGIN_FILLERS, clipSentences, farewellFor, openingSegments, openingSentences, spokenParts, welcomeClipsFor } from './voice-session';
 import { SentenceSplitter } from './llm';
 
 /** A moment in each greeting period at the agency's clock (Lagos is UTC+1 with no DST). */
@@ -112,7 +112,7 @@ export function assistantStaticLines(org: AgentOrganization): string[] {
       ...shared,
       WELCOME_DEFAULT,
       LANGUAGE_QUESTION,
-      ...clipSentences(welcomeFor('pcm')),
+      ...welcomeClipsFor('pcm'),
       ...clipSentences(farewellFor('pcm')),
       ...ALL_FILLERS,
       ...ALL_PIDGIN_FILLERS,
@@ -124,7 +124,7 @@ export function assistantStaticLines(org: AgentOrganization): string[] {
 export function hausaStaticLines(): string[] {
   return [
     ...new Set([
-      ...clipSentences(welcomeFor('ha')),
+      ...welcomeClipsFor('ha'),
       ...clipSentences(farewellFor('ha')),
       ...ALL_HAUSA_FILLERS,
     ].map((l) => pronounced(l, undefined, 'ha'))),

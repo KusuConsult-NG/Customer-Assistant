@@ -111,9 +111,25 @@ export function onlyAChoice(said: string): boolean {
  * language (zero LLM round trip, cutting the 3–5 s wait down to < 0.5 s).
  */
 export function welcomeFor(lang: CallLanguage, defaultWelcome?: string): string {
-  if (lang === 'ha') return "Sannu da zuwa Cibiyar Tuntuɓar Jama'a ta Gwamnatin Jihar Filato. Ta yaya zan iya tai-ma-ka ma-ka yau?";
+  if (lang === 'ha') return "Sannu da zuwa Cibiyar Tuntuɓar Jama'a. Ta Gwamnatin Jihar-Filato. Ta yaya zan iya tai-ma-ka ma-ka yau?";
   if (lang === 'pcm') return 'Thank you well well. How I fit help you today?';
   return defaultWelcome?.trim() || 'How may I help you today?';
+}
+
+/**
+ * The exact clip parts for `welcomeFor(lang)`: in Hausa (Option 2, owner-approved
+ * 29 Nov 2026), clip 1 keeps "Sannu da zuwa Cibiyar Tuntuɓar Jama'a. Ta Gwamnatin Jihar-Filato."
+ * together so Amina says Jihar-Filato cleanly with no pause before Filato, then a
+ * natural sentence pause before clip 2 ("Ta yaya zan iya tai-ma-ka ma-ka yau?").
+ */
+export function welcomeClipsFor(lang: CallLanguage, defaultWelcome?: string): string[] {
+  if (lang === 'ha') {
+    return [
+      "Sannu da zuwa Cibiyar Tuntuɓar Jama'a. Ta Gwamnatin Jihar-Filato.",
+      'Ta yaya zan iya tai-ma-ka ma-ka yau?',
+    ];
+  }
+  return clipSentences(welcomeFor(lang, defaultWelcome));
 }
 
 /**
@@ -690,7 +706,7 @@ export class VoiceSession {
     this.messages.push({ role: 'assistant', content: welcome });
     this.transcript.push({ role: 'agent', message: welcome, atSecs: this.secs() });
     try {
-      const parts = clipSentences(welcome);
+      const parts = welcomeClipsFor(lang, this.setup.welcome);
       for (let i = 0; i < parts.length; i++) {
         const r = await this.activeVoice().speak(pronounced(parts[i], undefined, lang), { personal: this.setup.personal });
         if (this.outcome) break;

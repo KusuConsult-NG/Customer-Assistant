@@ -20,7 +20,7 @@ import { sentenceEnd } from '../src/voice-local/llm';
 import { hausaStaticLines } from '../src/voice-local/prerender';
 import { pronounced } from '../src/voice-local/pronounce';
 import { CachedSpeech } from '../src/voice-local/tts';
-import { ALL_HAUSA_FILLERS, clipSentences, farewellFor, languageChoice, onlyAChoice, VoiceSession, welcomeFor } from '../src/voice-local/voice-session';
+import { ALL_HAUSA_FILLERS, clipSentences, farewellFor, languageChoice, onlyAChoice, VoiceSession, welcomeClipsFor, welcomeFor } from '../src/voice-local/voice-session';
 import { localDescription, localToolDefinitions } from '../src/voice-local/voice-tools';
 
 const org = {
@@ -200,7 +200,7 @@ describe('one language rule for the model', () => {
     for (let i = 0; i < 80 && (session.busy || aminaSaid.length === 0); i++) await new Promise((r) => setTimeout(r, 20));
     sttEv.onFinal('Ka kashe wayar, na gode.', true);
     await session.done;
-    expect(aminaSaid).toEqual(expect.arrayContaining(clipSentences(farewellFor('ha'))));
+    expect(aminaSaid).toEqual(expect.arrayContaining(clipSentences(farewellFor('ha')).map((l) => pronounced(l, undefined, 'ha'))));
     expect(farewellFor('pcm')).toMatch(/Plateau State Government Citizen Contact Centre/);
     expect(farewellFor('en')).toMatch(/Thank you for calling/);
   }, 15_000);
@@ -240,29 +240,31 @@ describe('one language rule for the model', () => {
     sttEv.onFinal('Hausa', true);
     for (let i = 0; i < 60 && aminaSaid.length < 2; i++) await new Promise((r) => setTimeout(r, 20));
     await sHa.finish('completed');
-    expect(aminaSaid).toEqual(clipSentences(welcomeFor('ha')));
+    expect(aminaSaid).toEqual(welcomeClipsFor('ha'));
     expect(llmCalls).toBe(0);
 
     const sPcm = makeSession();
     await sPcm.start();
     await new Promise((r) => setTimeout(r, 150));
     sttEv.onFinal('Pidgin', true);
-    const pcmParts = clipSentences(welcomeFor('pcm'));
+    const pcmParts = welcomeClipsFor('pcm');
     for (let i = 0; i < 60 && !pcmParts.every((p) => lucySaid.includes(p)); i++) await new Promise((r) => setTimeout(r, 20));
     await sPcm.finish('completed');
     expect(lucySaid).toEqual(expect.arrayContaining(pcmParts));
     expect(llmCalls).toBe(0);
 
-    expect(hausaStaticLines()).toEqual(expect.arrayContaining([...clipSentences(welcomeFor('ha')), ...clipSentences(farewellFor('ha')), ...ALL_HAUSA_FILLERS]));
+    expect(hausaStaticLines()).toEqual(
+      expect.arrayContaining([...welcomeClipsFor('ha'), ...clipSentences(farewellFor('ha')).map((l) => pronounced(l, undefined, 'ha')), ...ALL_HAUSA_FILLERS]),
+    );
   }, 15_000);
 
-  it('applies Hausa diction corrections (Plateau -> Jihar Filato, tai-ma-ka ma-ka, Gyell, Plas-cheh-ma) and splits cleanly after Jihar Filato.', () => {
+  it('applies Hausa diction corrections (Plateau -> Jihar-Filato, tai-ma-ka ma-ka, Gyell, Plas-cheh-ma) and splits cleanly after Jihar Filato.', () => {
     expect(pronounced('Gwamnatin Plateau State. Muna aiki a Gyel B da PLASCHEMA.', undefined, 'ha')).toBe(
-      'Gwamnatin Jihar Filato. Muna aiki a Gyell B da Plas-cheh-ma.',
+      'Gwamnatin Jihar-Filato. Muna aiki a Gyell B da Plas-cheh-ma.',
     );
     expect(pronounced('Ta yaya zan iya taimaka maka yau?', undefined, 'ha')).toBe('Ta yaya zan iya tai-ma-ka ma-ka yau?');
-    expect(clipSentences(welcomeFor('ha'))).toEqual([
-      "Sannu da zuwa Cibiyar Tuntuɓar Jama'a ta Gwamnatin Jihar Filato.",
+    expect(welcomeClipsFor('ha')).toEqual([
+      "Sannu da zuwa Cibiyar Tuntuɓar Jama'a. Ta Gwamnatin Jihar-Filato.",
       'Ta yaya zan iya tai-ma-ka ma-ka yau?',
     ]);
     expect(sentenceEnd('Gwamnatin Jihar Filato. Muna yi maka fatan alheri. ')).toBe('Gwamnatin Jihar Filato.'.length);

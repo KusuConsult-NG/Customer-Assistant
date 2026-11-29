@@ -98,7 +98,8 @@ export function pronounced(
   let out = text;
   if (lang === 'ha') {
     out = out
-      .replace(/(?<![\p{L}\p{N}'])Plateau\s+State(?![\p{L}\p{N}'])/giu, 'Jihar Filato')
+      .replace(/(?<![\p{L}\p{N}'])Plateau\s+State(?![\p{L}\p{N}'])/giu, 'Jihar-Filato')
+      .replace(/(?<![\p{L}\p{N}'])Jihar\s+Filato(?![\p{L}\p{N}'])/giu, 'Jihar-Filato')
       .replace(/(?<![\p{L}\p{N}'])Plateau(?![\p{L}\p{N}'])/giu, 'Filato')
       .replace(/(?<![\p{L}\p{N}'])taimaka\s+maka(?![\p{L}\p{N}'])/giu, 'tai-ma-ka ma-ka');
   }
