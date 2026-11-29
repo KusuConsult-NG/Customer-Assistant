@@ -47,6 +47,8 @@ export interface SessionDeps {
   assistantVoice: CachedSpeech;
   /** Optional native Hausa voice (Spitch `amina`, language `ha`) used when the caller chooses Hausa. */
   hausaVoice?: CachedSpeech | null;
+  /** The owner's recording of the Hausa welcome (8 kHz slin); null or absent synthesises it in the Hausa voice. */
+  hausaWelcome?: Buffer | null;
   /** The Governor's voice for `<governor>` in the opening; null speaks it in the assistant's voice. */
   governorVoice: CachedSpeech | null;
   llm(messages: ChatMessage[], tools: OpenAiTool[], signal: AbortSignal): AsyncIterable<LlmEvent>;
@@ -111,22 +113,27 @@ export function onlyAChoice(said: string): boolean {
  * language (zero LLM round trip, cutting the 3–5 s wait down to < 0.5 s).
  */
 export function welcomeFor(lang: CallLanguage, defaultWelcome?: string): string {
-  if (lang === 'ha') return "Sannu da zuwa Cibiyar Tuntuɓar Jama'a. Ta Gwamnatin Jihar-Filato. Ta yaya zan iya tai-ma-ka ma-ka yau?";
+  // Plain written Hausa: this is what the transcript and the model see. The
+  // spoken spellings (Jihar-Filato, tai-ma-ka ma-ka) are added only for the
+  // voice, by pronounced(…, 'ha'); in the history the model copied them.
+  if (lang === 'ha') return "Sannu da zuwa Cibiyar Tuntuɓar Jama'a. Ta Gwamnatin Jihar Filato. Ta yaya zan iya taimaka maka yau?";
   if (lang === 'pcm') return 'Thank you well well. How I fit help you today?';
   return defaultWelcome?.trim() || 'How may I help you today?';
 }
 
 /**
- * The exact clip parts for `welcomeFor(lang)`: in Hausa (Option 2, owner-approved
- * 29 Nov 2026), clip 1 keeps "Sannu da zuwa Cibiyar Tuntuɓar Jama'a. Ta Gwamnatin Jihar-Filato."
- * together so Amina says Jihar-Filato cleanly with no pause before Filato, then a
- * natural sentence pause before clip 2 ("Ta yaya zan iya tai-ma-ka ma-ka yau?").
+ * The exact clip parts for `welcomeFor(lang)`, as written (pronounced(…, lang)
+ * gives the voice its spellings). In Hausa (Option 2, owner-approved
+ * 29 Nov 2026), clip 1 keeps "Sannu da zuwa Cibiyar Tuntuɓar Jama'a. Ta Gwamnatin Jihar Filato."
+ * together so Amina says Jihar Filato cleanly with no pause before Filato, then a
+ * natural sentence pause before clip 2 ("Ta yaya zan iya taimaka maka yau?").
+ * Used only when the owner's recording (hausa-welcome.ts) is missing.
  */
 export function welcomeClipsFor(lang: CallLanguage, defaultWelcome?: string): string[] {
   if (lang === 'ha') {
     return [
-      "Sannu da zuwa Cibiyar Tuntuɓar Jama'a. Ta Gwamnatin Jihar-Filato.",
-      'Ta yaya zan iya tai-ma-ka ma-ka yau?',
+      "Sannu da zuwa Cibiyar Tuntuɓar Jama'a. Ta Gwamnatin Jihar Filato.",
+      'Ta yaya zan iya taimaka maka yau?',
     ];
   }
   return clipSentences(welcomeFor(lang, defaultWelcome));
@@ -705,6 +712,13 @@ export class VoiceSession {
     this.messages.push({ role: 'user', content: said });
     this.messages.push({ role: 'assistant', content: welcome });
     this.transcript.push({ role: 'agent', message: welcome, atSecs: this.secs() });
+    // Hausa: the owner's recording of these words (hausa-welcome.ts), when it is on disk.
+    const recorded = lang === 'ha' ? this.deps.hausaWelcome ?? null : null;
+    if (recorded) {
+      if (!this.outcome) this.enqueue(forPlayback(recorded));
+      if (switching) await switching;
+      return;
+    }
     try {
       const parts = welcomeClipsFor(lang, this.setup.welcome);
       for (let i = 0; i < parts.length; i++) {
@@ -924,13 +938,14 @@ export class VoiceSession {
         }
 
         let allOk = true;
+        let ran = { wrote: false, allOk: true, searched: false };
         if (calls.length) {
-          const ran = await this.runTools(calls, abort.signal);
+          ran = await this.runTools(calls, abort.signal);
           if (ran.wrote) wrote = true;
           allOk = ran.allOk;
         }
         await this.saveNamedLga(calls, told());
-        if (calls.some((c) => c.function.name === 'search-knowledge')) searched = true;
+        if (ran.searched) searched = true;
         if (heldOffice.length) {
           // Never heard: who holds an office, said without searching. If the
           // search came in this same round, the answer follows from its result.
@@ -1036,9 +1051,15 @@ export class VoiceSession {
     }
   }
 
-  /** Run the model's tool calls. Returns whether a WRITE tool succeeded, and whether every call did. */
-  private async runTools(calls: ToolCall[], signal: AbortSignal): Promise<{ wrote: boolean; allOk: boolean }> {
+  /**
+   * Run the model's tool calls. Returns whether a WRITE tool succeeded, whether
+   * every call did, and whether the knowledge base was actually searched (a
+   * search-knowledge call with unreadable arguments never runs, so it does not
+   * count: the office-holder guard stays on).
+   */
+  private async runTools(calls: ToolCall[], signal: AbortSignal): Promise<{ wrote: boolean; allOk: boolean; searched: boolean }> {
     let wrote = false;
+    let searched = false;
     let allOk = true;
     // Every call the model made gets an answer, even after a barge-in: a
     // history with an unanswered tool call is refused by the model API, and a
@@ -1105,6 +1126,7 @@ export class VoiceSession {
       let result: unknown;
       try {
         result = await this.deps.runTool(call.function.name, args);
+        if (call.function.name === 'search-knowledge') searched = true;
       } finally {
         if (filler) clearTimeout(filler);
       }
@@ -1117,7 +1139,7 @@ export class VoiceSession {
       if (call.function.name === 'search-knowledge') content = { ...content, howToSpeakIt: knowledgeGuidance(result) };
       this.messages.push({ role: 'tool', tool_call_id: call.id, content: JSON.stringify(content).slice(0, 12_000) });
     }
-    return { wrote, allOk };
+    return { wrote, allOk, searched };
   }
 
   private clearPrebuffer(): void {

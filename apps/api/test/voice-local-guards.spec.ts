@@ -230,6 +230,28 @@ describe('helpers', () => {
     await s.finish('completed');
   });
 
+  it('a search whose arguments could not be read does not count as a search: a name said after it is still held', async () => {
+    let searches = 0;
+    const { s, say, logs } = await session((m) => {
+      const last = m[m.length - 1];
+      if (last.role === 'tool' && searches === 0) return [{ type: 'text', delta: 'The Commissioner for Health is Dr. Someone Frommemory. Anything else?' }];
+      if (last.role === 'tool') return [{ type: 'text', delta: "The Commissioner for Health is Dr. Nicholas Ba'amlong. Anything else?" }];
+      if (last.role === 'user' && /Note from the system.*without searching/.test(String(last.content))) return [call('search-knowledge', { query: 'Commissioner for Health' })];
+      // Gemini streamed arguments that are not JSON (29 Nov 2026): the tool never runs.
+      return [{ type: 'tool_calls', calls: [{ id: 'bad1', type: 'function', function: { name: 'search-knowledge', arguments: '{"query": "Commiss' } } as ToolCall] }];
+    }, (name) => {
+      if (name === 'search-knowledge') searches++;
+      return name === 'search-knowledge' ? { ok: true, speak: "The Commissioner for Health is Dr. Nicholas Ba'amlong.", data: { found: true } } : { ok: true };
+    });
+    await say('Who is the Commissioner for Health?');
+    const heard = s.transcript.filter((t: any) => t.role === 'agent').map((t: any) => t.message).join(' | ');
+    expect(heard).not.toMatch(/Frommemory/);
+    expect(heard).toMatch(/Nicholas Ba'amlong/);
+    expect(searches).toBe(1);
+    expect(logs).toContain('voice_local_unsearched_office');
+    await s.finish('completed');
+  });
+
   it('names the one LGA a caller said, never a guess', () => {
     expect(lgaNamed('Jos South.', PLATEAU_LGAS)).toBe('Jos South');
     expect(lgaNamed("I'm in Bokkos", PLATEAU_LGAS)).toBe('Bokkos');

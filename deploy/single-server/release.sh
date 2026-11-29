@@ -124,3 +124,12 @@ save_container_logs() {
 model_check() {
   dc run --rm --no-deps -T api sh -c 'node apps/api/dist/voice-local/conversation-check.js "$LOCAL_VOICE_ORGANIZATION_SLUG" --refusals-only'
 }
+
+# The fixed clips (welcomes, farewells, fillers) the NEW code will look up,
+# rendered onto the shared voice cache before the containers are replaced. A
+# change of their words gives them new keys: without this, every caller waits
+# for each one to be synthesised live until someone runs prerender by hand
+# (29 Nov 2026, the Hausa welcome and farewell). Only missing clips are made.
+prerender_clips() {
+  dc run --rm --no-deps -T api sh -c 'node apps/api/dist/voice-local/prerender.js "$LOCAL_VOICE_ORGANIZATION_SLUG" --apply'
+}
