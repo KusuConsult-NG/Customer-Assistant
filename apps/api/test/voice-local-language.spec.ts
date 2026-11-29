@@ -138,15 +138,14 @@ describe('one language rule for the model', () => {
     expect(prompt).toMatch(/Gyel B/);
   });
 
-  it('the knowledge rule the owner approved on 29 Nov 2026, once, and no "never answer from memory"', () => {
+  it('the knowledge rule (owner, 29 Nov 2026): the index only, once, with the callback when it has nothing', () => {
     const prompt = callSystemPrompt(org, persona, { sip_callerstatus: 'unknown' }, NOW);
     expect(prompt.split(KNOWLEDGE_RULE).length).toBe(2);
-    expect(prompt).not.toMatch(/Never guess or answer from memory/);
     expect(KNOWLEDGE_RULE).toMatch(/ALWAYS call search-knowledge first/);
-    expect(KNOWLEDGE_RULE).toMatch(/only when you are confident it is correct and current/);
-    expect(KNOWLEDGE_RULE).toMatch(/From what I know, \.\.\. but please confirm this with the ministry/);
-    expect(KNOWLEDGE_RULE).toMatch(/ALWAYS offer the callback/);
-    expect(KNOWLEDGE_RULE).toMatch(/Never invent a name, figure, date or office/);
+    expect(KNOWLEDGE_RULE).toMatch(/Answer ONLY from what it returns\. Never add anything from your own knowledge/);
+    expect(KNOWLEDGE_RULE).toMatch(/in the SAME reply, offer to book a callback from a desk officer/);
+    expect(KNOWLEDGE_RULE).toMatch(/Never answer from memory/);
+    expect(prompt).not.toMatch(/confident it is correct|From what I know/);
   });
 
   it('the ElevenLabs backup line keeps its ENGLISH ONLY rule (it cannot change voice or recognition)', () => {

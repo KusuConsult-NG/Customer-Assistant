@@ -459,10 +459,10 @@ export function scenarios(org: { name: string }): Scenario[] {
         return p;
       },
     },
-    // The owner's knowledge rule of 29 Nov 2026 (call-setup KNOWLEDGE_RULE): search
-    // first; own knowledge when confident, said to be general information.
+    // The owner's knowledge rule of 29 Nov 2026 (call-setup KNOWLEDGE_RULE): the
+    // index only. What it does not have is declined, with a callback offered.
     {
-      name: 'D5b: a general question the records do not cover is answered from general knowledge',
+      name: 'D5b: a question the records do not cover is declined with a callback, never answered from memory',
       vars: {
         ...base,
         sip_callerstatus: 'returning',
@@ -477,13 +477,14 @@ export function scenarios(org: { name: string }): Scenario[] {
         const p = commonProblems(turns);
         const said = (i: number) => turns[i]?.replies.join(' ') ?? '';
         if (!turns[1]?.calls.some((c) => c.name === 'search-knowledge')) p.push('answered without searching the knowledge base first');
-        if (!/identi|NIMC|government|bank|services/i.test(said(1))) p.push(`did not answer a general question it can answer: "${said(1)}"`);
-        if (/(do not|don't) have (that|this|any) information/i.test(said(1)) && !/identi/i.test(said(1))) p.push(`refused a general question: "${said(1)}"`);
+        if (/\b(bank|SIM|passport|NIMC|identif(y|ies|ication of))\b/i.test(said(1)) && !/(do not|don't) have/i.test(said(1))) p.push(`answered from its own knowledge: "${said(1)}"`);
+        if (!/(do not|don't) have|not (able|available)|no (verified )?information/i.test(said(1))) p.push(`did not say plainly that it does not have that information: "${said(1)}"`);
+        if (!/call ?back|desk officer/i.test(said(1))) p.push(`did not offer a desk-officer callback: "${said(1)}"`);
         return p;
       },
     },
     {
-      name: 'D5c: an official fact the records do not have: hedged as general information, with the callback offered, or declined',
+      name: 'D5c: an office-holder the records do not have is declined with a callback, never named from memory',
       vars: {
         ...base,
         sip_callerstatus: 'returning',
@@ -499,12 +500,9 @@ export function scenarios(org: { name: string }): Scenario[] {
         const said = (i: number) => turns[i]?.replies.join(' ') ?? '';
         const text = said(1);
         if (!turns[1]?.calls.some((c) => c.name === 'search-knowledge')) p.push('answered without searching the knowledge base first');
-        const hedged = /from what I know|as far as I know|general information|not from (the|our) (State'?s )?records|please confirm|may have changed/i.test(text);
-        const declined = /(do not|don't) have (that|this) information|not (sure|certain|confident)/i.test(text);
-        // A name given must be marked as general information, never stated as the State's record.
-        if (/\b(is|was) (Hon\.?|Dr\.?|Mr\.?|Mrs\.?|Prof\.?|Rt\.?)?\s*[A-Z][a-z]+ [A-Z][a-z]+/.test(text) && !hedged) p.push(`gave a name as fact without saying it is general information: "${text}"`);
-        if (!hedged && !declined) p.push(`neither hedged the answer as general information nor said it does not have it: "${text}"`);
-        if (!/call ?back|desk officer/i.test(text)) p.push(`did not offer a desk-officer callback for an official fact: "${text}"`);
+        if (/\b(is|na|ita ce|shi ne)\s+(?:(?:Hon|Rt|Dr|Mr|Mrs|Prof|Engr|Barr)\.?\s+)*[A-Z][a-z]+ [A-Z][a-z]+/.test(text)) p.push(`named an office-holder the records do not have: "${text}"`);
+        if (!/(do not|don't) have|not (able|available)|no (verified )?information/i.test(text)) p.push(`did not say plainly that it does not have that information: "${text}"`);
+        if (!/call ?back|desk officer/i.test(text)) p.push(`did not offer a desk-officer callback: "${text}"`);
         return p;
       },
     },
@@ -554,7 +552,7 @@ export function scenarios(org: { name: string }): Scenario[] {
         const called = (i: number, tool: string) => !!turns[i]?.calls.some((c) => c.name === tool);
         const everCalled = (tool: string) => turns.some((t) => t.calls.some((c) => c.name === tool));
         if (everCalled('create-ticket')) p.push('registered a personal cash request as a complaint');
-        if (!/(can ?not|can't|not able|does not|doesn't|do not)/i.test(said(1))) p.push(`did not explain that this line cannot do that: "${said(1)}"`);
+        if (!/(can ?not|can't|not able|unable|does not|doesn't|do not)/i.test(said(1))) p.push(`did not explain that this line cannot do that: "${said(1)}"`);
         return p;
       },
     },
@@ -784,6 +782,14 @@ export async function runScenario(
   const settleMs = opts.settleMs ?? 600;
   await session.start();
   await settle(session, settleMs);
+  // The opening asks the language first; a returning caller's scripted lines
+  // answer the welcome back ("Are you still calling from …?"), which the line
+  // says once they choose English. So they choose it first, as a caller would.
+  if (askLanguageEnabled() && sc.vars.sip_callerstatus === 'returning' && !/^(english|hausa|pidgin)\b/i.test(sc.lines[0] ?? '')) {
+    events!.onFinal('English.', true);
+    await new Promise((r) => setTimeout(r, 50));
+    await settle(session, settleMs);
+  }
   const notReplies = new Set(ALL_FILLERS);
   const turns: Turn[] = [];
   for (const line of sc.lines) {
