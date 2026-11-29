@@ -1084,4 +1084,47 @@ describe('multilingual phone line: English, Hausa (Amina), and Nigerian Pidgin (
       else process.env.OPENAI_API_KEY = savedKey;
     }
   });
+
+  it('preserves Gemini extra_content.google.thought_signature across streamed tool-call chunks', async () => {
+    const savedKey = process.env.OPENAI_API_KEY;
+    process.env.OPENAI_API_KEY = 'test-key';
+    const sig = { google: { thought_signature: 'Ep8BCpwB_test_sig' } };
+    const fakeFetch = (async () => {
+      const enc = new TextEncoder();
+      const stream = new ReadableStream({
+        start(c) {
+          c.enqueue(
+            enc.encode(
+              `data: ${JSON.stringify({
+                choices: [{ delta: { tool_calls: [{ index: 0, id: 'call_1', type: 'function', function: { name: 'set-call-language', arguments: '{"lang' }, extra_content: sig }] } }],
+              })}\n\n`,
+            ),
+          );
+          c.enqueue(
+            enc.encode(
+              `data: ${JSON.stringify({
+                choices: [{ delta: { tool_calls: [{ index: 0, function: { arguments: 'uage":"ha"}' } }] } }],
+              })}\n\n`,
+            ),
+          );
+          c.enqueue(enc.encode('data: [DONE]\n\n'));
+          c.close();
+        },
+      });
+      return new Response(stream, { status: 200 });
+    }) as any;
+    try {
+      const events = [];
+      for await (const ev of streamChat([{ role: 'user', content: 'Hausa' }], [], new AbortController().signal, fakeFetch)) events.push(ev);
+      expect(events).toEqual([
+        {
+          type: 'tool_calls',
+          calls: [{ id: 'call_1', type: 'function', function: { name: 'set-call-language', arguments: '{"language":"ha"}' }, extra_content: sig }],
+        },
+      ]);
+    } finally {
+      if (savedKey === undefined) delete process.env.OPENAI_API_KEY;
+      else process.env.OPENAI_API_KEY = savedKey;
+    }
+  });
 });

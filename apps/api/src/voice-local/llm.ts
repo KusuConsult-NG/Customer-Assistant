@@ -10,6 +10,8 @@ export interface ToolCall {
   id: string;
   type: 'function';
   function: { name: string; arguments: string };
+  /** Provider-specific metadata (e.g. Gemini 3.x `google.thought_signature`) that must be echoed back on the next turn. */
+  extra_content?: Record<string, unknown>;
 }
 
 export type LlmEvent = { type: 'text'; delta: string } | { type: 'tool_calls'; calls: ToolCall[] };
@@ -58,7 +60,7 @@ export async function* streamChat(
     throw new Error(`Language model refused (HTTP ${res.status}) ${(await res.text().catch(() => '')).slice(0, 200)}`);
   }
 
-  const calls: Array<{ id: string; name: string; args: string }> = [];
+  const calls: Array<{ id: string; name: string; args: string; extra_content?: Record<string, unknown> }> = [];
   const decoder = new TextDecoder();
   let buffered = '';
   const reader = (res.body as any).getReader();
@@ -87,6 +89,8 @@ export async function* streamChat(
         if (tc.id) calls[i].id = tc.id;
         if (tc.function?.name) calls[i].name += tc.function.name;
         if (tc.function?.arguments) calls[i].args += tc.function.arguments;
+        if (tc.extra_content) calls[i].extra_content = tc.extra_content;
+        else if (i === 0 && delta.extra_content && !calls[i].extra_content) calls[i].extra_content = delta.extra_content;
       }
     }
   }
@@ -98,6 +102,7 @@ export async function* streamChat(
         id: c.id || `call_${i}`,
         type: 'function',
         function: { name: c.name, arguments: c.args || '{}' },
+        ...(c.extra_content ? { extra_content: c.extra_content } : {}),
       })),
     };
   }
