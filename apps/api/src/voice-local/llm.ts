@@ -32,6 +32,92 @@ export function voiceModel(): string {
  * sentence is being spoken while the rest is still being written; tool calls
  * are assembled from their fragments and yielded once, complete.
  */
+/**
+ * Gemini's OpenAI-compatible endpoint strictly rejects:
+ * - requests ending with an `assistant` turn ("Requests ending with a model turn are not supported")
+ * - consecutive `user` or `assistant` turns, or empty `assistant` stubs ("Request contains an invalid argument")
+ * - orphaned `tool` responses or dangling `assistant.tool_calls` without matching `tool` responses
+ * Normalize those before sending to any `gemini-*` model without altering OpenAI payloads.
+ */
+export function prepareGeminiMessages(messages: ChatMessage[]): ChatMessage[] {
+  const out: ChatMessage[] = [];
+  let pendingCallStart = -1;
+  let pendingCallIds = new Set<string>();
+
+  const dropIncompleteToolRound = () => {
+    if (pendingCallIds.size > 0 && pendingCallStart >= 0) {
+      out.length = pendingCallStart;
+    }
+    pendingCallStart = -1;
+    pendingCallIds = new Set();
+  };
+
+  for (const m of messages) {
+    if (m.role === 'tool') {
+      if (!pendingCallIds.has(m.tool_call_id)) continue;
+      pendingCallIds.delete(m.tool_call_id);
+      out.push({ role: 'tool', tool_call_id: m.tool_call_id, content: m.content?.trim() ? m.content : '{}' });
+      if (pendingCallIds.size === 0) pendingCallStart = -1;
+      continue;
+    }
+    dropIncompleteToolRound();
+    if (m.role === 'assistant') {
+      const text = typeof m.content === 'string' ? m.content.trim() : '';
+      const hasTools = !!m.tool_calls?.length;
+      if (!text && !hasTools) continue;
+      const prev = out[out.length - 1];
+      if (prev && prev.role === 'assistant' && !prev.tool_calls?.length && !hasTools) {
+        prev.content = [prev.content, text].filter(Boolean).join(' ');
+        continue;
+      }
+      if (hasTools) {
+        pendingCallStart = out.length;
+        pendingCallIds = new Set(m.tool_calls!.map((tc) => tc.id));
+      }
+      out.push({
+        role: 'assistant',
+        content: text || null,
+        ...(hasTools ? { tool_calls: m.tool_calls } : {}),
+      });
+      continue;
+    }
+    if (m.role === 'user') {
+      const text = (m.content ?? '').trim();
+      if (!text) continue;
+      const prev = out[out.length - 1];
+      if (prev && prev.role === 'user') {
+        prev.content = `${prev.content}\n${text}`;
+        continue;
+      }
+      out.push({ role: 'user', content: text });
+      continue;
+    }
+    out.push(m);
+  }
+  dropIncompleteToolRound();
+  while (out.length > 1 && out[out.length - 1].role === 'assistant') {
+    out.pop();
+  }
+  return out;
+}
+
+const TRANSIENT_LLM_STATUSES = new Set([500, 502, 503, 504]);
+
+function waitAbortable(ms: number, signal: AbortSignal): Promise<void> {
+  if (signal.aborted) return Promise.resolve();
+  return new Promise((resolve) => {
+    const onAbort = () => {
+      clearTimeout(timer);
+      resolve();
+    };
+    const timer = setTimeout(() => {
+      signal.removeEventListener('abort', onAbort);
+      resolve();
+    }, ms);
+    signal.addEventListener('abort', onAbort, { once: true });
+  });
+}
+
 export async function* streamChat(
   messages: ChatMessage[],
   tools: OpenAiTool[],
@@ -41,21 +127,31 @@ export async function* streamChat(
   const { apiKey } = llmConfig();
   if (!apiKey) throw new Error('No language model key is configured');
   const model = voiceModel();
-  const res = await fetchImpl(chatCompletionsUrl(), {
-    method: 'POST',
-    headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      model,
-      messages,
-      tools,
-      tool_choice: 'auto',
-      stream: true,
-      temperature: 0.4,
-      max_tokens: 600,
-      ...(model.toLowerCase().startsWith('gemini-') ? { reasoning_effort: 'none' } : {}),
-    }),
-    signal,
+  const isGemini = model.toLowerCase().startsWith('gemini-');
+  const body = JSON.stringify({
+    model,
+    messages: isGemini ? prepareGeminiMessages(messages) : messages,
+    tools,
+    tool_choice: 'auto',
+    stream: true,
+    temperature: 0.4,
+    max_tokens: 600,
+    ...(isGemini ? { reasoning_effort: 'none' } : {}),
   });
+  const doFetch = () =>
+    fetchImpl(chatCompletionsUrl(), {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
+      body,
+      signal,
+    });
+  let res = await doFetch();
+  // One fast retry on transient 5xx/503 demand spikes before failing over to ElevenLabs.
+  if (!res.ok && TRANSIENT_LLM_STATUSES.has(res.status) && !signal.aborted) {
+    await res.text().catch(() => '');
+    await waitAbortable(300, signal);
+    if (!signal.aborted) res = await doFetch();
+  }
   if (!res.ok || !res.body) {
     throw new Error(`Language model refused (HTTP ${res.status}) ${(await res.text().catch(() => '')).slice(0, 200)}`);
   }
