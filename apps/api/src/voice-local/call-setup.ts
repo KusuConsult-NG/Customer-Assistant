@@ -81,6 +81,9 @@ export function multilingualScript(template: string): string {
     .replace(/## Language — ENGLISH ONLY\n[\s\S]*?(?=\n- \*\*ASR PHONETIC)/, LANGUAGE_RULE)
     .replace(/ Ask everything in English\./g, " Ask everything in the call's language.")
     .replace(/ONE QUESTION AT A TIME, in English, BEFORE/g, "ONE QUESTION AT A TIME, in the call's language, BEFORE")
+    .replace(/continue in English,/g, "continue in the call's language,")
+    .replace(/by name, in English/g, "by name, in the call's language")
+    .replace(/, in English\)/g, ", in the call's language)")
     .replace(/^ {2}- LANGUAGE: ENGLISH ONLY[^\n]*$/m, "  - LANGUAGE: the call's language (see Language — the call's language).");
 }
 

@@ -106,6 +106,21 @@ export function onlyAChoice(said: string): boolean {
   return said.trim().split(/\s+/).filter(Boolean).length <= 6;
 }
 
+/**
+ * Official PHASE 10 farewell in each supported call language, spoken by the
+ * line itself if the model calls `end_call` without speaking a goodbye first
+ * (observed in Hausa on 29 Nov 2026).
+ */
+export function farewellFor(lang: CallLanguage): string {
+  if (lang === 'ha') {
+    return "Mun gode da kiranka zuwa Cibiyar Tuntuɓar Jama'a ta Gwamnatin Jihar Filato. Muna yi maka fatan alheri. Sai an jima.";
+  }
+  if (lang === 'pcm') {
+    return 'Thank you well well as you call Plateau State Government Citizen Contact Centre. We wish you a fine day. Bye-bye.';
+  }
+  return 'Thank you for calling the Plateau State Government Citizen Contact Centre. We wish you a pleasant day. Goodbye.';
+}
+
 /** Long enough for a caller to think; the prompt asks twice before end_call. */
 export const SILENCE_NUDGE_MS = 12_000;
 /** Matches the ElevenLabs agent's own ceiling (elevenlabs-contracts.ts). */
@@ -911,6 +926,17 @@ export class VoiceSession {
       if (this.turnAbort === abort) this.turnAbort = null;
       this.lastActivity = this.now();
       if (this.hangupRequested && !this.outcome) {
+        if (!this.spokenThisTurn.trim()) {
+          const bye = farewellFor(this.activeLanguage);
+          this.messages.push({ role: 'assistant', content: bye });
+          this.transcript.push({ role: 'agent', message: bye, atSecs: this.secs() });
+          try {
+            const r = await this.activeVoice().speak(pronounced(bye), { personal: this.setup.personal });
+            if (!this.outcome) this.enqueue(forPlayback(r.audio));
+          } catch {
+            /* best effort: still end the call cleanly */
+          }
+        }
         await this.drain();
         void this.finish('completed');
       } else if (this.pendingTurn && !this.outcome) {

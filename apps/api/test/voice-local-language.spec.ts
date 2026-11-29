@@ -15,7 +15,8 @@ import {
   multilingualScript,
   withLanguageQuestion,
 } from '../src/voice-local/call-setup';
-import { languageChoice, onlyAChoice } from '../src/voice-local/voice-session';
+import { CachedSpeech } from '../src/voice-local/tts';
+import { farewellFor, languageChoice, onlyAChoice, VoiceSession } from '../src/voice-local/voice-session';
 import { localDescription, localToolDefinitions } from '../src/voice-local/voice-tools';
 
 const org = {
@@ -121,6 +122,9 @@ describe('one language rule for the model', () => {
     expect(prompt).not.toMatch(/Never switch language/);
     expect(prompt).not.toMatch(/I can only speak English on this line/);
     expect(prompt).not.toMatch(/Ask everything in English/);
+    expect(prompt).not.toMatch(/continue in English/);
+    expect(prompt).not.toMatch(/by name, in English/);
+    expect(prompt).not.toMatch(/, in English\)/);
     // The model is never told to ask the language: the line has asked.
     expect(prompt).not.toMatch(/ask which language they prefer/i);
     // The Hausa and Pidgin yes/no words (PR #164) and Hausa singular address rule are in the one rule.
@@ -145,4 +149,44 @@ describe('one language rule for the model', () => {
     expect(JSON.stringify(localToolDefinitions({ contactCentre: true }))).not.toMatch(/stays in English/);
     expect(localToolDefinitions({ contactCentre: true }).map((t) => t.function.name)).toContain('set-call-language');
   });
+
+  it('plays the official PHASE 10 farewell in Hausa (or Pidgin/English) when the model calls end_call silently', async () => {
+    const aminaSaid: string[] = [];
+    let sttEv: any = null;
+    const tone = Buffer.alloc(16 * 80);
+    const session = new VoiceSession(
+      {
+        sendAudio: () => undefined,
+        close: () => undefined,
+        stt: async (ev) => {
+          sttEv = ev;
+          return { send: () => undefined, close: () => undefined };
+        },
+        assistantVoice: new CachedSpeech({ name: 'spitch', voice: 'lucy', synthesize: async () => tone } as any, null),
+        hausaVoice: new CachedSpeech({ name: 'spitch', voice: 'amina', synthesize: async (t: string) => (aminaSaid.push(t), tone) } as any, null),
+        governorVoice: null,
+        llm: async function* (messages) {
+          const last = messages[messages.length - 1];
+          if (last.role === 'user' && /kashe|end/i.test(last.content)) {
+            yield { type: 'tool_calls' as const, calls: [{ id: 'bye1', type: 'function' as const, function: { name: 'end_call', arguments: '{}' } }] };
+            return;
+          }
+          yield { type: 'text' as const, delta: 'Sannu da zuwa, ta yaya zan taimaka maka?' };
+        },
+        tools: localToolDefinitions({ contactCentre: true }),
+        runTool: async () => ({ ok: true }),
+        log: () => undefined,
+      },
+      { systemPrompt: 'test', opening: `Hello. ${LANGUAGE_QUESTION}`, personal: [], askLanguage: true },
+    );
+    await session.start();
+    await new Promise((r) => setTimeout(r, 150));
+    sttEv.onFinal('Hausa', true);
+    for (let i = 0; i < 80 && (session.busy || aminaSaid.length === 0); i++) await new Promise((r) => setTimeout(r, 20));
+    sttEv.onFinal('Ka kashe wayar, na gode.', true);
+    await session.done;
+    expect(aminaSaid).toContain(farewellFor('ha'));
+    expect(farewellFor('pcm')).toMatch(/Plateau State Government Citizen Contact Centre/);
+    expect(farewellFor('en')).toMatch(/Thank you for calling/);
+  }, 15_000);
 });
