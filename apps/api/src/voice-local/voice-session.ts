@@ -8,6 +8,7 @@ import type { OpenAiTool } from './voice-tools';
 
 export type CallLanguage = 'en' | 'ha' | 'pcm';
 import { pronounced } from './pronounce';
+import { LANGUAGE_QUESTION } from './call-setup';
 import { PLATEAU_LGAS } from '@ace/database';
 
 /**
@@ -68,6 +69,8 @@ export interface SessionSetup {
   personal: string[];
   /** The opening asks the caller's language (call-setup LANGUAGE_QUESTION); their answer is heard here, in code. */
   askLanguage?: boolean;
+  /** Saved preferred language for a returning caller: skip the language question and start in this language. */
+  initialLanguage?: CallLanguage;
   /** Said once the caller chooses English: what the opening would have ended with ("How may I help you today?"). */
   welcome?: string;
 }
@@ -100,6 +103,29 @@ export function languageChoice(said: string): CallLanguage | null {
   // "Also,". Match these phonetic mishearings ONLY as a standalone reply to
   // the language question, never inside a sentence ("I also want to report…").
   if (short && /^\s*(also|house|how sir|haws|haus)\s*(please|abeg)?\s*$/i.test(t.trim())) return 'ha';
+  return null;
+}
+
+/**
+ * Detect an explicit mid-call request to switch to a DIFFERENT language
+ * (e.g. "I said Hausa, and you're speaking in English", "switch to Pidgin",
+ * "speak English please"), so the voice and STT switch BEFORE the model
+ * streams its apology/reply (avoiding English TTS reading Hausa words).
+ */
+export function midCallLanguageSwitch(said: string, current: CallLanguage): CallLanguage | null {
+  const t = said.toLowerCase().replace(/[^a-z' ]+/g, ' ');
+  const short = onlyAChoice(said);
+  for (const [lang, words] of LANG_WORDS) {
+    if (lang === current) continue;
+    if (!new RegExp(`\\b(${words})\\b`).test(t)) continue;
+    if (short) return lang;
+    const explicit = new RegExp(
+      `\\b(said|chose|choose|prefer|want|switch|change|move|go|back|speak|speaking|talk|reply|answer|use|yarn|try)(?:\\s+\\w+){0,3}\\s+(?:${words})\\b` +
+        `|\\bin\\s+(?:${words})\\b` +
+        `|\\b(?:${words})(?:\\s+language)?\\s+(?:please|abeg)\\b`,
+    );
+    if (explicit.test(t)) return lang;
+  }
   return null;
 }
 
@@ -388,6 +414,10 @@ export class VoiceSession {
   private openingQuestionFrame = Number.POSITIVE_INFINITY;
   /** What the caller said before the opening's question began, held until it does. */
   private saidDuringGreeting: string[] = [];
+  /** Re-ask the language question at most once when the caller only says "Okay." / "Hello." */
+  private languageReasked = false;
+  /** Last language persisted via update-caller-profile in this session (avoids duplicate writes). */
+  private savedLanguage: CallLanguage | null = null;
   private finishing: Promise<void> | null = null;
   private resolveDone!: () => void;
   readonly done = new Promise<void>((r) => (this.resolveDone = r));
@@ -400,6 +430,11 @@ export class VoiceSession {
     this.startedAt = this.now();
     this.lastCallerSpeech = this.startedAt;
     this.lastActivity = this.startedAt;
+    if (setup.initialLanguage) {
+      this.activeLanguage = setup.initialLanguage;
+      this.activeSttLanguage = setup.initialLanguage === 'ha' ? 'ha' : 'en';
+      this.savedLanguage = setup.initialLanguage;
+    }
   }
 
   private secs(): number {
@@ -453,8 +488,11 @@ export class VoiceSession {
         this.deps.log('voice_local_stt_switch_failed', { to: targetStt, error: String(err?.message ?? err) });
       }
     }
-    const label = lang === 'ha' ? 'Hausa' : lang === 'pcm' ? 'Pidgin' : 'English';
-    void this.deps.runTool('update-caller-profile', { preferredLanguage: label }).catch(() => undefined);
+    if (this.savedLanguage !== lang) {
+      this.savedLanguage = lang;
+      const label = lang === 'ha' ? 'Hausa' : lang === 'pcm' ? 'Pidgin' : 'English';
+      void this.deps.runTool('update-caller-profile', { preferredLanguage: label }).catch(() => undefined);
+    }
     this.deps.log('voice_local_language_switched', { language: lang, stt: this.activeSttLanguage, voice: lang === 'ha' && this.deps.hausaVoice ? 'hausa' : 'assistant' });
     return {
       ok: true,
@@ -471,7 +509,7 @@ export class VoiceSession {
   /** Connect recognition, speak the opening. Resolves once the call is live. */
   async start(): Promise<void> {
     this.messages = [{ role: 'system', content: this.setup.systemPrompt }];
-    this.awaitingLanguage = this.setup.askLanguage === true;
+    this.awaitingLanguage = this.setup.askLanguage === true && !this.setup.initialLanguage;
     try {
       this.stt = await this.deps.stt(this.sttEvents(), { language: this.activeSttLanguage });
     } catch (err: any) {
@@ -482,14 +520,28 @@ export class VoiceSession {
     this.watchdog = setInterval(() => this.checkSilence(), 1_000);
     this.watchdog.unref?.();
 
+    const savedNonEnglish = this.setup.initialLanguage === 'ha' || this.setup.initialLanguage === 'pcm';
+    const savedWelcome = savedNonEnglish ? welcomeFor(this.activeLanguage, this.setup.welcome) : null;
+    const fullOpening = savedWelcome ? `${plain(this.setup.opening)} ${savedWelcome}`.trim() : plain(this.setup.opening);
+
     // The opening goes into the history BEFORE it is spoken. A caller who
     // answers while it plays has their words placed after it; recorded after
     // the opening finished, it sat after their question and the reply to it,
     // and the model read the conversation out of order.
-    this.messages.push({ role: 'assistant', content: plain(this.setup.opening) });
-    this.transcript.push({ role: 'agent', message: plain(this.setup.opening), atSecs: 0 });
+    this.messages.push({ role: 'assistant', content: fullOpening });
+    this.transcript.push({ role: 'agent', message: fullOpening, atSecs: 0 });
     try {
       await this.speakOpening(this.setup.opening);
+      if (savedNonEnglish && !this.outcome) {
+        const parts = welcomeClipsFor(this.activeLanguage, this.setup.welcome);
+        this.openingQuestionFrame = this.playedFrames + this.playQueue.length;
+        for (let i = 0; i < parts.length; i++) {
+          const r = await this.activeVoice().speak(pronounced(parts[i], undefined, this.activeLanguage), { personal: this.setup.personal });
+          if (this.outcome) break;
+          if (i > 0) this.enqueue(silence(SENTENCE_GAP_MS));
+          this.enqueue(forPlayback(r.audio));
+        }
+      }
     } catch (err: any) {
       return this.fail(`opening: ${err?.message ?? err}`);
     }
@@ -681,7 +733,31 @@ export class VoiceSession {
       this.pendingTurn = true;
       return;
     }
+    const midSwitch = midCallLanguageSwitch(said, this.activeLanguage);
+    if (midSwitch) {
+      void this.handleMidCallLanguageSwitch(midSwitch, said);
+      return;
+    }
     this.messages.push({ role: 'user', content: said });
+    this.turnUserMessage = this.messages.length - 1;
+    this.turnUserTranscript = this.transcript.length - 1;
+    this.beginTurnClock();
+    void this.respond();
+  }
+
+  /**
+   * Switch voice & STT BEFORE calling the LLM when the caller explicitly asks
+   * to change language mid-call (e.g. "I said Hausa, and you're speaking in English"),
+   * so Amina speaks the apology/reply from the very first word instead of Lucy.
+   */
+  private async handleMidCallLanguageSwitch(lang: CallLanguage, said: string): Promise<void> {
+    const name = lang === 'ha' ? 'Hausa' : lang === 'pcm' ? 'Nigerian Pidgin' : 'English';
+    await this.switchCallLanguage(lang);
+    if (this.outcome) return;
+    this.messages.push({
+      role: 'user',
+      content: `[The caller asked to switch to ${name} for this call. Reply ONLY in ${name} from now on.]\n${said}`,
+    });
     this.turnUserMessage = this.messages.length - 1;
     this.turnUserTranscript = this.transcript.length - 1;
     this.beginTurnClock();
@@ -709,7 +785,23 @@ export class VoiceSession {
       void this.respond();
     };
     this.deps.log('voice_local_language_answer', { chose: lang ?? 'none', words: said.split(/\s+/).length });
-    if (!lang) return asTurn();
+    if (!lang) {
+      if (!this.languageReasked && isGreetingReply(said)) {
+        this.awaitingLanguage = true;
+        this.languageReasked = true;
+        this.messages.push({ role: 'user', content: said });
+        this.messages.push({ role: 'assistant', content: LANGUAGE_QUESTION });
+        this.transcript.push({ role: 'agent', message: LANGUAGE_QUESTION, atSecs: this.secs() });
+        try {
+          const r = await this.deps.assistantVoice.speak(LANGUAGE_QUESTION, { personal: this.setup.personal });
+          if (!this.outcome) this.enqueue(forPlayback(r.audio));
+        } catch (err: any) {
+          this.fail(`speech: ${err?.message ?? err}`);
+        }
+        return;
+      }
+      return asTurn();
+    }
     const name = lang === 'ha' ? 'Hausa' : lang === 'pcm' ? 'Nigerian Pidgin' : 'English';
     if (!onlyAChoice(said)) {
       if (lang !== 'en') await this.switchCallLanguage(lang);
@@ -1038,9 +1130,16 @@ export class VoiceSession {
         void this.finish('completed');
       } else if (this.pendingTurn && !this.outcome) {
         this.pendingTurn = false;
-        for (const said of this.queuedUser.splice(0)) this.messages.push({ role: 'user', content: said });
-        this.beginTurnClock();
-        void this.respond();
+        const queued = this.queuedUser.splice(0);
+        const joined = queued.join(' ').trim();
+        const midSwitch = joined ? midCallLanguageSwitch(joined, this.activeLanguage) : null;
+        if (midSwitch) {
+          void this.handleMidCallLanguageSwitch(midSwitch, joined);
+        } else {
+          for (const said of queued) this.messages.push({ role: 'user', content: said });
+          this.beginTurnClock();
+          void this.respond();
+        }
       }
     }
   }

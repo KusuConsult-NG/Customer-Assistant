@@ -14,14 +14,16 @@ import {
   callSystemPrompt,
   callWelcome,
   multilingualScript,
+  savedCallLanguage,
   withLanguageQuestion,
+  withoutClosingQuestion,
 } from '../src/voice-local/call-setup';
 import { sentenceEnd } from '../src/voice-local/llm';
 import { hausaStaticLines } from '../src/voice-local/prerender';
 import { pronounced } from '../src/voice-local/pronounce';
 import { hausaWelcomeRecording } from '../src/voice-local/hausa-welcome';
 import { CachedSpeech } from '../src/voice-local/tts';
-import { ALL_HAUSA_FILLERS, clipSentences, farewellFor, languageChoice, onlyAChoice, VoiceSession, welcomeClipsFor, welcomeFor } from '../src/voice-local/voice-session';
+import { ALL_HAUSA_FILLERS, clipSentences, farewellFor, languageChoice, midCallLanguageSwitch, onlyAChoice, VoiceSession, welcomeClipsFor, welcomeFor } from '../src/voice-local/voice-session';
 import { localDescription, localToolDefinitions } from '../src/voice-local/voice-tools';
 
 const org = {
@@ -333,5 +335,107 @@ describe('one language rule for the model', () => {
     expect(clipSentences(farewellFor('ha'))[0]).toMatch(/Jihar Filato\.$/);
     // English keeps Platoe as confirmed by ear.
     expect(pronounced('Welcome to Plateau State.', undefined, 'en')).toBe('Welcome to Platoe State.');
+    // Owner-confirmed Hausa spacing (29 Nov 2026): "Ka yi", "Ki yi", "sa ke".
+    expect(pronounced('Kayi hakuri Malam Steven. Barka da sake dawowa!', undefined, 'ha')).toBe(
+      'Ka yi hakuri Malam Steven. Barka da sa ke dawowa!',
+    );
+    expect(pronounced('Kiyi hakuri Hajiya.', undefined, 'ha')).toBe('Ki yi hakuri Hajiya.');
   });
+
+  it('recognizes saved preferredLanguage, mid-call language switches, and re-asks on bare "Okay."', async () => {
+    expect(savedCallLanguage('Hausa')).toBe('ha');
+    expect(savedCallLanguage('Pidgin')).toBe('pcm');
+    expect(savedCallLanguage('English')).toBe('en');
+    expect(savedCallLanguage(null)).toBeNull();
+    expect(withoutClosingQuestion('Good evening. {{sip_welcome}}')).toBe('Good evening.');
+
+    expect(midCallLanguageSwitch("I said Hausa, and you're speaking in English.", 'en')).toBe('ha');
+    expect(midCallLanguageSwitch('Switch to English please.', 'ha')).toBe('en');
+    expect(midCallLanguageSwitch('Speak Pidgin abeg', 'ha')).toBe('pcm');
+    expect(midCallLanguageSwitch('There is a pothole near Hausa quarters.', 'en')).toBeNull();
+
+    // 1. Returning Hausa caller starts directly in Hausa (Amina + Hausa STT) without asking language.
+    const sttLangs: string[] = [];
+    const aminaSaid: string[] = [];
+    const lucySaid: string[] = [];
+    const tone = Buffer.alloc(16 * 80);
+    let sttEv: any = null;
+    const returning = new VoiceSession(
+      {
+        sendAudio: () => undefined,
+        close: () => undefined,
+        stt: async (ev, opts) => {
+          sttEv = ev;
+          sttLangs.push(opts?.language ?? 'en');
+          return { send: () => undefined, close: () => undefined };
+        },
+        assistantVoice: new CachedSpeech({ name: 'spitch', voice: 'lucy', synthesize: async (t: string) => (lucySaid.push(t), tone) } as any, null),
+        hausaVoice: new CachedSpeech({ name: 'spitch', voice: 'amina', synthesize: async (t: string) => (aminaSaid.push(t), tone) } as any, null),
+        governorVoice: null,
+        llm: async function* () {
+          yield { type: 'text' as const, delta: 'Sure, continuing in English.' };
+        },
+        tools: localToolDefinitions({ contactCentre: true }),
+        runTool: async () => ({ ok: true }),
+        log: () => undefined,
+      },
+      { systemPrompt: 'test', opening: 'Good evening. This call is recorded.', personal: [], askLanguage: false, initialLanguage: 'ha' },
+    );
+    await returning.start();
+    await new Promise((r) => setTimeout(r, 150));
+    expect(sttLangs).toEqual(['ha']);
+    expect(aminaSaid).toEqual(welcomeClipsFor('ha').map((c) => pronounced(c, undefined, 'ha')));
+    expect(lucySaid.some((t) => t.includes('Which language'))).toBe(false);
+    // Mid-call switch back to English switches voice & STT before LLM speaks.
+    sttEv.onFinal('Switch to English please.', true);
+    for (let i = 0; i < 60 && !lucySaid.some((t) => /continuing in English/.test(t)); i++) await new Promise((r) => setTimeout(r, 20));
+    await returning.finish('completed');
+    expect(sttLangs).toEqual(['ha', 'en']);
+    expect(lucySaid.some((t) => /continuing in English/.test(t))).toBe(true);
+
+    // 2. Mid-call switch from English to Hausa ("I said Hausa, and you're speaking in English.")
+    //    switches to Amina BEFORE the apology is spoken — Lucy never reads the Hausa reply.
+    const lucy2: string[] = [];
+    const amina2: string[] = [];
+    const sttLangs2: string[] = [];
+    let sttEv2: any = null;
+    const midCall = new VoiceSession(
+      {
+        sendAudio: () => undefined,
+        close: () => undefined,
+        stt: async (ev, opts) => {
+          sttEv2 = ev;
+          sttLangs2.push(opts?.language ?? 'en');
+          return { send: () => undefined, close: () => undefined };
+        },
+        assistantVoice: new CachedSpeech({ name: 'spitch', voice: 'lucy', synthesize: async (t: string) => (lucy2.push(t), tone) } as any, null),
+        hausaVoice: new CachedSpeech({ name: 'spitch', voice: 'amina', synthesize: async (t: string) => (amina2.push(t), tone) } as any, null),
+        governorVoice: null,
+        llm: async function* () {
+          yield { type: 'text' as const, delta: 'Kayi hakuri Malam Steven. Barka da sake dawowa!' };
+        },
+        tools: localToolDefinitions({ contactCentre: true }),
+        runTool: async () => ({ ok: true }),
+        log: () => undefined,
+      },
+      { systemPrompt: 'test', opening: `Hello. ${LANGUAGE_QUESTION}`, personal: [], askLanguage: true },
+    );
+    await midCall.start();
+    await new Promise((r) => setTimeout(r, 150));
+    // Bare "Okay." re-asks the language question instead of jumping into English.
+    sttEv2.onFinal('Okay.', true);
+    for (let i = 0; i < 40 && lucy2.filter((t) => t === LANGUAGE_QUESTION).length < 2; i++) await new Promise((r) => setTimeout(r, 20));
+    expect(lucy2.filter((t) => t === LANGUAGE_QUESTION).length).toBe(2);
+
+    // Now say English, then switch mid-call to Hausa.
+    sttEv2.onFinal('English', true);
+    await new Promise((r) => setTimeout(r, 150));
+    sttEv2.onFinal("I said Hausa, and you're speaking in English.", true);
+    for (let i = 0; i < 60 && amina2.length === 0; i++) await new Promise((r) => setTimeout(r, 20));
+    await midCall.finish('completed');
+    expect(sttLangs2).toEqual(['en', 'ha']);
+    expect(amina2.join(' ')).toContain('Ka yi hakuri Malam Steven.');
+    expect(amina2.join(' ')).toContain('Barka da sa ke dawowa!');
+    expect(lucy2.some((t) => /hakuri|dawowa/.test(t))).toBe(false);
+  }, 20_000);
 });

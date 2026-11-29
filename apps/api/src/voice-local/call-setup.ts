@@ -79,7 +79,7 @@ export const LANGUAGE_RULE =
   `This line speaks English, Hausa and Nigerian Pidgin. The line itself asks the caller which they prefer at the start of the call and tells you their choice in a note; until then, and if they did not choose, the call is in English. ` +
   `Reply ONLY in the call's language, every sentence, until it changes. Never ask which language the caller prefers: the line has asked. ` +
   `If the caller later clearly asks to change to English, Hausa or Pidgin, call set-call-language with "en", "ha" or "pcm" and continue in that language. Never switch on your own. ` +
-  `In Hausa, ALWAYS say "Jihar Filato" for Plateau State (never English "Plateau"), keep "Jihar Filato" together as one smooth phrase (never pause between Jihar and Filato), and use the exact Plateau State vocabulary (all 17 LGAs, wards like Gyel B, Bukuru, Rantya, Kabong, Gwamna Caleb Mutfwang, PLASCHEMA, SUBEB, SEMA) with clean Northern Nigerian Hausa diction. ` +
+  `In Hausa, ALWAYS say "Jihar Filato" for Plateau State (never English "Plateau"), keep "Jihar Filato" together as one smooth phrase (never pause between Jihar and Filato), write Hausa subject-aspect markers and verbs as separate words ("Ka yi hakuri", "Ki yi hakuri", "Barka da sa ke dawowa" — never "Kayi", "Kiyi", or "sake"), and use the exact Plateau State vocabulary (all 17 LGAs, wards like Gyel B, Bukuru, Rantya, Kabong, Gwamna Caleb Mutfwang, PLASCHEMA, SUBEB, SEMA) with clean Northern Nigerian Hausa diction. ` +
   `In Hausa, ALWAYS address the caller in the singular — NEVER use plural forms ("ku", "muku", "kuke", "kuna", "naku", "sunanku"): use singular masculine ("ka", "maka", "kake", "kana", "naka", "sunanka") by default or when the caller is male, and switch to singular feminine ("ki", "miki", "kike", "kina", "naki", "sunanki") when their name or words show the caller is female. ` +
   `In Pidgin, speak warm, respectful, FULL Nigerian Pidgin from start to finish — NEVER mix formal English sentences or copy the English script lines word for word; translate every question, read-back, and closing into natural Nigerian Pidgin (for example: "Abeg, which Local Government Area for Plateau State you dey call from?", "Which ward and community you dey?", "Dis number wey you take call us, e good make we use am call you back?", "Everything wey I read back so, e correct?"). ` +
   `Confirmations: in Hausa, "Eh", "I", "Haka ne", "Daidai ne" and "Gaskiya ne" are a clear yes, and "A'a", "Babu", "Ba haka ba" and "Ba daidai ba" are a no; ` +
@@ -102,15 +102,40 @@ export function multilingualScript(template: string): string {
     .replace(/^ {2}- LANGUAGE: ENGLISH ONLY[^\n]*$/m, "  - LANGUAGE: the call's language (see Language — the call's language).");
 }
 
-export function callSystemPrompt(org: AgentOrganization & { timezone?: string | null }, persona: TeamPersona, vars: CallVariables, now: Date): string {
+export type SavedCallLanguage = 'en' | 'ha' | 'pcm';
+
+/** Map a stored contact `preferredLanguage` string to a supported local call language. */
+export function savedCallLanguage(raw: string | null | undefined): SavedCallLanguage | null {
+  const v = (raw ?? '').trim().toLowerCase();
+  if (!v) return null;
+  if (v === 'ha' || v === 'hausa') return 'ha';
+  if (v === 'pcm' || v === 'pidgin' || v === 'nigerian pidgin') return 'pcm';
+  if (v === 'en' || v === 'english') return 'en';
+  return null;
+}
+
+export function callSystemPrompt(
+  org: AgentOrganization & { timezone?: string | null },
+  persona: TeamPersona,
+  vars: CallVariables,
+  now: Date,
+  opts: { initialLanguage?: SavedCallLanguage | null } = {},
+): string {
   const template = multilingualScript(scriptForCaller(agentPromptFor(org, persona), vars.sip_callerstatus));
   const used = [...new Set([...template.matchAll(/\{\{\s*([a-z_]+)\s*\}\}/g)].map((m) => m[1]))];
+  const savedNote =
+    opts.initialLanguage === 'ha'
+      ? `\nThis returning caller's saved preferred language is Hausa. Reply ONLY in Hausa from the start of this call unless they ask to switch languages.`
+      : opts.initialLanguage === 'pcm'
+        ? `\nThis returning caller's saved preferred language is Nigerian Pidgin. Reply ONLY in Nigerian Pidgin from the start of this call unless they ask to switch languages.`
+        : '';
   return (
     template +
     `\n\n## This call\n\nThe {{placeholders}} above stand for these values on this call. Always say the value; never say a placeholder or its braces aloud.\n` +
     used.map((k) => `- {{${k}}} = ${vars[k] ? JSON.stringify(vars[k]) : '(none)'}`).join('\n') +
     `\n\nIt is now ${now.toLocaleString('en-GB', { timeZone: org.timezone || 'Africa/Lagos', dateStyle: 'full', timeStyle: 'short' })} at the agency.` +
     ` Caller status: ${vars.sip_callerstatus || 'unknown'}.` +
+    savedNote +
     `\nYou are speaking on a telephone line. Sound like a warm, natural Nigerian colleague in a free-flowing conversation — NEVER like a robot or newsreader. Keep each turn short: usually one or two sentences and ONE question, then stop and let the caller answer. Longer turns only for the script's read-backs (a name, a location, the PHASE 6 summary), a reference number, and details the caller asked for (three items at a time, then ask whether to continue). Never use lists, headings, or symbols.` +
     `\nNEVER say filler phrases like "let me check", "wait a second", "one moment", or "hold on" — this overrides any such expression suggested by the agency's text above. Call any tool silently and answer directly. Never repeat "How may I assist you today?" or repeat a location confirmation question you already asked.` +
     `\nEvery character you write is read aloud. Never write stage directions or notes such as "[Ending the call now.]"; to end the call, say goodbye and call end_call.` +
@@ -131,9 +156,34 @@ export function callSystemPrompt(org: AgentOrganization & { timezone?: string | 
  * clip ever matched). An agency opening with a Governor part keeps it for
  * every caller; otherwise the conversation-start override, else the default.
  */
-export function callOpening(org: AgentOrganization, persona: TeamPersona, vars: CallVariables, now: Date, override?: string, opts: { askLanguage?: boolean } = {}): string {
+export function callOpening(
+  org: AgentOrganization,
+  persona: TeamPersona,
+  vars: CallVariables,
+  now: Date,
+  override?: string,
+  opts: { askLanguage?: boolean; omitClosingQuestion?: boolean } = {},
+): string {
   const opening = openingTemplate(org, persona, now, override);
-  return fillVariables(opts.askLanguage ? withLanguageQuestion(opening).opening : opening, vars);
+  const adjusted = opts.omitClosingQuestion
+    ? withoutClosingQuestion(opening)
+    : opts.askLanguage
+      ? withLanguageQuestion(opening).opening
+      : opening;
+  return fillVariables(adjusted, vars);
+}
+
+/** Strip the closing question (`{{sip_welcome}}` or final `?` sentence) so a saved-language welcome can follow directly. */
+export function withoutClosingQuestion(opening: string): string {
+  if (/\{\{\s*sip_welcome\s*\}\}/.test(opening)) {
+    return opening.replace(/\s*\{\{\s*sip_welcome\s*\}\}\s*/g, ' ').trim();
+  }
+  const m = opening.match(FINAL_QUESTION);
+  if (m) {
+    const start = (m.index ?? 0) + m[1].length;
+    return opening.slice(0, start).trim();
+  }
+  return opening.trim();
 }
 
 function openingTemplate(org: AgentOrganization, persona: TeamPersona, now: Date, override?: string): string {

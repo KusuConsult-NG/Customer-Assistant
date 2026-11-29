@@ -101,7 +101,12 @@ export function pronounced(
       .replace(/(?<![\p{L}\p{N}'])Plateau\s+State(?![\p{L}\p{N}'])/giu, 'Jihar-Filato')
       .replace(/(?<![\p{L}\p{N}'])Jihar\s+Filato(?![\p{L}\p{N}'])/giu, 'Jihar-Filato')
       .replace(/(?<![\p{L}\p{N}'])Plateau(?![\p{L}\p{N}'])/giu, 'Filato')
-      .replace(/(?<![\p{L}\p{N}'])taimaka\s+maka(?![\p{L}\p{N}'])/giu, 'tai-ma-ka ma-ka');
+      .replace(/(?<![\p{L}\p{N}'])taimaka\s+maka(?![\p{L}\p{N}'])/giu, 'tai-ma-ka ma-ka')
+      // Owner-confirmed Hausa word separation (29 Nov 2026): "Ka yi", "Ki yi", and "sa ke"
+      // must be spaced so Amina pronounces them naturally instead of fusing syllables.
+      .replace(/(?<![\p{L}\p{N}'])(K|k)ayi(?![\p{L}\p{N}'])/gu, '$1a yi')
+      .replace(/(?<![\p{L}\p{N}'])(K|k)iyi(?![\p{L}\p{N}'])/gu, '$1i yi')
+      .replace(/(?<![\p{L}\p{N}'])(S|s)ake(?![\p{L}\p{N}'])/gu, '$1a ke');
   }
   for (const p of table) {
     if (!p.written.trim() || !p.say.trim()) continue;
