@@ -64,7 +64,8 @@ test.describe('Analytics — staff insights', () => {
     await expect(intents).toBeVisible();
     // The seed labels AI replies REQUEST_QUOTATION and BOOK_APPOINTMENT — the
     // page must render the human names, not the enum values.
-    await expect(intents.getByText('Price / quote')).toBeVisible({ timeout: 10000 });
+    await page.mouse.move(0, 0); // no hover tooltip repeating the label (see the period-filter test)
+    await expect(intents.locator('.recharts-cartesian-axis-tick').getByText('Price / quote', { exact: true })).toBeVisible({ timeout: 10000 });
     await expect(intents.getByText('Book appointment')).toBeVisible();
     await expect(intents.getByText('REQUEST_QUOTATION')).toHaveCount(0);
   });
@@ -117,7 +118,11 @@ test.describe('Analytics — staff insights', () => {
     await request30d;
 
     // Seeded activity is from today, so it stays visible in the wider window.
-    await expect(card(page, 'What customers ask for').getByText('Price / quote')).toBeVisible({ timeout: 10000 });
+    // The click leaves the pointer over the chart, where a hover tooltip repeats
+    // the bar's label ("Price / quote" twice: CI failure on main 001c4c5, 29 Nov
+    // 2026). Move it off the chart and check the chart's own label.
+    await page.mouse.move(0, 0);
+    await expect(card(page, 'What customers ask for').locator('.recharts-cartesian-axis-tick').getByText('Price / quote', { exact: true })).toBeVisible({ timeout: 10000 });
   });
 
   test('daily volume is present with its own table view', async ({ page }) => {
