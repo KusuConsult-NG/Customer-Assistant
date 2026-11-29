@@ -47,15 +47,21 @@ export const ALL_FILLERS = [...ACK_LINES, ...WARM_LINES, ...LOOKUP_LINES];
 export const RECENT_BLOCK = 5;
 
 /**
- * Words that mean the caller is distressed or reporting harm. Once heard, the
- * warm line is not used for the rest of the call. Errs on the side of calm:
- * "fired from my job" also counts.
+ * Words that mean the caller is distressed or reporting harm (English, Hausa,
+ * and Nigerian Pidgin). Once heard, the warm line is not used for the rest of
+ * the call. Errs on the side of calm: "fired from my job" also counts, while
+ * everyday calm phrases like "no wahala" do not.
  */
 const DISTRESS =
-  /\b(emergenc\w*|fire|burn\w*|attack\w*|kill\w*|murder\w*|died|dead|death|die|dying|accident\w*|robb\w*|thie\w*|stolen|kidnap\w*|abduct\w*|sick|ill|hospital\w*|bleed\w*|blood|flood\w*|violen\w*|fight\w*|beat(en|ing)?|rape\w*|assault\w*|shoot\w*|shot|gun\w*|injur\w*|hurt\w*|wound\w*|stab\w*|missing|threat\w*|danger\w*|scared|afraid|crying|help me|please help|urgent\w*)\b/i;
+  /\b(emergenc\w*|fire|burn\w*|attack\w*|kill\w*|murder\w*|died|dead|death|die|dying|accident\w*|robb\w*|thie\w*|tief|ole|stolen|kidnap\w*|abduct\w*|bandit\w*|sick|ill|hospital\w*|bleed\w*|blood|flood\w*|violen\w*|fight\w*|beat(en|ing)?|rape\w*|assault\w*|shoot\w*|shot|gun\w*|injur\w*|hurt\w*|wound\w*|stab\w*|missing|threat\w*|danger\w*|scared|afraid|crying|help me|please help|urgent\w*|katakata|kasala|kaccident|gobara|wuta|ambaliya|masifa|gaggawa|hari|farmaki|rikici|barayi|barawo|fashi|sata|garkuwa|sace|harbi|harbe|bindiga|kisa|kashe|fyade|mutuwa|mutu|rasu|hatsari|rauni|jini|ciwo|rashin lafiya|asibiti|tsoro|kuka|ku taimaka|a taimaka|taimakon gaggawa)\b/i;
+
+/** Fold Hausa hooked consonants (ɗ/ɓ/ƙ/ƴ) to ASCII so orthography and plain ASR both match. */
+function foldHausa(text: string): string {
+  return text.toLowerCase().replace(/[ɗḍ]/g, 'd').replace(/[ɓḅ]/g, 'b').replace(/[ƙḳ]/g, 'k').replace(/ƴ/g, 'y');
+}
 
 export function isDistress(words: string): boolean {
-  return DISTRESS.test(words);
+  return DISTRESS.test(foldHausa(words));
 }
 
 /**
