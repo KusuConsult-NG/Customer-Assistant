@@ -40,6 +40,7 @@ import { clipCheckFromEnv } from './speech-check';
 import { WELCOME_DEFAULT } from '../agent-tools/caller-profile';
 import { LANGUAGE_QUESTION } from './call-setup';
 import { pronounced } from './pronounce';
+import { hausaWelcomeRecording } from './hausa-welcome';
 import { ALL_FILLERS, ALL_HAUSA_FILLERS, ALL_PIDGIN_FILLERS, clipSentences, farewellFor, openingSegments, openingSentences, spokenParts, welcomeClipsFor } from './voice-session';
 import { SentenceSplitter } from './llm';
 
@@ -120,11 +121,14 @@ export function assistantStaticLines(org: AgentOrganization): string[] {
   ];
 }
 
-/** Fixed Hausa clips rendered in the Hausa voice (Amina): instant welcome, farewell, and owner-approved fillers. */
-export function hausaStaticLines(): string[] {
+/**
+ * Fixed Hausa clips rendered in the Hausa voice (Amina): farewell and owner-approved
+ * fillers, plus the welcome when the owner's recording of it (hausa-welcome.ts) is missing.
+ */
+export function hausaStaticLines(recorded = hausaWelcomeRecording() !== null): string[] {
   return [
     ...new Set([
-      ...welcomeClipsFor('ha'),
+      ...(recorded ? [] : welcomeClipsFor('ha')),
       ...clipSentences(farewellFor('ha')),
       ...ALL_HAUSA_FILLERS,
     ].map((l) => pronounced(l, undefined, 'ha'))),

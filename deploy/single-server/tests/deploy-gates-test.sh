@@ -94,6 +94,10 @@ dc() { echo "$*" > "$T/dc"; }
 model_check
 grep -q -- "run --rm --no-deps -T api sh -c node apps/api/dist/voice-local/conversation-check.js \"\$LOCAL_VOICE_ORGANIZATION_SLUG\" --refusals-only" "$T/dc" || fail "model check ran: $(cat "$T/dc")"
 
+# 5b. The fixed clips are rendered in the NEW image, only what is missing.
+prerender_clips
+grep -q -- "run --rm --no-deps -T api sh -c node apps/api/dist/voice-local/prerender.js \"\$LOCAL_VOICE_ORGANIZATION_SLUG\" --apply" "$T/dc" || fail "prerender ran: $(cat "$T/dc")"
+
 # 6. deploy.sh makes these checks before the backup, and the model check before the restart.
 d="$(cat deploy.sh)"
 before() { local a b; a="$(grep -n -m1 -F -- "$1" deploy.sh | cut -d: -f1 || true)"; b="$(grep -n -m1 -F -- "$2" deploy.sh | cut -d: -f1 || true)"; [ -n "$a" ] && [ -n "$b" ] && [ "$a" -lt "$b" ] || fail "deploy.sh: '$1' must come before '$2' (found at lines '${a:-none}' and '${b:-none}')"; }
@@ -101,6 +105,8 @@ before 'unreadable_backups' './backup.sh'
 before 'require_green_ci' './backup.sh'
 before 'model_check ||' 'dc up -d --remove-orphans'
 before 'save_container_logs' 'dc up -d --remove-orphans'
+before 'model_check ||' 'prerender_clips ||'
+before 'prerender_clips ||' 'dc up -d --remove-orphans'
 grep -q 'save_container_logs' rollback.sh || fail "rollback.sh does not keep the logs"
 grep -q 'require_green_ci' rollback.sh && fail "a rollback (the emergency path) must not wait for CI"
-echo "PASS: CI gate (green/red/running/unknown, override), root-only backups stop the deploy first, logs kept before a restart, model check before the restart"
+echo "PASS: CI gate (green/red/running/unknown, override), root-only backups stop the deploy first, logs kept before a restart, model check and the fixed clips before the restart"

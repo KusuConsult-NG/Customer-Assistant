@@ -1,3 +1,4 @@
+import { HAUSA_WELCOME_FILE, hausaWelcomeRecording } from './hausa-welcome';
 import { recordFailover, recordSystemEvent } from '../monitoring/system-events';
 import { Injectable, Logger, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
 import { randomUUID, timingSafeEqual } from 'crypto';
@@ -422,6 +423,7 @@ export class LocalVoiceService implements OnModuleInit, OnModuleDestroy {
         stt: this.stt,
         assistantVoice,
         hausaVoice,
+        hausaWelcome: hausaVoice ? this.hausaWelcome() : null,
         governorVoice,
         llm: (m, t, s) => this.llm(m, t, s),
         warm: this.warmLlm,
@@ -436,6 +438,17 @@ export class LocalVoiceService implements OnModuleInit, OnModuleDestroy {
     onSession?.(session);
     await session.start();
     return session;
+  }
+
+  /** The owner's recording of the Hausa welcome; logged once when missing (the welcome is then synthesised). */
+  private hausaWelcomeMissingLogged = false;
+  private hausaWelcome(): Buffer | null {
+    const audio = hausaWelcomeRecording();
+    if (!audio && !this.hausaWelcomeMissingLogged) {
+      this.hausaWelcomeMissingLogged = true;
+      this.log.error(`voice_local_hausa_welcome_recording_missing: data/voice-assets/hausa/${HAUSA_WELCOME_FILE} was not found, so the Hausa welcome is synthesised in the Hausa voice`);
+    }
+    return audio;
   }
 
   /**

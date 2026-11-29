@@ -80,6 +80,14 @@ if [ "${DEPLOY_SKIP_MODEL_CHECK:-}" != "1" ] && [ "$(env_get LOCAL_VOICE_PIPELIN
   fi
 fi
 
+# The fixed clips the new code plays, rendered before the restart. A failure
+# is reported but does not stop the deploy: a missing clip is synthesised on
+# the call instead (slower), and the old line keeps running meanwhile.
+if [ "${DEPLOY_SKIP_PRERENDER:-}" != "1" ] && [ "$(env_get LOCAL_VOICE_PIPELINE)" = "1" ] && [ -n "$(env_get LOCAL_VOICE_ORGANIZATION_SLUG)" ]; then
+  say "Rendering the line's fixed clips for the new release (only those missing)"
+  prerender_clips || echo "WARNING: rendering the fixed clips failed (see above). Calls will synthesise them live until you run: dc run --rm --no-deps -T api node apps/api/dist/voice-local/prerender.js YOUR-SLUG --apply"
+fi
+
 # Replacing the api or bridge container ends every call in progress: the
 # caller is cut off mid-sentence (26 Nov 2026, a test call dropped the moment
 # the new api started). Wait for the line to be quiet first. DEPLOY_NOW=1

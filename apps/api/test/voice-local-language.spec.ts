@@ -19,6 +19,7 @@ import {
 import { sentenceEnd } from '../src/voice-local/llm';
 import { hausaStaticLines } from '../src/voice-local/prerender';
 import { pronounced } from '../src/voice-local/pronounce';
+import { hausaWelcomeRecording } from '../src/voice-local/hausa-welcome';
 import { CachedSpeech } from '../src/voice-local/tts';
 import { ALL_HAUSA_FILLERS, clipSentences, farewellFor, languageChoice, onlyAChoice, VoiceSession, welcomeClipsFor, welcomeFor } from '../src/voice-local/voice-session';
 import { localDescription, localToolDefinitions } from '../src/voice-local/voice-tools';
@@ -239,7 +240,11 @@ describe('one language rule for the model', () => {
     sttEv.onFinal('Hausa', true);
     for (let i = 0; i < 60 && aminaSaid.length < 2; i++) await new Promise((r) => setTimeout(r, 20));
     await sHa.finish('completed');
-    expect(aminaSaid).toEqual(welcomeClipsFor('ha'));
+    // The voice gets the spoken spellings; the transcript and the model get the written words.
+    expect(aminaSaid).toEqual(welcomeClipsFor('ha').map((l) => pronounced(l, undefined, 'ha')));
+    expect(aminaSaid.join(' ')).toContain('Jihar-Filato');
+    expect(sHa.transcript.find((t) => t.role === 'agent' && /Sannu/.test(t.message))?.message).toBe(welcomeFor('ha'));
+    expect(welcomeFor('ha')).not.toMatch(/-/);
     expect(llmCalls).toBe(0);
 
     const sPcm = makeSession();
@@ -252,10 +257,63 @@ describe('one language rule for the model', () => {
     expect(lucySaid).toEqual(expect.arrayContaining(pcmParts));
     expect(llmCalls).toBe(0);
 
-    expect(hausaStaticLines()).toEqual(
-      expect.arrayContaining([...welcomeClipsFor('ha'), ...clipSentences(farewellFor('ha')).map((l) => pronounced(l, undefined, 'ha')), ...ALL_HAUSA_FILLERS]),
-    );
+    const farewellClips = clipSentences(farewellFor('ha')).map((l) => pronounced(l, undefined, 'ha'));
+    const welcomeClips = welcomeClipsFor('ha').map((l) => pronounced(l, undefined, 'ha'));
+    // Without the owner's recording the welcome is rendered ahead too, under the key a call looks up.
+    expect(hausaStaticLines(false)).toEqual(expect.arrayContaining([...welcomeClips, ...farewellClips, ...ALL_HAUSA_FILLERS]));
+    // With it, the welcome is never synthesised, so nothing is rendered for it.
+    expect(hausaStaticLines(true)).toEqual(expect.arrayContaining([...farewellClips, ...ALL_HAUSA_FILLERS]));
+    for (const w of welcomeClips) expect(hausaStaticLines(true)).not.toContain(w);
   }, 15_000);
+
+  it("plays the owner's Hausa welcome recording, with nothing synthesised, and keeps the written words in the transcript", async () => {
+    const recording = hausaWelcomeRecording();
+    expect(recording).not.toBeNull();
+    // The recording on disk is the owner's file (8 kHz mono, about 6.35 s).
+    expect(recording!.length / 2 / 8000).toBeGreaterThan(6);
+    const aminaSaid: string[] = [];
+    let llmCalls = 0;
+    let sttEv: any = null;
+    let sentBytes = 0;
+    const tone = Buffer.alloc(16 * 80);
+    const marker = Buffer.alloc(8000 * 2 * 3);
+    for (let i = 0; i < marker.length / 2; i++) marker.writeInt16LE(i % 2 ? 9000 : -9000, i * 2);
+    const s = new VoiceSession(
+      {
+        sendAudio: (f) => {
+          sentBytes += f.length;
+        },
+        close: () => undefined,
+        stt: async (ev) => {
+          sttEv = ev;
+          return { send: () => undefined, close: () => undefined };
+        },
+        assistantVoice: new CachedSpeech({ name: 'spitch', voice: 'lucy', synthesize: async () => tone } as any, null),
+        hausaVoice: new CachedSpeech({ name: 'spitch', voice: 'amina', synthesize: async (t: string) => (aminaSaid.push(t), tone) } as any, null),
+        hausaWelcome: marker,
+        governorVoice: null,
+        llm: async function* () {
+          llmCalls++;
+          yield { type: 'text' as const, delta: 'Should not be called.' };
+        },
+        tools: localToolDefinitions({ contactCentre: true }),
+        runTool: async () => ({ ok: true }),
+        log: () => undefined,
+      },
+      { systemPrompt: 'test', opening: `Hello. ${LANGUAGE_QUESTION}`, personal: [], askLanguage: true },
+    );
+    await s.start();
+    await new Promise((r) => setTimeout(r, 150));
+    const before = sentBytes;
+    sttEv.onFinal('Hausa', true);
+    // The 3 s recording is played out (20 ms frames), without any speech engine call.
+    for (let i = 0; i < 300 && sentBytes - before < marker.length; i++) await new Promise((r) => setTimeout(r, 20));
+    await s.finish('completed');
+    expect(sentBytes - before).toBeGreaterThanOrEqual(marker.length - 320);
+    expect(aminaSaid).toEqual([]);
+    expect(llmCalls).toBe(0);
+    expect(s.transcript.find((t) => t.role === 'agent' && /Sannu/.test(t.message))?.message).toBe(welcomeFor('ha'));
+  }, 20_000);
 
   it('applies Hausa diction corrections (Plateau -> Jihar-Filato, tai-ma-ka ma-ka, Gyell, Plas-cheh-ma) and splits cleanly after Jihar Filato.', () => {
     expect(pronounced('Gwamnatin Plateau State. Muna aiki a Gyel B da PLASCHEMA.', undefined, 'ha')).toBe(
@@ -263,6 +321,11 @@ describe('one language rule for the model', () => {
     );
     expect(pronounced('Ta yaya zan iya taimaka maka yau?', undefined, 'ha')).toBe('Ta yaya zan iya tai-ma-ka ma-ka yau?');
     expect(welcomeClipsFor('ha')).toEqual([
+      "Sannu da zuwa Cibiyar Tuntuɓar Jama'a. Ta Gwamnatin Jihar Filato.",
+      'Ta yaya zan iya taimaka maka yau?',
+    ]);
+    // What Amina is sent is unchanged by the switch to written text (the clips' cache keys stay the same).
+    expect(welcomeClipsFor('ha').map((l) => pronounced(l, undefined, 'ha'))).toEqual([
       "Sannu da zuwa Cibiyar Tuntuɓar Jama'a. Ta Gwamnatin Jihar-Filato.",
       'Ta yaya zan iya tai-ma-ka ma-ka yau?',
     ]);

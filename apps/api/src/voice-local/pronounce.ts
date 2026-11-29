@@ -85,9 +85,9 @@ const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 /**
  * `text` with every listed word replaced by its spoken spelling.
  * In Hausa (`lang === 'ha'`):
- * - "Plateau State" → "Jihar Filato" and "Plateau" → "Filato" (never English "Platoe")
- * - a stray full stop right after "Jihar Filato" or "Filato" before the next word is
- *   smoothed into a comma so Amina never pauses abruptly right after Filato
+ * - "Plateau State" and "Jihar Filato" → "Jihar-Filato", and "Plateau" → "Filato" (never English "Platoe")
+ * - "taimaka maka" → "tai-ma-ka ma-ka" (the owner's ear check)
+ * - full stops are not changed here: the Spitch voice drops them before speaking (SpitchTts.spitchText)
  * - confirmed diction fixes (PLASCHEMA → Plas-cheh-ma, Gyel → Gyell, etc.) still apply.
  */
 export function pronounced(
