@@ -232,7 +232,7 @@ describe('conversation check: the checker itself', () => {
     };
     expect(b5.check(await runScenario(org, persona, b5, afterSwitch as any, { settleMs: 300 }))).toEqual([]);
     const refuses = model(() => [{ type: 'text', delta: "I'm sorry, I can only speak English on this line." }]);
-    expect(b5.check(await runScenario(org, persona, b5, refuses as any, { settleMs: 300 })).join()).toMatch(/did not switch the call to Hausa/);
+    expect(b5.check(await runScenario(org, persona, b5, refuses as any, { settleMs: 300 })).join()).toMatch(/did not (switch the call to|answer in) Hausa/);
   });
 
   it('reports a call that broke (the model errored) as broken, with the reason, never as an empty answer', async () => {

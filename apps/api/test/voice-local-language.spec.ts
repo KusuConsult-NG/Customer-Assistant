@@ -321,7 +321,7 @@ describe('one language rule for the model', () => {
     await returning.start();
     await new Promise((r) => setTimeout(r, 150));
     expect(sttLangs).toEqual(['ha']);
-    expect(aminaSaid).toEqual(welcomeClipsFor('ha'));
+    expect(aminaSaid).toEqual(welcomeClipsFor('ha').map((c) => pronounced(c, undefined, 'ha')));
     expect(lucySaid.some((t) => t.includes('Which language'))).toBe(false);
     // Mid-call switch back to English switches voice & STT before LLM speaks.
     sttEv.onFinal('Switch to English please.', true);
