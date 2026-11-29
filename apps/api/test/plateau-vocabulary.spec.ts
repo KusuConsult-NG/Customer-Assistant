@@ -33,9 +33,11 @@ describe('the local line (Deepgram)', () => {
     expect(local().getAll('keyterm')).toEqual(localLineRecognitionTerms());
   });
 
-  it('is told every LGA and the Governor\'s full name as one phrase', () => {
+  it('is told every LGA, the Governor\'s full name, and the call languages', () => {
     for (const lga of PLATEAU_LGAS) expect(local().getAll('keyterm')).toContain(lga);
     expect(local().getAll('keyterm')).toContain('Caleb Mutfwang');
+    expect(local().getAll('keyterm')).toContain('Hausa');
+    expect(local().getAll('keyterm')).toContain('Pidgin');
   });
 
   it('is NOT told the community and ward names: boosted, they were heard in ordinary speech', () => {

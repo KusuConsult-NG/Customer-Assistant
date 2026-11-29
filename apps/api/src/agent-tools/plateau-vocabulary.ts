@@ -66,7 +66,7 @@ export const PLATEAU_ORG_WORDS: readonly string[] = ['Plateau', 'Jos', 'PLASCHEM
  * The ElevenLabs agent keeps the full list: its speech engine was not measured.
  */
 export function localLineRecognitionTerms(): string[] {
-  return [...new Set([...PLATEAU_LGAS, 'Caleb Mutfwang', 'Plateau', 'PLASCHEMA', 'SUBEB', 'SEMA'])];
+  return [...new Set([...PLATEAU_LGAS, 'Caleb Mutfwang', 'Plateau', 'PLASCHEMA', 'SUBEB', 'SEMA', 'Hausa', 'Pidgin'])];
 }
 
 /** Every place a caller may name: the 17 LGAs and the communities and wards above, once each. */

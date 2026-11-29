@@ -80,6 +80,8 @@ describe('hearing the choice', () => {
     expect(languageChoice('Hausa')).toBe('ha');
     expect(languageChoice('Hausa, please.')).toBe('ha');
     expect(languageChoice('Housa')).toBe('ha');
+    expect(languageChoice('Also,')).toBe('ha');
+    expect(languageChoice('House please')).toBe('ha');
     expect(languageChoice('Pidgin.')).toBe('pcm');
     expect(languageChoice('Pigeon')).toBe('pcm');
     expect(languageChoice('I prefer Pidgin English')).toBe('pcm');
@@ -94,6 +96,7 @@ describe('hearing the choice', () => {
     expect(languageChoice('I no sabi English well, abeg make we use Pidgin')).toBe('pcm');
     expect(languageChoice('I want to report a broken pipe in my street near the school')).toBeNull();
     expect(languageChoice('I live in Hausa quarters near the market and there is no water')).toBeNull();
+    expect(languageChoice('I also want to report a broken road in Jos South')).toBeNull();
     expect(languageChoice('My name is Amina Dachung and I am calling about my enrolment')).toBeNull();
   });
 
