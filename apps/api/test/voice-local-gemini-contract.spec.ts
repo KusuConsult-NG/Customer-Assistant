@@ -221,4 +221,81 @@ describe('every request to Gemini is one Gemini accepts', () => {
     });
     expect(gem.refusals).toEqual([]);
   }, 30_000);
+
+  // 29 Nov 2026, the deploy's model check against the real Gemini: the Pidgin
+  // call was refused with 400 INVALID_ARGUMENT; the same check passed 9 of 9
+  // times minutes later (Pidgin 3 of 3). The refusal comes and goes, so a
+  // call asks once more before failing over.
+  describe('an intermittent "invalid argument" from Gemini', () => {
+    const refusal = () => new Response(JSON.stringify([{ error: { code: 400, message: 'Request contains an invalid argument.', status: 'INVALID_ARGUMENT' } }]), { status: 400 });
+    const flaky = (refuseFirst: number) => {
+      const gem = fakeGemini();
+      let n = 0;
+      const fetchImpl = (async (url: string, init: any) => {
+        if (JSON.parse(init.body).max_tokens !== 1 && n++ < refuseFirst) return refusal();
+        return (gem.fetchImpl as any)(url, init);
+      }) as typeof fetch;
+      return { ...gem, fetchImpl, count: () => n };
+    };
+    const warn = () => jest.spyOn(console, 'warn').mockImplementation(() => undefined);
+
+    it('refused once: asked again, and the caller hears the answer (no failover)', async () => {
+      const w = warn();
+      try {
+        const g = flaky(1);
+        const out: LlmEvent[] = [];
+        for await (const e of streamChat([{ role: 'system', content: 's' }, { role: 'user', content: 'Abeg, who be the Commissioner?' }], [], new AbortController().signal, g.fetchImpl)) out.push(e);
+        expect(out.length).toBeGreaterThan(0);
+        expect(g.count()).toBe(2);
+        expect(String(w.mock.calls[0]?.[0])).toMatch(/voice_local_llm_retry status=400 model=gemini-3\.8-flash reason=.*INVALID_ARGUMENT/);
+      } finally {
+        w.mockRestore();
+      }
+    });
+
+    it('refused every time: asked exactly twice, then the refusal stands (the call fails over, it does not loop)', async () => {
+      const w = warn();
+      try {
+        const g = flaky(99);
+        const run = async () => {
+          for await (const _ of streamChat([{ role: 'system', content: 's' }, { role: 'user', content: 'Q' }], [], new AbortController().signal, g.fetchImpl)) void _;
+        };
+        await expect(run()).rejects.toThrow(/Language model refused \(HTTP 400\).*invalid argument/);
+        expect(g.count()).toBe(2);
+      } finally {
+        w.mockRestore();
+      }
+    });
+
+    it('other refusals are not retried: a quota or a bad key fails over at once, as before', async () => {
+      for (const [status, body] of [
+        [429, '{"error":{"status":"RESOURCE_EXHAUSTED","message":"quota"}}'],
+        [401, '{"error":{"status":"UNAUTHENTICATED"}}'],
+        [400, '{"error":{"status":"FAILED_PRECONDITION","message":"model turn"}}'],
+      ] as const) {
+        let n = 0;
+        const f = (async () => (n++, new Response(body, { status }))) as unknown as typeof fetch;
+        const run = async () => {
+          for await (const _ of streamChat([{ role: 'system', content: 's' }, { role: 'user', content: 'Q' }], [], new AbortController().signal, f)) void _;
+        };
+        await expect(run()).rejects.toThrow(new RegExp(`HTTP ${status}`));
+        expect({ status, requests: n }).toEqual({ status, requests: 1 });
+      }
+    });
+
+    it('a whole Pidgin call through the real session survives one refusal', async () => {
+      const w = warn();
+      try {
+        const g = flaky(1);
+        const session = await call(g, async (say) => {
+          await say('Pidgin.');
+          await say('Abeg, who be the Commissioner for Information for Plateau?');
+        });
+        expect(session.outcome ?? 'completed').not.toMatch(/fallback|failed/);
+        expect(session.transcript.some((t: any) => t.role === 'agent' && /Kwamishinan|Commissioner|Akwai|Thank you/i.test(t.message) && !/Thank you well well/.test(t.message))).toBe(true);
+      } finally {
+        w.mockRestore();
+      }
+    }, 30_000);
+  });
 });
