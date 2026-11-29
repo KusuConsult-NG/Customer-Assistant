@@ -53,6 +53,14 @@ export function geminiViolations(messages: ChatMessage[], signatures: Map<string
         if (want && JSON.stringify(tc.extra_content) !== JSON.stringify(want)) {
           out.push('Function call is missing a thought_signature in functionCall parts.');
         }
+        try {
+          const parsed = JSON.parse(tc.function?.arguments ?? '');
+          if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+            out.push(`tool call ${tc.id} arguments must be a JSON object`);
+          }
+        } catch {
+          out.push(`tool call ${tc.id} has invalid JSON arguments`);
+        }
       }
     }
   }
@@ -174,7 +182,68 @@ describe('every request to Gemini is one Gemini accepts', () => {
         sig,
       ),
     ).toContain('Function call is missing a thought_signature in functionCall parts.');
+    // 29 Nov 17:41: malformed JSON in a previous tool call's arguments
+    expect(
+      geminiViolations(
+        [
+          sys,
+          { role: 'user', content: 'Q' },
+          { role: 'assistant', content: null, tool_calls: [{ id: 'fc_2', type: 'function', function: { name: 'search-knowledge', arguments: '{"query": "broken' } }] },
+          { role: 'tool', tool_call_id: 'fc_2', content: '{"ok":false,"message":"The arguments were not valid JSON. Try again."}' },
+        ],
+        sig,
+      ),
+    ).toContain('tool call fc_2 has invalid JSON arguments');
   });
+
+  it('29 Nov 17:41 L-ha: malformed JSON in a tool call is sanitized before the retry round so Gemini does not 400', async () => {
+    const signatures = new Map<string, unknown>();
+    const refusals: string[] = [];
+    const requests: ChatMessage[][] = [];
+    let toolAttempts = 0;
+    const fetchImpl = (async (_url: string, init: any) => {
+      const body = JSON.parse(init.body);
+      requests.push(body.messages);
+      const bad = geminiViolations(body.messages, signatures);
+      if (bad.length) {
+        refusals.push(...bad);
+        return new Response(JSON.stringify([{ error: { code: 400, message: bad[0], status: 'INVALID_ARGUMENT' } }]), { status: 400 });
+      }
+      if (body.max_tokens === 1) return sse([{ choices: [{ delta: { content: '.' } }] }]);
+      const last = body.messages[body.messages.length - 1];
+      if (last.role === 'user' && /kwamishin/i.test(String(last.content)) && toolAttempts === 0) {
+        toolAttempts++;
+        const id = 'fc_malformed';
+        const extra = { google: { thought_signature: 'sig-malformed' } };
+        signatures.set(id, extra);
+        return sse([
+          { choices: [{ delta: { tool_calls: [{ index: 0, id, type: 'function', function: { name: 'search-knowledge', arguments: '{"query": "Kwamishinan' } }], extra_content: extra } }] },
+        ]);
+      }
+      if (last.role === 'tool' && String(last.content).includes('not valid JSON')) {
+        toolAttempts++;
+        const id = 'fc_retry_ok';
+        const extra = { google: { thought_signature: 'sig-retry' } };
+        signatures.set(id, extra);
+        return sse([
+          { choices: [{ delta: { tool_calls: [{ index: 0, id, type: 'function', function: { name: 'search-knowledge', arguments: '{"query":"Commissioner for Information"}' } }], extra_content: extra } }] },
+        ]);
+      }
+      if (last.role === 'tool') {
+        return sse([{ choices: [{ delta: { content: 'Kwamishinar Yada Labarai ita ce Rt. Hon. Joyce Lohya Ramnap.' } }] }]);
+      }
+      return sse([{ choices: [{ delta: { content: 'Na gode.' } }] }]);
+    }) as unknown as typeof fetch;
+
+    const session = await call({ fetchImpl, refusals, requests, signatures }, async (say) => {
+      await say('Hausa.');
+      await say('Don Allah, wane ne Kwamishinan Yada Labarai na Jihar Filato?');
+    });
+    expect(refusals).toEqual([]);
+    expect(toolAttempts).toBe(2);
+    expect(session.outcome ?? 'completed').not.toMatch(/fallback|failed/);
+    expect(session.transcript.some((t: any) => t.role === 'agent' && /Joyce Lohya Ramnap/.test(t.message))).toBe(true);
+  }, 30_000);
 
   it('the 11:37 Hausa call: "Hausa." → the line\'s own welcome → a question that needs a lookup', async () => {
     const gem = fakeGemini();
