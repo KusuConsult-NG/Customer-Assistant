@@ -309,6 +309,25 @@ describe('helpers', () => {
     expect(rounds).toBe(1);
   });
 
+  it('an answer named before the search holds the rest of that response, so nothing is said before the answer (30 Nov 2026)', async () => {
+    const { s, say, logs } = await session((m) => {
+      const last = m[m.length - 1];
+      if (last.role === 'tool') return [{ type: 'text', delta: 'The Commissioner for Information and Communication is Rt. Hon. Joyce Lohya Ramnap. Is there anything else?' }];
+      // What the deploy check showed: the answer, an addition and the closing question, all with the search call.
+      return [
+        { type: 'text', delta: 'The Commissioner for Information and Communication is Rt. Hon. Joyce Lohya Ramnap. She also oversees Tourism, Culture and Hospitality. Is there anything else I can help you with?' },
+        call('search-knowledge', { query: 'Commissioner for Information' }),
+      ];
+    }, (name) => (name === 'search-knowledge' ? { ok: true, speak: 'The Commissioner for Information and Communication is Rt. Hon. Joyce Lohya Ramnap.', data: { found: true } } : { ok: true }));
+    await say('Who is the Commissioner for Information?');
+    const heard = s.transcript.filter((t: any) => t.role === 'agent').map((t: any) => t.message).filter(Boolean);
+    // The first thing heard after the opening is the answer from the result.
+    expect(heard[heard.length - 1]).toBe('The Commissioner for Information and Communication is Rt. Hon. Joyce Lohya Ramnap. Is there anything else?');
+    expect(heard.join(' | ')).not.toMatch(/Tourism|Is there anything else I can help you with/);
+    expect(logs).toContain('voice_local_unsearched_office');
+    await s.finish('completed');
+  });
+
   it('a caller may pause 0.8 s before their turn ends, in every language; the server setting still sets it', () => {
     const saved = process.env.LOCAL_VOICE_ENDPOINTING_MS;
     try {

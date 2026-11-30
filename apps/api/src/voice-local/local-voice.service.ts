@@ -25,7 +25,7 @@ import { organizationForDialledNumber } from '../common/dialled-number';
 import { CALL_RECORDING_BUCKET, storageDriver, uploadObject } from '../common/object-storage';
 import { FRAME_BYTES, FrameReader, KIND, encodeFrame, uuidFromPayload } from './audiosocket';
 import { mulawBufferToSlin, warmResampler } from './pcm';
-import { askLanguageEnabled, callOpening, callSystemPrompt, callWelcome, savedCallLanguage } from './call-setup';
+import { askLanguageEnabled, callOpening, callSystemPrompt, callWelcome } from './call-setup';
 import { genderFrom } from './voice-gender';
 import { streamChat, warmPromptCache } from './llm';
 import { deepgramStt, type SttFactory } from './stt';
@@ -402,8 +402,10 @@ export class LocalVoiceService implements OnModuleInit, OnModuleDestroy {
     }
     vars.organization_name ||= org.name;
     const now = new Date();
-    // Returning callers continue in their saved preferred language (Hausa/Pidgin/English)
-    // unless they interrupt or ask to switch mid-call (owner decision, 29 Nov 2026).
+    // Every caller is asked the language at the end of the opening, returning callers too (owner,
+    // 30 Nov 2026: a caller must be able to choose again after the introduction). Starting a
+    // returning caller in their saved language instead also started recognition in it, and a
+    // caller who then spoke English was not heard. The record is still read for how to address them.
     const savedContact = reg.callerNumber
       ? await prisma.contact
           .findFirst({
@@ -412,16 +414,11 @@ export class LocalVoiceService implements OnModuleInit, OnModuleDestroy {
           })
           .catch(() => null)
       : null;
-    const initialLanguage = savedCallLanguage(savedContact?.preferredLanguage) ?? undefined;
     // How the caller was addressed last time (their voice, or their own words); this call's voice may correct it.
     const callerGender = genderFrom((savedContact?.metadata as Record<string, unknown> | null)?.gender) ?? undefined;
-    const askLanguage = askLanguageEnabled() && !initialLanguage;
-    const omitClosingQuestion = initialLanguage === 'ha' || initialLanguage === 'pcm';
-    const systemPrompt = callSystemPrompt(agentOrg, persona, vars, now, { initialLanguage });
-    const opening = callOpening(agentOrg, persona, vars, now, start.conversation_config_override?.agent.first_message, {
-      askLanguage,
-      omitClosingQuestion,
-    });
+    const askLanguage = askLanguageEnabled();
+    const systemPrompt = callSystemPrompt(agentOrg, persona, vars, now);
+    const opening = callOpening(agentOrg, persona, vars, now, start.conversation_config_override?.agent.first_message, { askLanguage });
 
     const speechEngine = this.assistantEngine(persona.gender);
     if (!speechEngine) throw new Error('speech is not configured');
@@ -454,7 +451,6 @@ export class LocalVoiceService implements OnModuleInit, OnModuleDestroy {
         opening,
         personal: [vars.sip_callername].filter(Boolean) as string[],
         askLanguage,
-        initialLanguage,
         callerGender,
         welcome: callWelcome(agentOrg, persona, vars, now, start.conversation_config_override?.agent.first_message),
       },

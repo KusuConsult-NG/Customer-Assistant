@@ -623,6 +623,22 @@ describe('voice-local: a whole call over AudioSocket', () => {
       }
       expect(said).toMatch(/Which language would you prefer: English, Hausa, or Pidgin\?[\s\S]*English\.[\s\S]*How may I help you today\?/);
 
+      // A returning caller whose saved language is Hausa is still asked (owner, 30 Nov 2026): recognition
+      // starts in English, and the caller can choose English this time and be heard.
+      await prisma.contact.create({ data: { organizationId: tenant.orgId, phoneNumber: '+2348031110055', fullName: 'Ladi Gyang', preferredLanguage: 'Hausa' } });
+      const savedHausaCall = await call('+2348031110055', 'English.', async () => {
+        await until(() => logged.some((l) => l.startsWith('voice_local_language_answer')), 5_000);
+        await new Promise((r) => setTimeout(r, 600));
+        expect(sttLanguages).toEqual(['en']);
+        expect(logged.some((l) => l.startsWith('voice_local_language_switched'))).toBe(false);
+      });
+      let savedHeard = '';
+      for (let i = 0; i < 100 && !savedHeard.includes('Which language'); i++) {
+        savedHeard = (await prisma.callLog.findUnique({ where: { callSid: `local-${savedHausaCall}` } }))?.transcript ?? '';
+        if (!savedHeard.includes('Which language')) await new Promise((r) => setTimeout(r, 100));
+      }
+      expect(savedHeard.split('\n')[0]).toContain('Which language would you prefer: English, Hausa, or Pidgin?');
+
       await call('+2348031110054', 'I want to report a broken pipe in my street near the school.', async () => {
         await until(() => calls.length === 1, 5_000);
         // Not a choice: answered as the caller's first words, in English, with no note.

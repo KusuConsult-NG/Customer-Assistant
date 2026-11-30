@@ -923,22 +923,25 @@ export class VoiceSession {
     // Kick off STT hot-swap in parallel: switchCallLanguage sets activeLanguage
     // synchronously before its first await, so activeVoice() already selects Amina for Hausa.
     const switching = lang !== 'en' ? this.switchCallLanguage(lang) : null;
-    const welcome = welcomeFor(lang, this.setup.welcome);
+    // A returning caller is welcomed back by name, with the location check, in the language they
+    // chose (welcomeBackFor); anyone else gets the general welcome in it.
+    const back = lang === 'en' ? null : welcomeBackFor(this.setup.welcome, lang);
+    const welcome = back ? back.text : welcomeFor(lang, this.setup.welcome);
     if (lang !== 'en') {
       this.messages.push({ role: 'user', content: `[The caller chose ${name} for this call. Reply only in ${name} from now on.]` });
     }
     this.messages.push({ role: 'user', content: said });
     this.messages.push({ role: 'assistant', content: welcome });
     this.transcript.push({ role: 'agent', message: welcome, atSecs: this.secs() });
-    // Hausa: the owner's recording of these words (hausa-welcome.ts), when it is on disk.
-    const recorded = lang === 'ha' ? this.deps.hausaWelcome ?? null : null;
+    // Hausa: the owner's recording of the general welcome (hausa-welcome.ts), when it is on disk.
+    const recorded = lang === 'ha' && (!back || back.general) ? this.deps.hausaWelcome ?? null : null;
     if (recorded) {
       if (!this.outcome) this.enqueue(forPlayback(recorded));
       if (switching) await switching;
       return;
     }
     try {
-      const parts = welcomeClipsFor(lang, this.setup.welcome);
+      const parts = back && !back.general ? clipSentences(back.text) : welcomeClipsFor(lang, this.setup.welcome);
       for (let i = 0; i < parts.length; i++) {
         const r = await this.activeVoice().speak(pronounced(parts[i], undefined, lang), { personal: this.setup.personal });
         if (this.outcome) break;
@@ -1104,6 +1107,11 @@ export class VoiceSession {
         const held: string[] = [];
         const heldOffice: string[] = [];
         const heldFacts: string[] = [];
+        // Once an answer naming an office-holder is held (said before searching), the rest of the response is not spoken either: on 30 Nov
+        // 2026 the answer was held (named before the search) while what came after it ("She also
+        // oversees Tourism…", "Is there anything else…?") was spoken, BEFORE the answer.
+        let holdRest = false;
+        const heldAfter: string[] = [];
         const spokenParts: string[] = [];
         // Earlier in the call: what the caller and the agent said (the caller's LGA, their name…) and this
         // call's own values (the caller's number, the date), never the agency's instructions.
@@ -1115,9 +1123,16 @@ export class VoiceSession {
         const emit = (raw: string) => {
           // After a filler, the reply does not open with the same "Thank you." again.
           const sentence = this.fillersSaid.length && !this.spokenThisTurn && !spokenParts.length && (this.ackPlayedThisTurn || this.lookupLinePlayedThisTurn) ? withoutEchoedAck(raw) : raw;
+          if (holdRest) {
+            heldAfter.push(sentence);
+            return;
+          }
           const extra = searched ? unbackedFacts(sentence, searchText, earlier) : null;
-          if (!searched && isOfficeClaim(sentence)) heldOffice.push(sentence);
-          else if (extra) {
+          if (!searched && isOfficeClaim(sentence)) {
+            heldOffice.push(sentence);
+            holdRest = true;
+          } else if (extra) {
+            // Only the added sentence: the answer before it was already spoken, and the question after it still is.
             heldFacts.push(sentence);
             this.deps.log('voice_local_unbacked_fact', { facts: extra.slice(0, 8) });
           } else if (!wrote && isSaveClaim(sentence)) held.push(sentence);
@@ -1193,7 +1208,7 @@ export class VoiceSession {
         if (heldOffice.length) {
           // Never heard: who holds an office, said without searching. If the
           // search came in this same round, the answer follows from its result.
-          this.deps.log('voice_local_unsearched_office', { held: heldOffice.join(' ').slice(0, 300), searched });
+          this.deps.log('voice_local_unsearched_office', { held: heldOffice.join(' ').slice(0, 300), searched, heldAfter: heldAfter.length });
           if (!searched && !officeCorrected && !calls.length && !abort.signal.aborted) {
             officeCorrected = true;
             this.messages.push({ role: 'user', content: UNSEARCHED_OFFICE_NOTE });
