@@ -3,6 +3,7 @@ Also known as: Ministry of Information
 
 ## Current Leadership
 - **Commissioner for Information and Communication (also oversees Tourism, Culture and Hospitality)**: Right Honourable Joyce Lohya Ramnap, mni (as of August 2026)
+- **Permanent Secretary**: Mr. Nanman Jonah Kparbong (as of 2026)
 
 ## About the Commissioner
 - Sworn in on **February 4, 2025** by Governor Caleb Manasseh Mutfwang; former Deputy Speaker of the Plateau State House of Assembly and the second female Commissioner to lead the Ministry.

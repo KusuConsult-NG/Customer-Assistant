@@ -3,6 +3,7 @@ Also known as: Ministry of Youth Development, Ministry of Youth and Sports, Mini
 
 ## Current Leadership
 - **Commissioner for Youth and Sports Development**: Comr. Prince Miaphen (as of August 2026)
+- **Permanent Secretary**: Tiemsan Kenneth Buenyen (as of 2026)
 
 ## Past Leadership & Administrative History
 - **Former Commissioner**: Mr. Bashir Lawandi Datti (August 2023 – February 2025 (reassigned to Water Resources))

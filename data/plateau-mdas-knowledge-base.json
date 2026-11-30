@@ -245,7 +245,9 @@
     "currentLeadership": {
       "position": "Commissioner for Education",
       "name": "Prof. Gloria Samuel Karuri",
-      "asOf": "August 2026"
+      "asOf": "August 2026",
+      "permanentSecretary": "Mr. Freeman Nanbol Kum",
+      "permanentSecretaryAsOf": "2026"
     },
     "pastLeadership": [
       {
@@ -582,7 +584,9 @@
     "currentLeadership": {
       "position": "Commissioner for Housing and Urban Development",
       "name": "Hon. Sylvester Dongtoe",
-      "asOf": "August 2026"
+      "asOf": "August 2026",
+      "permanentSecretary": "Mrs. Keziah Ishaya Dung",
+      "permanentSecretaryAsOf": "2026"
     },
     "pastLeadership": [
       {
@@ -701,7 +705,9 @@
     "currentLeadership": {
       "position": "Commissioner for Information and Communication (also oversees Tourism, Culture and Hospitality)",
       "name": "Right Honourable Joyce Lohya Ramnap, mni",
-      "asOf": "August 2026"
+      "asOf": "August 2026",
+      "permanentSecretary": "Mr. Nanman Jonah Kparbong",
+      "permanentSecretaryAsOf": "2026"
     },
     "pastLeadership": [
       {
@@ -791,7 +797,9 @@
     "currentLeadership": {
       "position": "Attorney-General and Commissioner for Justice",
       "name": "Barr. Philemon Audu Daffi, SAN",
-      "asOf": "August 2026"
+      "asOf": "August 2026",
+      "permanentSecretary": "Joel Tahvan, Esq. (Solicitor-General and Permanent Secretary)",
+      "permanentSecretaryAsOf": "2026"
     },
     "pastLeadership": [
       {
@@ -871,7 +879,9 @@
     "currentLeadership": {
       "position": "Commissioner for Lands, Survey and Town Planning",
       "name": "Hon. Peter I. Gwom",
-      "asOf": "August 2026"
+      "asOf": "August 2026",
+      "permanentSecretary": "Samuel Aliyu Tsoho",
+      "permanentSecretaryAsOf": "2026"
     },
     "pastLeadership": [
       {
@@ -1013,7 +1023,9 @@
     "currentLeadership": {
       "position": "Commissioner for Local Government and Chieftaincy Affairs",
       "name": "Hon. Ephraim Usman",
-      "asOf": "August 2026"
+      "asOf": "August 2026",
+      "permanentSecretary": "Yakubu Ishaya Mallo",
+      "permanentSecretaryAsOf": "2026"
     },
     "pastLeadership": [
       {
@@ -1083,7 +1095,9 @@
     "currentLeadership": {
       "position": "Commissioner for Science and Technology",
       "name": "Hon. Nyalum M. Salihu",
-      "asOf": "August 2026"
+      "asOf": "August 2026",
+      "permanentSecretary": "Mr. Lamba Peter Bot",
+      "permanentSecretaryAsOf": "2026"
     },
     "pastLeadership": [
       {
@@ -1160,7 +1174,9 @@
     "currentLeadership": {
       "position": "Commissioner overseeing Tourism, Culture and Hospitality (also Commissioner for Information)",
       "name": "Right Honourable Joyce Lohya Ramnap, mni",
-      "asOf": "August 2026"
+      "asOf": "August 2026",
+      "permanentSecretary": "Nyam M. Agwom",
+      "permanentSecretaryAsOf": "2026"
     },
     "pastLeadership": [
       {
@@ -1308,7 +1324,9 @@
     "currentLeadership": {
       "position": "Commissioner for Water Resources and Energy",
       "name": "Hon. Bashir Lawandi Datti",
-      "asOf": "August 2026"
+      "asOf": "August 2026",
+      "permanentSecretary": "Mr. Lohnan Vongjen Gambo",
+      "permanentSecretaryAsOf": "2026"
     },
     "pastLeadership": [
       {
@@ -1383,7 +1401,9 @@
     "currentLeadership": {
       "position": "Commissioner for Women Affairs",
       "name": "Mrs. Caroline Panglang Dafur",
-      "asOf": "August 2026"
+      "asOf": "August 2026",
+      "permanentSecretary": "Rebecca Shasset",
+      "permanentSecretaryAsOf": "2026"
     },
     "pastLeadership": [
       {
@@ -1529,7 +1549,9 @@
     "currentLeadership": {
       "position": "Commissioner for Youth and Sports Development",
       "name": "Comr. Prince Miaphen",
-      "asOf": "August 2026"
+      "asOf": "August 2026",
+      "permanentSecretary": "Tiemsan Kenneth Buenyen",
+      "permanentSecretaryAsOf": "2026"
     },
     "pastLeadership": [
       {
@@ -1686,7 +1708,9 @@
     "currentLeadership": {
       "position": "Head of Civil Service",
       "name": "Mr. Stephen Pam Gadong",
-      "asOf": "July 2026"
+      "asOf": "July 2026",
+      "permanentSecretary": "John Danjuma Damenkyap (Permanent Secretary, General Administration)",
+      "permanentSecretaryAsOf": "2026"
     },
     "pastLeadership": [
       {
