@@ -248,7 +248,11 @@ export const TOOL_FILLER_MS = 1_500;
  * model saying its own, which the varied, never-repeated lines replace.
  * LOCAL_VOICE_ACK_AFTER_MS=0 switches them off.
  */
-export const ACK_AFTER_MS = 350;
+export const ACK_AFTER_MS = 1_500;
+/** The acknowledgement is not played while the caller made sound this recently (they are still talking). */
+export const ACK_QUIET_MS = 600;
+/** Words timed this much before an end-of-turn result belong to an earlier turn (endpoint_ms only). */
+const STALE_WORDS_MS = 2_000;
 function ackAfterMs(): number {
   const raw = process.env.LOCAL_VOICE_ACK_AFTER_MS?.trim();
   if (raw === '0' || raw === 'off' || raw === 'false') return 0;
@@ -443,6 +447,12 @@ export class VoiceSession {
   private ackPlayedThisTurn = false;
   private holdTimer: NodeJS.Timeout | null = null;
   private lookupLinePlayedThisTurn = false;
+  /**
+   * A filler has played and no answer has been heard since. A reply that is restarted because the caller carried
+   * on, or talked over the filler, is the same wait for the caller: 30 Nov 2026, one caller turn restarted three
+   * times and four fillers played in 24 s. Cleared when the caller hears the answer's first words.
+   */
+  private fillerAwaitingAnswer = false;
   /** Every filler said in this call, in order: none is repeated (fillers.ts). */
   private fillersSaid: string[] = [];
   /** False once the caller has mentioned distress: from then on, plain acknowledgements only. */
@@ -769,6 +779,9 @@ export class VoiceSession {
       // The end-of-turn result comes AFTER recognition's own silence wait, so
       // it is not when the caller stopped; segments within the turn are.
       if (!endOfTurn) this.lastWordsAt = this.now();
+      // Hausa recognition often sends no words before the end of the turn, so the last words timed were from an
+      // earlier turn (30 Nov 2026: endpoint_ms 11381 for a 1.5 s wait). The caller stopped silenceMs ago.
+      else if (silenceMs != null && this.now() - this.lastWordsAt > silenceMs + STALE_WORDS_MS) this.lastWordsAt = this.now() - silenceMs;
       this.lastCallerSpeech = this.now();
       this.lastActivity = this.now();
     }
@@ -806,7 +819,8 @@ export class VoiceSession {
     // as for a number being read out. 30 Nov 2026: in 6 hours, 18 turns were ended while the caller had
     // more to say and 15 times they were still talking when the agent began (the complaint: it "interjects").
     const unfinishedWait = unfinishedPatienceMs();
-    if (unfinishedWait > 0 && !this.inGreeting() && !this.awaitingLanguage && soundsUnfinished(heard)) {
+    const hausaYes = this.activeLanguage === 'ha' && hausaShortYes(heard);
+    if (unfinishedWait > 0 && !this.inGreeting() && !this.awaitingLanguage && !hausaYes && soundsUnfinished(heard)) {
       const quietFor = this.now() - this.lastCallerSpeech;
       if (quietFor < unfinishedWait - 20) {
         if (this.patienceTimer) clearTimeout(this.patienceTimer);
@@ -1055,7 +1069,7 @@ export class VoiceSession {
       // fillers on most replies). When on: one line, never after another filler in the same turn.
       this.holdTimer = setTimeout(() => {
         this.holdTimer = null;
-        if (this.turnFirstAudio || this.outcome || this.playQueue.length || this.lookupLinePlayedThisTurn || this.ackPlayedThisTurn || !this.responding) return;
+        if (this.turnFirstAudio || this.outcome || this.playQueue.length || this.lookupLinePlayedThisTurn || this.ackPlayedThisTurn || this.fillerAwaitingAnswer || !this.responding) return;
         if (this.inGreeting()) return;
         const text = this.playFiller(holdPool(this.activeLanguage));
         if (text) this.deps.log('voice_local_hold_line', { text, ms: this.now() - this.turnStartedAt });
@@ -1067,8 +1081,10 @@ export class VoiceSession {
     if (delay <= 0) return;
     this.ackTimer = setTimeout(() => {
       this.ackTimer = null;
-      if (this.turnFirstAudio || this.outcome || this.playQueue.length || this.ackPlayedThisTurn) return;
+      if (this.turnFirstAudio || this.outcome || this.playQueue.length || this.ackPlayedThisTurn || this.fillerAwaitingAnswer) return;
       if (this.inGreeting()) return;
+      // Still making sound: they have not finished, and a filler now talks over them.
+      if (this.lastLoudAt && this.now() - this.lastLoudAt < ACK_QUIET_MS) return;
       const text = this.playFiller(ackPool(this.calm, this.activeLanguage));
       if (!text) return;
       this.ackPlayedThisTurn = true;
@@ -1088,6 +1104,7 @@ export class VoiceSession {
     const clip = text ? voice.peek(text) : null;
     if (!text || !clip) return null;
     this.fillersSaid.push(text);
+    this.fillerAwaitingAnswer = true;
     this.enqueue(forPlayback(clip));
     // A breath between the filler and the reply that follows it.
     this.enqueue(silence(this.sentenceGapMs()));
@@ -1153,12 +1170,27 @@ export class VoiceSession {
     // What this reply's searches returned: the only facts its answer may state.
     let searchText = '';
     let factCorrected = false;
+    // A reply restarted because the caller carried on keeps what this turn's searches returned (30 Nov 2026: after a
+    // restart, the right Commissioner was held as "not searched" though two searches had run, and the caller waited 24 s).
+    const earlier = searchesSince(this.messages, this.turnUserMessage);
+    if (earlier) {
+      searched = true;
+      searchText += ` ${earlier}`;
+    }
     try {
       // A question the State's records may answer: the line searches with the caller's own words and gives the
       // model the result with the question, so it answers in ONE call. 30 Nov 2026: such turns took two model
       // calls in a row (about 2.5 s each: decide to search, then answer), 6-10 s in all, and callers repeated
       // themselves. Only a result that found something is given; otherwise the model searches as before.
-      if (prefetchSearchEnabled() && this.messages[this.messages.length - 1]?.role === 'user') {
+      // Hausa "Eh" / "I" (yes), written by recognition as "Er?": the model took it for confusion and asked again.
+      const lastMsg = this.messages[this.messages.length - 1];
+      if (this.activeLanguage === 'ha' && lastMsg?.role === 'user' && typeof lastMsg.content === 'string' && !lastMsg.content.startsWith('[')) {
+        if (hausaShortYes(lastMsg.content) && /\?/.test(lastAgentWords(this.messages))) {
+          this.messages.push({ role: 'user', content: hausaYesNote(lastMsg.content) });
+          this.deps.log('voice_local_hausa_yes', { heard: lastMsg.content.slice(0, 20) });
+        }
+      }
+      if (!searched && prefetchSearchEnabled() && this.messages[this.messages.length - 1]?.role === 'user') {
         const words = lastCallerWords(this.messages);
         if (asksForInformation(words)) {
           const started = this.now();
@@ -1459,7 +1491,7 @@ export class VoiceSession {
       const filler =
         ackAfterMs() > 0
           ? setTimeout(() => {
-              if (this.lookupLinePlayedThisTurn || signal.aborted || this.playQueue.length > 0) return;
+              if (this.lookupLinePlayedThisTurn || this.fillerAwaitingAnswer || signal.aborted || this.playQueue.length > 0) return;
               const text = this.playFiller(lookupPool(this.activeLanguage));
               if (text) {
                 this.lookupLinePlayedThisTurn = true;
@@ -1512,6 +1544,7 @@ export class VoiceSession {
     // A pause before every sentence but the reply's first, so the voice breathes.
     if (this.spokenThisTurn) this.enqueue(silence(clause ? CLAUSE_GAP_MS : this.sentenceGapMs()));
     this.spokenThisTurn += (this.spokenThisTurn ? ' ' : '') + text;
+    this.fillerAwaitingAnswer = false;
     if (this.turnStartedAt && !this.turnFirstAudio) {
       this.turnFirstAudio = this.now();
       // Where the wait went: recognition deciding the caller had finished
@@ -2104,6 +2137,42 @@ export function holdAfterMs(): number {
 }
 
 /**
+ * What the searches since the caller's message returned: the line's own
+ * search (PREFETCHED_SEARCH_NOTE) and the model's search-knowledge results.
+ * Empty when none ran.
+ */
+export function searchesSince(messages: ChatMessage[], from: number): string {
+  if (from < 0) return '';
+  const searchIds = new Set<string>();
+  let text = '';
+  for (let i = from; i < messages.length; i++) {
+    const m: any = messages[i];
+    if (m.role === 'user' && typeof m.content === 'string' && m.content.startsWith(PREFETCHED_SEARCH_NOTE)) text += ` ${m.content.slice(PREFETCHED_SEARCH_NOTE.length)}`;
+    if (m.role === 'assistant' && Array.isArray(m.tool_calls)) {
+      for (const c of m.tool_calls) if (c?.function?.name === 'search-knowledge') searchIds.add(c.id);
+    }
+    if (m.role === 'tool' && searchIds.has(m.tool_call_id)) text += ` ${m.content}`;
+  }
+  return text.trim();
+}
+
+/**
+ * A short Hausa yes: "Eh", "Ee", "I", "Iya", "Na'am", "Haka ne", "To", "Yauwa",
+ * as recognition writes them ("Er?", "Eh.", "E."). Never "A'a" (no).
+ */
+const HAUSA_YES = /^(e+h*|e+r+|ehe+|ehn+|i+|iya|na'?am|haka( ne)?|ai haka ne|to+h?|yau?wa|yawwa)$/;
+export function hausaShortYes(said: string): boolean {
+  const t = said.toLowerCase().replace(/[^a-z' ]+/g, ' ').replace(/\s+/g, ' ').trim();
+  return t !== '' && HAUSA_YES.test(t);
+}
+export function hausaYesNote(heard: string): string {
+  return (
+    `[Note from the system, not the caller: recognition wrote "${heard.trim().slice(0, 20)}". In Hausa a short "Eh", "Ee" or "I" means yes. ` +
+    'Take it as yes to your question and carry on. Do not ask whether they can hear you, and do not ask the same question again.]'
+  );
+}
+
+/**
  * Whether the caller is asking for information (and the line should search
  * for it before the model answers): a question mark from recognition, or a
  * question word, in English, Hausa or Pidgin.
@@ -2114,7 +2183,8 @@ export function asksForInformation(said: string): boolean {
   if (!t) return false;
   // "Hello?", "Can you hear me?": a check on the line, not a question for the records.
   if (repeatOrCheckIn(t, '') === 'repeat') return false;
-  return /\?\s*$/.test(t) || INFO_WORDS.test(t);
+  // A question mark alone ("Er?", "Huh?") is not enough: recognition adds one to a short sound.
+  return (/\?\s*$/.test(t) && t.split(/\s+/).length >= 3) || INFO_WORDS.test(t);
 }
 
 /** The search the line makes before the model answers is given up after this long (the model then searches itself). */

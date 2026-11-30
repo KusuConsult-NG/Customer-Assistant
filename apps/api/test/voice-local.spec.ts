@@ -436,7 +436,7 @@ describe('voice-local: a whole call over AudioSocket', () => {
     let n = 0;
     voice.llm = async function* (): AsyncGenerator<LlmEvent> {
       n++;
-      if (slow) await new Promise((r) => setTimeout(r, 1_300));
+      if (slow) await new Promise((r) => setTimeout(r, 2_200)); // slower than ACK_AFTER_MS (1.5 s)
       yield { type: 'text', delta: `Thank you. Which ward is number ${n} in?` };
     };
     const acks = () => logged.filter((l) => l.startsWith('voice_local_ack')).map((l) => JSON.parse(l.replace(/^[^{]*/, '')).text as string);
