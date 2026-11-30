@@ -93,9 +93,11 @@ export function endpointingMs(): number {
  * 1000 ms is the least Deepgram accepts (was 1200). LOCAL_VOICE_UTTERANCE_END_MS
  * sets it, 1000–3000.
  */
+/** Was 1,000: on 30 Nov 2026 most turns ended on it while callers were pausing 1–1.7 s mid-thought. */
+export const UTTERANCE_END_MS = 1_500;
 export function utteranceEndMs(): number {
-  const n = Number(process.env.LOCAL_VOICE_UTTERANCE_END_MS?.trim() || 1000);
-  return Number.isFinite(n) ? Math.min(3_000, Math.max(1_000, Math.round(n))) : 1_000;
+  const n = Number(process.env.LOCAL_VOICE_UTTERANCE_END_MS?.trim() || UTTERANCE_END_MS);
+  return Number.isFinite(n) ? Math.min(3_000, Math.max(1_000, Math.round(n))) : UTTERANCE_END_MS;
 }
 
 /** Silence Deepgram had heard after the last word: the audio window's end minus that word's end, in ms. */

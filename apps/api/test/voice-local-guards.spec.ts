@@ -6,7 +6,7 @@
  */
 import type { ChatMessage, LlmEvent, ToolCall } from '../src/voice-local/llm';
 import { CachedSpeech } from '../src/voice-local/tts';
-import { deepgramUrl, endpointingMs, ENDPOINTING_MS } from '../src/voice-local/stt';
+import { deepgramUrl, endpointingMs, ENDPOINTING_MS, utteranceEndMs, UTTERANCE_END_MS } from '../src/voice-local/stt';
 import {
   agentWordsBeforeCaller,
   digitsSpoken,
@@ -19,6 +19,8 @@ import {
   lgaNamed,
   readBackGuard,
   spellingPatienceMs,
+  soundsUnfinished,
+  unfinishedPatienceMs,
   stillSpelling,
   unconfirmedReport,
   VoiceSession,
@@ -470,6 +472,79 @@ describe('the script sent per call', () => {
 
   it('asks for the spoken reply in the same response as a save', () => {
     expect(prompt('new')).toMatch(/write your spoken reply \(your thanks and your next question\) in the SAME response as the save, never a save on its own/);
+  });
+});
+
+describe('a caller who stops mid-sentence is not cut in on (30 Nov 2026: "the agent still interjects")', () => {
+  it('knows a sentence that stops on a word sentences do not end on, in English, Hausa and Pidgin', () => {
+    for (const t of ['My road is bad because', 'I am calling about my', 'There is no water and', 'Hanyar mu ta lalace saboda', 'Ina kira game da', 'The thing wey', 'I wan tell you sey', 'Um, I want to report, uh']) {
+      expect({ t, unfinished: soundsUnfinished(t) }).toEqual({ t, unfinished: true });
+    }
+    for (const t of ['Jos North.', 'Yes.', 'My road is bad.', 'There is no water in Rantya', 'Hausa', 'Na gode.', 'English please', 'Where is it?', 'I came because of it.']) {
+      expect({ t, unfinished: soundsUnfinished(t) }).toEqual({ t, unfinished: false });
+    }
+  });
+
+  it('the waits are server settings: 1.5 s for the rest of a sentence, 1.5 s without words before a turn ends', () => {
+    const saved = { u: process.env.LOCAL_VOICE_UNFINISHED_PATIENCE_MS, e: process.env.LOCAL_VOICE_UTTERANCE_END_MS };
+    try {
+      delete process.env.LOCAL_VOICE_UNFINISHED_PATIENCE_MS;
+      delete process.env.LOCAL_VOICE_UTTERANCE_END_MS;
+      expect(unfinishedPatienceMs()).toBe(1_500);
+      expect(UTTERANCE_END_MS).toBe(1_500);
+      expect(utteranceEndMs()).toBe(1_500);
+      expect(new URL(deepgramUrl('en')).searchParams.get('utterance_end_ms')).toBe('1500');
+      process.env.LOCAL_VOICE_UNFINISHED_PATIENCE_MS = '0';
+      expect(unfinishedPatienceMs()).toBe(0);
+      process.env.LOCAL_VOICE_UNFINISHED_PATIENCE_MS = 'nonsense';
+      expect(unfinishedPatienceMs()).toBe(1_500);
+    } finally {
+      if (saved.u === undefined) delete process.env.LOCAL_VOICE_UNFINISHED_PATIENCE_MS;
+      else process.env.LOCAL_VOICE_UNFINISHED_PATIENCE_MS = saved.u;
+      if (saved.e === undefined) delete process.env.LOCAL_VOICE_UTTERANCE_END_MS;
+      else process.env.LOCAL_VOICE_UTTERANCE_END_MS = saved.e;
+    }
+  });
+
+  const echo = (m: ChatMessage[]) => [{ type: 'text' as const, delta: `You said: ${lastUser(m)}` }];
+
+  it('waits through a pause after "because", and answers the whole sentence once', async () => {
+    const t = await session(echo);
+    const before = t.modelCalls();
+    t.stt().onInterim('my road is bad because');
+    t.stt().onFinal('My road is bad because', true);
+    await new Promise((r) => setTimeout(r, 900)); // the caller pauses to think
+    expect(t.modelCalls()).toBe(before); // not answered yet
+    t.stt().onInterim('of the rain');
+    t.stt().onFinal('of the rain.', true); // finished: answered at once
+    await new Promise((r) => setTimeout(r, 300));
+    expect(t.modelCalls()).toBe(before + 1);
+    expect(lastUser(t.messages())).toBe('My road is bad because of the rain.');
+    expect(t.s.hearing.bargeIns).toBe(0);
+    await t.s.finish('completed');
+  });
+
+  it('a finished sentence is answered without any extra wait', async () => {
+    const t = await session(echo);
+    const before = t.modelCalls();
+    const at = Date.now();
+    t.stt().onFinal('My road is bad.', true);
+    while (Date.now() - at < 1_000 && t.modelCalls() === before) await new Promise((r) => setTimeout(r, 10));
+    expect(t.modelCalls()).toBe(before + 1);
+    expect(Date.now() - at).toBeLessThan(500);
+    await t.s.finish('completed');
+  });
+
+  it('a caller who never finishes the sentence is answered after the wait, not left in silence', async () => {
+    const t = await session(echo);
+    const before = t.modelCalls();
+    const at = Date.now();
+    t.stt().onFinal('I am calling about my', true);
+    while (Date.now() - at < 4_000 && t.modelCalls() === before) await new Promise((r) => setTimeout(r, 20));
+    expect(t.modelCalls()).toBe(before + 1);
+    expect(Date.now() - at).toBeGreaterThanOrEqual(1_300);
+    expect(t.logs).toContain('voice_local_unfinished_wait');
+    await t.s.finish('completed');
   });
 });
 

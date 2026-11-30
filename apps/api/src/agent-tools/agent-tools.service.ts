@@ -195,7 +195,9 @@ function isSlotClash(err: unknown): boolean {
  * enough for the State's longest lists (the 14-event lineup is about 2,000
  * characters); relevantPassage still keeps only the lines that answer.
  */
-export const SEARCH_KNOWLEDGE_PASSAGE_CHARS = 4_000;
+// Was 4,000: the 30 Nov 2026 lineup (each event with its theme and venues) came within 160
+// characters of it, and a little more detail would cut "what events are on" off part-way.
+export const SEARCH_KNOWLEDGE_PASSAGE_CHARS = 8_000;
 
 /** A matched document this short (in chunks) is read whole; the WhatsApp engine uses the same limit. */
 const WHOLE_DOCUMENT_MAX_CHUNKS = 12;

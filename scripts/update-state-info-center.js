@@ -179,7 +179,7 @@ const PERSONA_LEADERSHIP = [
   ...Object.entries(VERIFIED.leaders)
     .filter(([abbr]) => !['OSGS', 'OHCS'].includes(abbr)) // already among the principal officers
     .map(([abbr, l]) => `- ${l.position}${/^Commissioner|^Attorney-General/.test(l.position) ? '' : ` (${abbr})`}: ${l.name} (as of ${l.asOf}).`),
-  '- For ANY office not listed here (a Deputy Speaker, a Permanent Secretary, an agency head), say plainly that the name is not confirmed in our records and give the office\'s contact details. NEVER guess or recall a name from memory.',
+  '- For ANY office not listed here (a Permanent Secretary, an agency head), say plainly that the name is not confirmed in our records and give the office\'s contact details. NEVER guess or recall a name from memory.',
 ].join('\n');
 
 const STATE_PERSONA_PROMPT = `You are {{representative_name}}, the official AI virtual assistant of the Plateau State Government Citizen Contact Centre with the Ministry of Information, serving citizens and visitors of Plateau State on behalf of the Plateau State Government, the Ministry of Information and Communication, and all 58 Ministries, Departments, and Agencies (MDAs).
