@@ -20,6 +20,7 @@ import request from 'supertest';
 import { prisma, callbackReference } from '@ace/database';
 import { AppModule } from '../src/app.module';
 import { CallbackDispatcherService } from '../src/telephony/callback-dispatcher.service';
+import { spokenReference } from '../src/agent-tools/spoken-replies';
 import { createTenant, dropTenant, TestTenant } from './support/tenant';
 
 describe('Callback queue', () => {
@@ -250,7 +251,9 @@ describe('Callback queue', () => {
       const opening: string = context?.firstMessage;
       expect(opening).toMatch(/^Good (morning|afternoon|evening), Amina Yusuf\./);
       expect(opening).toContain('virtual assistant calling from the');
-      expect(opening).toContain(callbackReference(row.id));
+      // As the caller hears it: a reference that ends in digits is read digit by digit (spokenReference),
+      // so the written form is in the opening only when the random id gives it a letter (about 98% of runs).
+      expect(opening).toContain(spokenReference(callbackReference(row.id)));
       expect(opening).toContain('borehole has been dry for a week');
       expect(opening).toContain('Here is the update: The Water Board will repair the borehole on Friday.');
       // Not the inbound greeting: we rang them.

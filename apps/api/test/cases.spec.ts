@@ -174,6 +174,16 @@ describe('Cases and MDA referrals', () => {
       const ownerView = await as('owner', 'get', `/api/cases/${ids.misconduct}`).expect(200);
       expect(ownerView.body.contact.phoneNumber).toMatch(/^\+234/);
       await as('agent2', 'get', `/api/cases/${ids.misconduct}`).expect(404);
+
+      // How to address the caller reaches the screen; the rest of the contact's record does not,
+      // and a withheld reporter stays withheld.
+      await prisma.contact.update({ where: { id: ownerView.body.contactId }, data: { metadata: { gender: 'female', genderSource: 'voice', alternativePhone: '+2348000000001' } } });
+      const addressed = await as('owner', 'get', `/api/cases/${ids.misconduct}`).expect(200);
+      expect(addressed.body.contact.addressAs).toBe('Madam');
+      expect(addressed.body.contact.metadata).toBeUndefined();
+      expect(JSON.stringify(addressed.body)).not.toContain('+2348000000001');
+      const stillWithheld = await as('agent', 'get', `/api/cases/${ids.misconduct}`).expect(200);
+      expect(stillWithheld.body.contact).toEqual({ id: null, fullName: 'Anonymous reporter', phoneNumber: null, email: null });
     });
 
     it('gives an MDA liaison only the cases referred to their MDA, and no way to move them', async () => {

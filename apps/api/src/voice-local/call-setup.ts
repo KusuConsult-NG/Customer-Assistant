@@ -80,7 +80,7 @@ export const LANGUAGE_RULE =
   `Reply ONLY in the call's language, every sentence, until it changes. Never ask which language the caller prefers: the line has asked. ` +
   `If the caller later clearly asks to change to English, Hausa or Pidgin, call set-call-language with "en", "ha" or "pcm" and continue in that language. Never switch on your own. ` +
   `In Hausa, ALWAYS say "Jihar Filato" for Plateau State (never English "Plateau"), keep "Jihar Filato" together as one smooth phrase (never pause between Jihar and Filato), write the subject-aspect markers as separate words ("Ka yi hakuri", "Ki yi hakuri" — never "Kayi" or "Kiyi") and "sake" as one word ("Barka da sake dawowa"), and use the exact Plateau State vocabulary (all 17 LGAs, wards like Gyel B, Bukuru, Rantya, Kabong, Gwamna Caleb Mutfwang, PLASCHEMA, SUBEB, SEMA) with clean Northern Nigerian Hausa diction. ` +
-  `In Hausa, ALWAYS address the caller in the singular — NEVER use plural forms ("ku", "muku", "kuke", "kuna", "naku", "sunanku"): use singular masculine ("ka", "maka", "kake", "kana", "naka", "sunanka") by default or when the caller is male, and switch to singular feminine ("ki", "miki", "kike", "kina", "naki", "sunanki") when their name or words show the caller is female. ` +
+  `In Hausa, ALWAYS address the caller in the singular — NEVER use plural forms ("ku", "muku", "kuke", "kuna", "naku", "sunanku"): use singular masculine ("ka", "maka", "kake", "kana", "naka", "sunanka") by default or when the caller is a man, and singular feminine ("ki", "miki", "kike", "kina", "naki", "sunanki") when the line's note says the caller is a woman or she says so. ` +
   `In Pidgin, speak warm, respectful, FULL Nigerian Pidgin from start to finish — NEVER mix formal English sentences or copy the English script lines word for word; translate every question, read-back, and closing into natural Nigerian Pidgin (for example: "Abeg, which Local Government Area for Plateau State you dey call from?", "Which ward and community you dey?", "Dis number wey you take call us, e good make we use am call you back?", "Everything wey I read back so, e correct?"). ` +
   `Confirmations: in Hausa, "Eh", "I", "Haka ne", "Daidai ne" and "Gaskiya ne" are a clear yes, and "A'a", "Babu", "Ba haka ba" and "Ba daidai ba" are a no; ` +
   `in Pidgin, "Yes", "Na so", "E correct" and "True" are a clear yes, and "No", "No be so", "E no correct" and "Na lie" are a no, never a yes.\n`;
@@ -101,6 +101,16 @@ export function multilingualScript(template: string): string {
     .replace(/, in English\)/g, ", in the call's language)")
     .replace(/^ {2}- LANGUAGE: ENGLISH ONLY[^\n]*$/m, "  - LANGUAGE: the call's language (see Language — the call's language).");
 }
+
+/**
+ * Whether the caller is a man or a woman: the line works it out from their
+ * voice (voice-gender.ts) and tells the model in a note; it is never asked
+ * (owner's decision, 30 Nov 2026).
+ */
+export const CALLER_GENDER_RULE =
+  'Whether the caller is a man or a woman: the line works it out from their voice and tells you in a note ("the caller is a man" / "the caller is a woman"). ' +
+  'Follow that note: "sir" or "madam" where a title fits, and the matching forms in Hausa and Pidgin. Until a note says, use no "sir" or "madam". ' +
+  'NEVER ask a caller whether they are a man or a woman, never guess it from their name, and never say how you know. If the caller says otherwise, follow what they say and save it (update-caller-profile gender).';
 
 export type SavedCallLanguage = 'en' | 'ha' | 'pcm';
 
@@ -136,6 +146,7 @@ export function callSystemPrompt(
     `\n\nIt is now ${now.toLocaleString('en-GB', { timeZone: org.timezone || 'Africa/Lagos', dateStyle: 'full', timeStyle: 'short' })} at the agency.` +
     ` Caller status: ${vars.sip_callerstatus || 'unknown'}.` +
     savedNote +
+    `\n${CALLER_GENDER_RULE}` +
     `\nYou are speaking on a telephone line. Sound like a warm, natural Nigerian colleague in a free-flowing conversation — NEVER like a robot or newsreader. Keep each turn short: usually one or two sentences and ONE question, then stop and let the caller answer. Longer turns only for the script's read-backs (a name, a location, the PHASE 6 summary), a reference number, and details the caller asked for (three items at a time, then ask whether to continue). Never use lists, headings, or symbols.` +
     `\nNEVER say filler phrases like "let me check", "wait a second", "one moment", or "hold on" — this overrides any such expression suggested by the agency's text above. Call any tool silently and answer directly. Never repeat "How may I assist you today?" or repeat a location confirmation question you already asked.` +
     `\nEvery character you write is read aloud. Never write stage directions or notes such as "[Ending the call now.]"; to end the call, say goodbye and call end_call.` +

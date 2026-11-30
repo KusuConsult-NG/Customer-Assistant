@@ -8,6 +8,7 @@ import type { OpenAiTool } from './voice-tools';
 
 export type CallLanguage = 'en' | 'ha' | 'pcm';
 import { pronounced } from './pronounce';
+import { callerGenderNote, VoiceGender, type CallerGender } from './voice-gender';
 import { LANGUAGE_QUESTION } from './call-setup';
 import { PLATEAU_LGAS } from '@ace/database';
 
@@ -69,6 +70,8 @@ export interface SessionSetup {
   personal: string[];
   /** The opening asks the caller's language (call-setup LANGUAGE_QUESTION); their answer is heard here, in code. */
   askLanguage?: boolean;
+  /** What the caller's record says they are (contact metadata.gender), until their voice says otherwise. */
+  callerGender?: CallerGender;
   /** Saved preferred language for a returning caller: skip the language question and start in this language. */
   initialLanguage?: CallLanguage;
   /** Said once the caller chooses English: what the opening would have ended with ("How may I help you today?"). */
@@ -459,6 +462,12 @@ export class VoiceSession {
   private saidDuringGreeting: string[] = [];
   /** Re-ask the language question at most once when the caller only says "Okay." / "Hello." */
   private languageReasked = false;
+  /** Whether the caller is a man or a woman, from their voice (voice-gender.ts); decided once per call. */
+  private readonly voiceGender = new VoiceGender();
+  private genderDecided = false;
+  private callerGender: CallerGender | null = null;
+  /** Told to the model before its next reply. */
+  private pendingGenderNote: string | null = null;
   /** Last language persisted via update-caller-profile in this session (avoids duplicate writes). */
   private savedLanguage: CallLanguage | null = null;
   private finishing: Promise<void> | null = null;
@@ -473,6 +482,10 @@ export class VoiceSession {
     this.startedAt = this.now();
     this.lastCallerSpeech = this.startedAt;
     this.lastActivity = this.startedAt;
+    if (setup.callerGender) {
+      this.callerGender = setup.callerGender;
+      this.pendingGenderNote = callerGenderNote(setup.callerGender);
+    }
     if (setup.initialLanguage) {
       this.activeLanguage = setup.initialLanguage;
       this.activeSttLanguage = setup.initialLanguage === 'ha' ? 'ha' : 'en';
@@ -637,7 +650,47 @@ export class VoiceSession {
       if (!this.lastLoudAt || t - this.lastLoudAt > 300) this.loudSince = t;
       this.lastLoudAt = t;
     }
+    this.listenForGender(frame, level);
     this.stt?.send(frame);
+  }
+
+  /**
+   * The caller's voice, while the line is quiet (never the agent's own voice
+   * coming back), until it says man or woman. Then the model is told before its
+   * next reply, and the caller's record keeps it for the next call. Once per
+   * call; the caller's own words ("I am a woman") still win, through the model.
+   */
+  private listenForGender(frame: Buffer, level: number): void {
+    if (this.genderDecided) return;
+    if (level <= CALLER_VOICE_RMS || this.playQueue.length > 0) {
+      this.voiceGender.gap();
+      return;
+    }
+    this.voiceGender.add(frame);
+    if (this.callerVoiceFrames % 25 !== 0) return;
+    const v = this.voiceGender.verdict();
+    if (!v.gender) return;
+    this.genderDecided = true;
+    this.deps.log('voice_local_caller_gender', { gender: v.gender, hz: v.hz, voiced: v.voiced, saved: this.callerGender });
+    if (v.gender === this.callerGender) return;
+    this.callerGender = v.gender;
+    this.pendingGenderNote = callerGenderNote(v.gender);
+    void this.deps.runTool('update-caller-profile', { gender: v.gender, genderSource: 'voice' }).catch(() => undefined);
+  }
+
+  /** The gender note goes in just before the caller's latest words, so the model reads it with them. */
+  private applyGenderNote(): void {
+    if (!this.pendingGenderNote) return;
+    let at = this.messages.length;
+    for (let i = this.messages.length - 1; i >= 1; i--) {
+      if (this.messages[i].role === 'user') {
+        at = i;
+        break;
+      }
+      if (this.messages[i].role === 'assistant') break;
+    }
+    this.messages.splice(at, 0, { role: 'user', content: this.pendingGenderNote });
+    this.pendingGenderNote = null;
   }
 
   /** Asterisk said the caller hung up, or the socket closed. */
@@ -1025,6 +1078,7 @@ export class VoiceSession {
 
   private async respond(): Promise<void> {
     if (this.outcome) return;
+    this.applyGenderNote();
     this.responding = true;
     const abort = new AbortController();
     this.turnAbort = abort;

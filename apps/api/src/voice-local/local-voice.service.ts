@@ -26,6 +26,7 @@ import { CALL_RECORDING_BUCKET, storageDriver, uploadObject } from '../common/ob
 import { FRAME_BYTES, FrameReader, KIND, encodeFrame, uuidFromPayload } from './audiosocket';
 import { mulawBufferToSlin, warmResampler } from './pcm';
 import { askLanguageEnabled, callOpening, callSystemPrompt, callWelcome, savedCallLanguage } from './call-setup';
+import { genderFrom } from './voice-gender';
 import { streamChat, warmPromptCache } from './llm';
 import { deepgramStt, type SttFactory } from './stt';
 import {
@@ -407,11 +408,13 @@ export class LocalVoiceService implements OnModuleInit, OnModuleDestroy {
       ? await prisma.contact
           .findFirst({
             where: { organizationId: reg.organizationId, phoneNumber: { in: phoneNumberVariants(reg.callerNumber) } },
-            select: { preferredLanguage: true },
+            select: { preferredLanguage: true, metadata: true },
           })
           .catch(() => null)
       : null;
     const initialLanguage = savedCallLanguage(savedContact?.preferredLanguage) ?? undefined;
+    // How the caller was addressed last time (their voice, or their own words); this call's voice may correct it.
+    const callerGender = genderFrom((savedContact?.metadata as Record<string, unknown> | null)?.gender) ?? undefined;
     const askLanguage = askLanguageEnabled() && !initialLanguage;
     const omitClosingQuestion = initialLanguage === 'ha' || initialLanguage === 'pcm';
     const systemPrompt = callSystemPrompt(agentOrg, persona, vars, now, { initialLanguage });
@@ -452,6 +455,7 @@ export class LocalVoiceService implements OnModuleInit, OnModuleDestroy {
         personal: [vars.sip_callername].filter(Boolean) as string[],
         askLanguage,
         initialLanguage,
+        callerGender,
         welcome: callWelcome(agentOrg, persona, vars, now, start.conversation_config_override?.agent.first_message),
       },
     );
