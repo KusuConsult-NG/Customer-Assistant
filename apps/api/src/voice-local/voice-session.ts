@@ -442,8 +442,6 @@ export class VoiceSession {
   private ackTimer: NodeJS.Timeout | null = null;
   private ackPlayedThisTurn = false;
   private holdTimer: NodeJS.Timeout | null = null;
-  /** The caller is repeating themselves (or asking "hello?") while the answer is being prepared: it is kept. */
-  private ignoringRepeat = false;
   private lookupLinePlayedThisTurn = false;
   /** Every filler said in this call, in order: none is repeated (fillers.ts). */
   private fillersSaid: string[] = [];
@@ -730,18 +728,8 @@ export class VoiceSession {
     // turn. Answered in halves, the first half got the question asked again,
     // and the second ("Okay, go ahead") was taken as a yes to it.
     if (this.responding && !this.turnFirstAudio && this.turnUserMessage >= 0 && !this.hangupRequested && !this.continuing) {
-      // Unless they are only repeating themselves, or asking "hello?" into the wait: then the answer being
-      // prepared is kept. 30 Nov 2026: answers took about 5 s (some 10-16 s); callers repeated themselves,
-      // each repeat dropped the answer and started it again, and they had to repeat again.
-      const verdict = repeatOrCheckIn(text, this.turnCallerWords());
-      if (verdict !== 'new') {
-        if (verdict === 'repeat' && !this.ignoringRepeat) {
-          this.ignoringRepeat = true;
-          this.deps.log('voice_local_repeat_kept_reply');
-        }
-        return;
-      }
-      this.ignoringRepeat = false;
+      // Reverted 30 Nov 2026 (#193): judging "a repeat" first let the filler and the answer play over a caller
+      // still talking, and dropped answers that restated earlier words. The caller speaking stops the agent at once.
       this.continuing = true;
       this.abortReplyQuietly();
       this.continuations++;
@@ -767,7 +755,6 @@ export class VoiceSession {
     // the recording notice are played whole, and a caller saying "good evening"
     // back to the Governor is not talking over anyone.
     if (this.inGreeting()) return;
-    if (this.ignoringRepeat && repeatOrCheckIn(text, this.turnCallerWords()) !== 'new') return;
     const loudFor = this.lastLoudAt ? this.now() - this.lastLoudAt : null;
     if ((this.playQueue.length > 0 || this.responding) && isBargeIn(text, loudFor)) {
       this.interrupt(text);
@@ -862,18 +849,6 @@ export class VoiceSession {
       this.saidDuringGreeting.push(said);
       this.transcript.push({ role: 'user', message: said, atSecs: this.secs() });
       return;
-    }
-    // A repeat (or "hello?") said while the answer was being prepared, or over it once judged a repeat:
-    // heard and kept in the call record, but not answered twice. Anything else takes its usual path below.
-    const preparing = this.responding && !this.turnFirstAudio && this.turnUserMessage >= 0 && !this.hangupRequested && !this.continuing;
-    if (preparing || this.ignoringRepeat) {
-      const verdict = repeatOrCheckIn(said, this.turnCallerWords());
-      this.ignoringRepeat = false;
-      if (verdict === 'repeat') {
-        this.transcript.push({ role: 'user', message: said, atSecs: this.secs() });
-        this.deps.log('voice_local_repeat_ignored', { words: said.split(/\s+/).filter(Boolean).length });
-        return;
-      }
     }
     if (this.continuing && this.turnUserMessage >= 0) {
       // The rest of the answer whose first half was already committed.
@@ -1073,15 +1048,14 @@ export class VoiceSession {
     this.turnFirstAudio = 0;
     this.ackPlayedThisTurn = false;
     this.lookupLinePlayedThisTurn = false;
-    this.ignoringRepeat = false;
     if (this.holdTimer) clearTimeout(this.holdTimer);
     const holdDelay = holdAfterMs();
     if (holdDelay > 0) {
-      // Still nothing heard a few seconds on: one "I'm still with you" line (fillers.ts HOLD_LINES), once per
-      // turn, never the same line twice in a call, and not after a "let me check that" line in the same turn.
+      // Off unless LOCAL_VOICE_HOLD_AFTER_MS is set (30 Nov 2026: with the acknowledgement at 0.35 s it made two
+      // fillers on most replies). When on: one line, never after another filler in the same turn.
       this.holdTimer = setTimeout(() => {
         this.holdTimer = null;
-        if (this.turnFirstAudio || this.outcome || this.playQueue.length || this.lookupLinePlayedThisTurn || !this.responding) return;
+        if (this.turnFirstAudio || this.outcome || this.playQueue.length || this.lookupLinePlayedThisTurn || this.ackPlayedThisTurn || !this.responding) return;
         if (this.inGreeting()) return;
         const text = this.playFiller(holdPool(this.activeLanguage));
         if (text) this.deps.log('voice_local_hold_line', { text, ms: this.now() - this.turnStartedAt });
@@ -1101,12 +1075,6 @@ export class VoiceSession {
       this.deps.log('voice_local_ack', { text, ms: this.now() - this.turnStartedAt });
     }, delay);
     this.ackTimer.unref?.();
-  }
-
-  /** What the caller said for the turn being answered (empty when none). */
-  private turnCallerWords(): string {
-    const m = this.turnUserMessage >= 0 ? this.messages[this.turnUserMessage] : null;
-    return m && m.role === 'user' ? String(m.content ?? '') : '';
   }
 
   /** One filler from `pool` in the active language's voice, from disk, never repeated. Null when none is on disk. */
@@ -2127,12 +2095,12 @@ export function repeatOrCheckIn(said: string, before: string): 'repeat' | 'new' 
   return same / words.length >= 0.6 ? 'repeat' : 'new';
 }
 
-/** How long after the caller finished, with nothing heard, before a hold line. LOCAL_VOICE_HOLD_AFTER_MS sets it (0 turns it off, up to 15000). */
+/** How long after the caller finished, with nothing heard, before a hold line. OFF by default (0); LOCAL_VOICE_HOLD_AFTER_MS turns it on (up to 15000). */
 export function holdAfterMs(): number {
   const raw = process.env.LOCAL_VOICE_HOLD_AFTER_MS?.trim();
-  if (!raw) return 3_000;
+  if (!raw) return 0;
   const n = Number(raw);
-  return Number.isFinite(n) && n >= 0 && n <= 15_000 ? Math.round(n) : 3_000;
+  return Number.isFinite(n) && n >= 0 && n <= 15_000 ? Math.round(n) : 0;
 }
 
 /**
