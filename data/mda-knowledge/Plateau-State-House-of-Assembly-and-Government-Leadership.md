@@ -69,7 +69,7 @@ After the August 2026 cabinet reshuffle. Names below are confirmed by published 
 - **Commissioner for Health**: Dr. Nicholas Ba'amlong (as of August 2026)
 - **Commissioner for Housing and Urban Development**: Hon. Sylvester Dongtoe (as of August 2026)
 - **Commissioner for Humanitarian Affairs**: Dr. (Mrs.) Kachollom Pyam Gang (as of August 2026)
-- **Commissioner for Information and Communication**: Rt. Hon. Joyce Lohya Ramnap, mni (as of August 2026)
+- **Commissioner for Information and Communication (also oversees Tourism, Culture and Hospitality)**: Rt. Hon. Joyce Lohya Ramnap, mni (as of August 2026)
 - **Commissioner for Lands, Survey and Town Planning**: Hon. Peter I. Gwom (as of August 2026)
 - **Commissioner for Livestock and Fisheries**: Hon. Samson Ishaku Bugama (as of August 2026)
 - **Commissioner for Local Government and Chieftaincy Affairs**: Hon. Ephraim Usman (as of August 2026)
