@@ -6,6 +6,7 @@
  */
 import type { ChatMessage, LlmEvent, ToolCall } from '../src/voice-local/llm';
 import { CachedSpeech } from '../src/voice-local/tts';
+import { deepgramUrl, endpointingMs, ENDPOINTING_MS } from '../src/voice-local/stt';
 import {
   agentWordsBeforeCaller,
   digitsSpoken,
@@ -13,6 +14,8 @@ import {
   knowledgeGuidance,
   isOfficeClaim,
   UNSEARCHED_OFFICE_NOTE,
+  UNBACKED_FACT_NOTE,
+  unbackedFacts,
   lgaNamed,
   readBackGuard,
   spellingPatienceMs,
@@ -250,6 +253,78 @@ describe('helpers', () => {
     expect(searches).toBe(1);
     expect(logs).toContain('voice_local_unsearched_office');
     await s.finish('completed');
+  });
+
+  it('after a search, a sentence adding facts the result does not have is never heard (30 Nov 2026, all languages)', () => {
+    const result = JSON.stringify({ ok: true, speak: 'The Commissioner for Information and Communication is Rt. Hon. Joyce Lohya Ramnap, M N I.', data: { found: true } });
+    const earlier = 'Who is the Commissioner for Information? How may I help you today?';
+    // Added from memory on the 30 Nov deploy check, in English and Pidgin: held.
+    expect(unbackedFacts('She also oversees Tourism, Culture and Hospitality.', result, earlier)).toEqual(['tourism', 'culture', 'hospitality']);
+    expect(unbackedFacts('She dey also oversee the Ministry of Tourism, Culture and Hospitality.', result, earlier)).toEqual(['ministry', 'tourism', 'culture', 'hospitality']);
+    expect(unbackedFacts('She was appointed in 2019.', result, earlier)).toEqual(['2019']);
+    // The answer itself, in English and as a Hausa rendering that names the same person: spoken.
+    for (const ok of [
+      'The Commissioner for Information and Communication is Rt. Hon. Joyce Lohya Ramnap, M N I.',
+      'Kwamishiniyar Yaɗa Labarai da Sadarwa ta Jihar-Filato ita ce Rt. Hon. Joyce Lohya Ramnap, M N I.',
+      'For the latest updates, you can also visit the official Plateau State Government website at plateaustate.gov.ng.',
+      'Is there anything else I can assist you with today, or may I go ahead and end the call?',
+      'Anything else I fit assist you with today, abi make I end the call?',
+    ]) expect({ ok, held: unbackedFacts(ok, result, earlier) }).toEqual({ ok, held: null });
+    // What the caller said earlier in the call is known.
+    expect(unbackedFacts('Your report about Rantya has been noted.', result, 'I live in Rantya.')).toBeNull();
+  });
+
+  it('the session: an added fact after the search is not heard; an answer made only of added facts is asked again from the result', async () => {
+    const result = { ok: true, speak: "The Commissioner for Health is Dr. Nicholas Ba'amlong.", data: { found: true } };
+    let rounds = 0;
+    const { s, say, logs, messages } = await session((m) => {
+      const last = m[m.length - 1];
+      if (last.role === 'tool') {
+        rounds++;
+        return [{ type: 'text', delta: "The Commissioner for Health is Dr. Nicholas Ba'amlong. He also chairs the Plateau Hospitals Board. Anything else?" }];
+      }
+      if (last.role === 'user' && /Note from the system/.test(String(last.content))) return [{ type: 'text', delta: "Dr. Nicholas Ba'amlong is the Commissioner for Health." }];
+      return [call('search-knowledge', { query: 'Commissioner for Health' })];
+    }, (name) => (name === 'search-knowledge' ? result : { ok: true }));
+    await say('Who is the Commissioner for Health?');
+    const heard = s.transcript.filter((t: any) => t.role === 'agent').map((t: any) => t.message).join(' | ');
+    expect(heard).toMatch(/Nicholas Ba'amlong\. Anything else\?/);
+    expect(heard).not.toMatch(/Hospitals Board/);
+    expect(logs).toContain('voice_local_unbacked_fact');
+    expect(messages().some((m) => m.role === 'user' && m.content === UNBACKED_FACT_NOTE)).toBe(false);
+    await s.finish('completed');
+
+    const t = await session((m) => {
+      const last = m[m.length - 1];
+      if (last.role === 'tool') return [{ type: 'text', delta: 'He also chairs the Plateau Hospitals Board.' }];
+      if (last.role === 'user' && String(last.content) === UNBACKED_FACT_NOTE) return [{ type: 'text', delta: "The Commissioner for Health is Dr. Nicholas Ba'amlong." }];
+      return [call('search-knowledge', { query: 'Commissioner for Health' })];
+    }, (name) => (name === 'search-knowledge' ? result : { ok: true }));
+    await t.say('Who is the Commissioner for Health?');
+    const heard2 = t.s.transcript.filter((x: any) => x.role === 'agent').map((x: any) => x.message).join(' | ');
+    expect(heard2).not.toMatch(/Hospitals Board/);
+    expect(heard2).toMatch(/Nicholas Ba'amlong/);
+    expect(t.messages().some((m) => m.role === 'user' && m.content === UNBACKED_FACT_NOTE)).toBe(true);
+    await t.s.finish('completed');
+    expect(rounds).toBe(1);
+  });
+
+  it('a caller may pause 0.8 s before their turn ends, in every language; the server setting still sets it', () => {
+    const saved = process.env.LOCAL_VOICE_ENDPOINTING_MS;
+    try {
+      delete process.env.LOCAL_VOICE_ENDPOINTING_MS;
+      expect(ENDPOINTING_MS).toBe(800);
+      for (const lang of ['en', 'ha'] as const) expect(new URL(deepgramUrl(lang)).searchParams.get('endpointing')).toBe('800');
+      process.env.LOCAL_VOICE_ENDPOINTING_MS = '650';
+      expect(endpointingMs()).toBe(650);
+      for (const bad of ['', 'abc', '50', '9000']) {
+        process.env.LOCAL_VOICE_ENDPOINTING_MS = bad;
+        expect(endpointingMs()).toBe(800);
+      }
+    } finally {
+      if (saved === undefined) delete process.env.LOCAL_VOICE_ENDPOINTING_MS;
+      else process.env.LOCAL_VOICE_ENDPOINTING_MS = saved;
+    }
   });
 
   it('names the one LGA a caller said, never a guess', () => {
