@@ -47,7 +47,7 @@ describe('a repeat is told from new words', () => {
     const saved = process.env.LOCAL_VOICE_HOLD_AFTER_MS;
     try {
       delete process.env.LOCAL_VOICE_HOLD_AFTER_MS;
-      expect(holdAfterMs()).toBe(3_000);
+      expect(holdAfterMs()).toBe(0); // off by default since 30 Nov 2026
       process.env.LOCAL_VOICE_HOLD_AFTER_MS = '0';
       expect(holdAfterMs()).toBe(0);
     } finally {
@@ -57,16 +57,13 @@ describe('a repeat is told from new words', () => {
   });
 });
 
-describe('on a call', () => {
-  /** A session whose model takes `modelMs` to answer, with every filler on disk. */
+describe('on a call (after the 30 Nov 2026 revert of #193)', () => {
   async function call(modelMs: number) {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ace-repeat-'));
     const cache = new TtsCache(dir);
-    const said: string[] = [];
-    const engine = { name: 'test', voice: 'v', synthesize: async (t: string) => (said.push(t), Buffer.alloc(16 * 200, 1)) };
+    const engine = { name: 'test', voice: 'v', synthesize: async () => Buffer.alloc(16 * 200, 1) };
     const voice = new CachedSpeech(engine as any, cache);
     for (const t of ALL_FILLERS) await voice.speak(t, { alwaysCache: true });
-    said.length = 0;
     const requests: ChatMessage[][] = [];
     const logs: Array<{ event: string; data?: any }> = [];
     let stt: any = null;
@@ -97,65 +94,45 @@ describe('on a call', () => {
       await s.finish('completed');
       fs.rmSync(dir, { recursive: true, force: true });
     };
-    return { s, said, requests, logs, stt: () => stt, cleanup, events: (e: string) => logs.filter((l) => l.event === e) };
+    return { s, requests, logs, stt: () => stt, cleanup, events: (e: string) => logs.filter((l) => l.event === e) };
   }
   const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
+  const lastCaller = (m: ChatMessage[]) => String([...m].reverse().find((x) => x.role === 'user')?.content ?? '');
 
-  it('a "hello?" into the wait keeps the answer being prepared: one request, answered once', async () => {
+  it('what the caller says while the answer is prepared ALWAYS reaches the model, even when it restates earlier words', async () => {
     const t = await call(1_500);
     t.stt().onFinal('My road in Rantya is broken.', true);
     await wait(500);
-    t.stt().onInterim('hello');
-    t.stt().onFinal('Hello?', true);
-    await wait(1_600);
-    expect(t.requests).toHaveLength(1);
-    expect(t.said).toContain('Which ward is that in?');
-    expect(t.events('voice_local_repeat_ignored')).toHaveLength(1);
-    expect(t.events('voice_local_continuation')).toHaveLength(0);
-    // Kept in the call record as said.
-    expect(t.s.transcript.some((x: any) => x.role === 'user' && x.message === 'Hello?')).toBe(true);
-    await t.cleanup();
-  });
-
-  it('the caller saying it all again keeps the answer too', async () => {
-    const t = await call(1_500);
-    t.stt().onFinal('My road in Rantya is broken.', true);
-    await wait(500);
-    t.stt().onInterim('my road in rantya is broken');
-    t.stt().onFinal('I said my road in Rantya is broken.', true);
-    await wait(1_600);
-    expect(t.requests).toHaveLength(1);
-    expect(t.events('voice_local_repeat_kept_reply')).toHaveLength(1);
-    await t.cleanup();
-  });
-
-  it('new words still drop the half-made answer and answer the whole thing', async () => {
-    const t = await call(1_500);
-    t.stt().onFinal('My road in Rantya is broken.', true);
-    await wait(500);
-    t.stt().onInterim('also the school roof fell down');
-    t.stt().onFinal('Also the school roof fell down.', true);
+    t.stt().onInterim('my road in rantya gyel b ward');
+    t.stt().onFinal('My road in Rantya, Gyel B ward.', true);
     await wait(2_000);
+    expect(lastCaller(t.requests[t.requests.length - 1])).toContain('Gyel B ward');
     expect(t.events('voice_local_continuation')).toHaveLength(1);
-    expect(t.requests.length).toBeGreaterThanOrEqual(2);
-    expect(String(t.requests[t.requests.length - 1].filter((m) => m.role === 'user').pop()?.content)).toContain('school roof');
     await t.cleanup();
   });
 
-  it('nothing heard 3 s on: one approved hold line, once per turn, and never when the answer comes first', async () => {
-    const slow = await call(4_500);
-    slow.stt().onFinal('My road in Rantya is broken.', true);
-    await wait(4_000);
-    const holds = slow.events('voice_local_hold_line');
-    expect(holds).toHaveLength(1);
-    expect(HOLD_LINES).toContain(holds[0].data.text);
-    expect(holds[0].data.ms).toBeGreaterThanOrEqual(2_900);
-    await slow.cleanup();
+  it('one filler per reply: the hold line is off by default, and never after the acknowledgement', async () => {
+    const saved = process.env.LOCAL_VOICE_HOLD_AFTER_MS;
+    try {
+      delete process.env.LOCAL_VOICE_HOLD_AFTER_MS;
+      const off = await call(4_000);
+      off.stt().onFinal('My road in Rantya is broken.', true);
+      await wait(4_300);
+      expect(off.events('voice_local_hold_line')).toHaveLength(0);
+      expect(off.events('voice_local_ack').length).toBeLessThanOrEqual(1);
+      await off.cleanup();
 
-    const quick = await call(500);
-    quick.stt().onFinal('My road in Rantya is broken.', true);
-    await wait(3_600);
-    expect(quick.events('voice_local_hold_line')).toHaveLength(0);
-    await quick.cleanup();
+      process.env.LOCAL_VOICE_HOLD_AFTER_MS = '3000';
+      const on = await call(4_000);
+      on.stt().onFinal('My road in Rantya is broken.', true);
+      await wait(4_300);
+      // The acknowledgement played at 0.35 s, so no second filler at 3 s.
+      expect(on.events('voice_local_ack')).toHaveLength(1);
+      expect(on.events('voice_local_hold_line')).toHaveLength(0);
+      await on.cleanup();
+    } finally {
+      if (saved === undefined) delete process.env.LOCAL_VOICE_HOLD_AFTER_MS;
+      else process.env.LOCAL_VOICE_HOLD_AFTER_MS = saved;
+    }
   });
 });
