@@ -229,6 +229,25 @@ describe('The Contact Centre script on the phone line', () => {
       });
     });
 
+    describe('update-caller-profile: how the caller is addressed (from their voice, or their own words)', () => {
+      it('keeps what the voice says, and what the caller SAID over what the voice says; lookup tells the agent', async () => {
+        const c = await known({ city: 'Jos South', metadata: { ward: 'Kabong', community: 'Rantya', phoneConfirmedForFollowUp: true } });
+        expect((await post('update-caller-profile', { phoneNumber: c.phoneNumber, gender: 'female', genderSource: 'voice' })).body.ok).toBe(true);
+        let row = await prisma.contact.findUnique({ where: { id: c.id } });
+        expect(row?.metadata).toMatchObject({ gender: 'female', genderSource: 'voice', ward: 'Kabong', community: 'Rantya' });
+        // The caller says otherwise: their words win, and a later voice reading does not undo them.
+        await post('update-caller-profile', { phoneNumber: c.phoneNumber, gender: 'Malam' });
+        await post('update-caller-profile', { phoneNumber: c.phoneNumber, gender: 'female', genderSource: 'voice' });
+        row = await prisma.contact.findUnique({ where: { id: c.id } });
+        expect(row?.metadata).toMatchObject({ gender: 'male', genderSource: 'caller' });
+        const looked = await post('lookup-customer', { phoneNumber: c.phoneNumber });
+        expect(looked.body.data.addressAs).toBe('sir');
+        // Anything that is not a man or a woman is not saved.
+        await post('update-caller-profile', { phoneNumber: c.phoneNumber, gender: 'unsure' });
+        expect((await prisma.contact.findUnique({ where: { id: c.id } }))?.metadata).toMatchObject({ gender: 'male' });
+      });
+    });
+
     describe('update-caller-profile: changing a location already on file', () => {
       // 26 Nov 2026: a returning caller in Rantya, Kabong ward, Jos South said
       // "I am in Gyel B" (heard as "Galby"). The agent saved "Galby, Kabong
@@ -892,7 +911,7 @@ describe('The Contact Centre script on the phone line', () => {
     it('the Plateau greeting is Phase 1, timed, says it is a virtual assistant, includes the NDPA notice, and ends by asking the name', () => {
       const morning = renderWelcome(plateau, new Date('2026-11-13T07:00:00Z')); // 08:00 in Jos
       expect(morning).toBe(
-        `<governor>Good morning, and welcome to the Plateau State Government Citizen Contact Centre. Our virtual assistant, Nanpan, will help you now.</governor> <break time="1.0s" /> I'm Nanpan, the virtual assistant. ${NDPA_NOTICE} May I have your full name?`
+        `<governor>Good morning, and welcome to the Plateau State Government Citizen Contact Centre. Our virtual assistant will help you now.</governor> <break time="1.0s" /> I'm Nanpan, the virtual assistant with the Ministry of Information. ${NDPA_NOTICE} May I have your full name?`
       );
       expect(morning).not.toMatch(/how (can|may) I (help|assist)/i);
       // The stored copy cannot know the hour.
@@ -908,7 +927,7 @@ describe('The Contact Centre script on the phone line', () => {
       expect(stored).not.toMatch(/your (full )?name/i);
       // Ends with the NDPA notice and the bridge's welcome line: "How may I help you today?" unless the
       // caller was recognised, then "Welcome back, <name>. …".
-      expect(stored).toMatch(/I'm Nanpan, the virtual assistant\. To help us resolve your issue and follow up with you, this call is being recorded and your personal details will be logged into our citizen support system\. \{\{sip_welcome\}\}$/);
+      expect(stored).toMatch(/I'm Nanpan, the virtual assistant with the Ministry of Information\. To help us resolve your issue and follow up with you, this call is being recorded and your personal details will be logged into our citizen support system\. \{\{sip_welcome\}\}$/);
       // The agency's own variant of the closing question is caught too.
       expect(
         openingForUnknownCaller("<governor>Hi! Welcome.</governor> <break time=\"1.0s\" /> Good morning, I'm Gwaman, the virtual assistant. May I have your full name?")
@@ -956,7 +975,7 @@ describe('The Contact Centre script on the phone line', () => {
 
       const dynamicMorning = renderWelcome(plateau, new Date('2026-11-13T07:00:00Z'), firstPersona);
       expect(dynamicMorning).toBe(
-        `<governor>Good morning, and welcome to the Plateau State Government Citizen Contact Centre. Our virtual assistant, ${firstPersona.name}, will help you now.</governor> <break time="1.0s" /> I'm ${firstPersona.name}, the virtual assistant. ${NDPA_NOTICE} May I have your full name?`
+        `<governor>Good morning, and welcome to the Plateau State Government Citizen Contact Centre. Our virtual assistant will help you now.</governor> <break time="1.0s" /> I'm ${firstPersona.name}, the virtual assistant with the Ministry of Information. ${NDPA_NOTICE} May I have your full name?`
       );
     });
 

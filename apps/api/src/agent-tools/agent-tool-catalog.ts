@@ -422,6 +422,7 @@ export function agentToolCatalog(
         community: askedOf('string', "The caller's community or neighbourhood, e.g. 'Angwan Rukuba', 'Tudun Wada'."),
         homeAddress: askedOf('string', "The caller's street address or landmark, if they gave one, e.g. 'Beside GTBank, Pankshin'."),
         occupation: askedOf('string', "What the caller does for work, ONLY if they said so unprompted. Never ask it."),
+        gender: askedOf('string', "ONLY when the caller themselves says how they should be addressed (for example 'call me madam', 'I am a woman', 'it is Malam'): 'male' or 'female'. NEVER ask a caller whether they are a man or a woman, and never guess it from a name: the phone line works it out from the caller's voice and tells you in a note."),
         preferredLanguage: askedOf('string', "The caller's preferred language ('English', 'Hausa', or 'Pidgin'), ONLY when the caller clearly SAYS they prefer it, so future calls and desk-officer callbacks use it. The line saves the answer to its own language question itself. Never guess it, and never save it just because the call changed language."),
         phoneConfirmedForFollowUp: askedOf('boolean', 'true if the caller agreed that the number they are calling from may be used for subsequent communication; false if they asked for another number.'),
         alternativePhone: askedOf('string', "Another number to reach the caller on, ONLY if they gave one and you read it back and they confirmed it. When the caller's number is not shown (caller status withheld), this is REQUIRED: it becomes their record."),
