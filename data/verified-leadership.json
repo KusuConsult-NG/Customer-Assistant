@@ -71,7 +71,7 @@
     },
     "MOIC": {
       "position": "Commissioner for Information and Communication (also oversees Tourism, Culture and Hospitality)",
-      "name": "Rt. Hon. Joyce Lohya Ramnap, mni",
+      "name": "Right Honourable Joyce Lohya Ramnap, mni",
       "asOf": "August 2026",
       "source": "cabinet"
     },
@@ -107,7 +107,7 @@
     },
     "MTC&H": {
       "position": "Commissioner overseeing Tourism, Culture and Hospitality (also Commissioner for Information)",
-      "name": "Rt. Hon. Joyce Lohya Ramnap, mni",
+      "name": "Right Honourable Joyce Lohya Ramnap, mni",
       "asOf": "August 2026",
       "source": "cabinet"
     },
@@ -333,9 +333,15 @@
     },
     {
       "position": "Speaker, Plateau State House of Assembly",
-      "name": "Rt. Hon. Na'anlong Daniel (representing Mikang State Constituency)",
+      "name": "Right Honourable Na'anlong Daniel (representing Mikang State Constituency)",
       "asOf": "April 2026",
       "source": "https://allafrica.com/stories/202604020104.html"
+    },
+    {
+      "position": "Deputy Speaker, Plateau State House of Assembly",
+      "name": "Right Honourable Madaki Isa Ajiji (representing Jos East State Constituency)",
+      "asOf": "April 2024",
+      "source": "owner-confirmed, 30 Nov 2026"
     },
     {
       "position": "Secretary to the Government of the State (SGS)",

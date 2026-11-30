@@ -192,10 +192,12 @@ function isSlotClash(err: unknown): boolean {
 
 /**
  * How much of the knowledge base search-knowledge hands the agent. Large
- * enough for the State's longest lists (the 14-event lineup is about 2,000
- * characters); relevantPassage still keeps only the lines that answer.
+ * enough for the State's longest lists; relevantPassage still keeps only the
+ * lines that answer. Was 4,000: the owner-confirmed 30 Nov 2026 lineup (each
+ * event with its theme, venues and highlights) is about 6,300 characters, and
+ * a broad "what events are on" question was cut off part-way through it.
  */
-export const SEARCH_KNOWLEDGE_PASSAGE_CHARS = 4_000;
+export const SEARCH_KNOWLEDGE_PASSAGE_CHARS = 8_000;
 
 /** A matched document this short (in chunks) is read whole; the WhatsApp engine uses the same limit. */
 const WHOLE_DOCUMENT_MAX_CHUNKS = 12;

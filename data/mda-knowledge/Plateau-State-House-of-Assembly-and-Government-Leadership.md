@@ -1,10 +1,11 @@
 # Plateau State House of Assembly & Government Leadership Directory
 
 ## Plateau State House of Assembly (Legislative Arm)
-- **Current Speaker**: Rt. Hon. Na'anlong Daniel (representing Mikang State Constituency) (as of April 2026).
+- **Current Speaker**: Right Honourable Na'anlong Gapyil Daniel (also written Na'anlong Daniel, representing Mikang State Constituency) (as of April 2026).
   - Unanimously elected as Speaker of the 10th Plateau State House of Assembly on **July 2, 2025**.
+  - Previously served as Majority Leader during the 9th Plateau State House of Assembly.
   - Succeeded former Speaker **Hon. Gabriel Dewan** (representing Young Progressives Party, YPP, for Pankshin North / Plateau Central), who served from November 2023 until his resignation on July 2, 2025 to balance political stability and power-sharing across geopolitical zones.
-- **Deputy Speaker**: Not confirmed in our records (reports from 2025 name different people). Please confirm with the House of Assembly.
+- **Deputy Speaker**: Right Honourable Madaki Isa Ajiji (also associated with Gwotta, representing Jos East State Constituency; emerged as Deputy Speaker in April 2024 and presided over the July 2, 2025 emergency plenary transition). *(Note: earlier records flagged conflicting 2025 reports; callers seeking formal confirmation of current Assembly officers should confirm directly with the House of Assembly.)*
 - **Clerk of the House**: Managed under the administrative structure of the Assembly Service Commission.
 - **Location**: Plateau State House of Assembly Complex, John Mark Samchi Road, Jos, Plateau State, Nigeria.
 - **Mandate**: Lawmaking, legislative oversight over executive MDAs, budget appropriation and vetting, confirmation of commissioner nominees, and representation of Plateau citizens across all 24 state constituencies.
@@ -14,7 +15,8 @@
 ## Executive Arm — Principal Officers
 - **Executive Governor**: His Excellency, Barr. Caleb Manasseh Mutfwang.
 - **Deputy Governor**: Her Excellency, Ngo Josephine Chundung Piyo.
-- **Speaker, Plateau State House of Assembly**: Rt. Hon. Na'anlong Daniel (representing Mikang State Constituency) (as of April 2026).
+- **Speaker, Plateau State House of Assembly**: Right Honourable Na'anlong Daniel (representing Mikang State Constituency) (as of April 2026).
+- **Deputy Speaker, Plateau State House of Assembly**: Right Honourable Madaki Isa Ajiji (representing Jos East State Constituency) (as of April 2024).
 - **Secretary to the Government of the State (SGS)**: Arc. Samuel Nanchang Jatau (as of October 2026).
 - **Head of Civil Service**: Mr. Stephen Pam Gadong (as of July 2026).
 - **Permanent Secretary, Government House**: Mrs. Helen Chundusu (as of November 2026).
@@ -69,7 +71,7 @@ After the August 2026 cabinet reshuffle. Names below are confirmed by published 
 - **Commissioner for Health**: Dr. Nicholas Ba'amlong (as of August 2026)
 - **Commissioner for Housing and Urban Development**: Hon. Sylvester Dongtoe (as of August 2026)
 - **Commissioner for Humanitarian Affairs**: Dr. (Mrs.) Kachollom Pyam Gang (as of August 2026)
-- **Commissioner for Information and Communication (also oversees Tourism, Culture and Hospitality)**: Rt. Hon. Joyce Lohya Ramnap, mni (as of August 2026)
+- **Commissioner for Information and Communication (also oversees Tourism, Culture and Hospitality)**: Right Honourable Joyce Lohya Ramnap, mni (as of August 2026)
 - **Commissioner for Lands, Survey and Town Planning**: Hon. Peter I. Gwom (as of August 2026)
 - **Commissioner for Livestock and Fisheries**: Hon. Samson Ishaku Bugama (as of August 2026)
 - **Commissioner for Local Government and Chieftaincy Affairs**: Hon. Ephraim Usman (as of August 2026)
@@ -79,5 +81,8 @@ After the August 2026 cabinet reshuffle. Names below are confirmed by published 
 - **Commissioner for Women Affairs**: Mrs. Caroline Panglang Dafur (as of August 2026)
 - **Commissioner for Works**: Dr. Cletus Shurkuk (as of August 2026)
 - **Commissioner for Youth and Sports Development**: Comr. Prince Miaphen (as of August 2026)
-- **Commissioner overseeing Tourism, Culture and Hospitality (also Commissioner for Information)**: Rt. Hon. Joyce Lohya Ramnap, mni (as of August 2026)
+- **Commissioner overseeing Tourism, Culture and Hospitality (also Commissioner for Information)**: Right Honourable Joyce Lohya Ramnap, mni (as of August 2026)
+
+---
+Source: Plateau State Government Official Portal, State Executive Council Gazettes, and verified public leadership reports (checked 2026-11-17; supplemented 2026-11-30).
 

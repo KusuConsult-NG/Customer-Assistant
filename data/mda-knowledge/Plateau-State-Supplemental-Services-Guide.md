@@ -299,7 +299,7 @@ A: Plateau State has exactly 17 Local Government Areas divided into three Senato
 A: His Excellency, Barr. Caleb Manasseh Mutfwang, elected on May 29, 2023 under the Peoples Democratic Party (PDP). His Deputy is Her Excellency, Ngo Josephine Chundung Piyo.
 
 **Q: Who is the Speaker of the Plateau State House of Assembly?**  
-A: Rt. Hon. Na'anlong Daniel, representing Mikang State Constituency. He was elected Speaker on July 2, 2025, succeeding the former Speaker, Hon. Gabriel Dewan.
+A: Right Honourable Na'anlong Daniel, representing Mikang State Constituency. He was elected Speaker on July 2, 2025, succeeding the former Speaker, Hon. Gabriel Dewan.
 
 **Q: What is the DG of PLASCHEMA?**  
 A: Dr. Dawal Solomon Kwande is the Director-General of PLASCHEMA, appointed by Governor Caleb Mutfwang.

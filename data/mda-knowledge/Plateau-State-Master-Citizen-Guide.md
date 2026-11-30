@@ -3,7 +3,8 @@
 ## 1. Executive Leadership of Plateau State ("The Time is Now" Administration)
 - **Executive Governor**: His Excellency, Barr. Caleb Manasseh Mutfwang.
 - **Deputy Governor**: Her Excellency, Ngo Josephine Chundung Piyo.
-- **Speaker, Plateau State House of Assembly**: Rt. Hon. Na'anlong Daniel (representing Mikang State Constituency) (as of April 2026).
+- **Speaker, Plateau State House of Assembly**: Right Honourable Na'anlong Daniel (representing Mikang State Constituency) (as of April 2026).
+- **Deputy Speaker, Plateau State House of Assembly**: Right Honourable Madaki Isa Ajiji (representing Jos East State Constituency) (as of April 2024).
 - **Secretary to the Government of the State (SGS)**: Arc. Samuel Nanchang Jatau (as of October 2026).
 - **Head of Civil Service**: Mr. Stephen Pam Gadong (as of July 2026).
 - **Permanent Secretary, Government House**: Mrs. Helen Chundusu (as of November 2026).
@@ -95,7 +96,7 @@ Plateau State comprises 17 Local Government Areas distributed across three Senat
 16. **Mikang LGA**
     - **Headquarters**: Tunkus.
     - **Key Towns/Areas**: Garkawa, Montol, Piapung, Tal.
-    - **Key Personality**: Rt. Hon. Na'anlong Daniel (Speaker, Plateau State House of Assembly, representing Mikang).
+    - **Key Personality**: Right Honourable Na'anlong Daniel (Speaker, Plateau State House of Assembly, representing Mikang).
 17. **Wase LGA**
     - **Headquarters**: Wase.
     - **Key Towns/Areas**: Bashar, Kadarko, Lamba, Saluwe.

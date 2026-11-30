@@ -19,6 +19,9 @@ const STOP = new Set([
   'what', 'who', 'whom', 'which', 'when', 'where', 'how', 'the', 'and', 'for', 'are', 'was', 'were', 'is',
   'current', 'currently', 'please', 'tell', 'about', 'with', 'from', 'that', 'this', 'state', 'plateau',
   'name', 'names', 'there', 'their', 'have', 'does', 'want', 'know',
+  // Question words that are also inside common words or names: "What CAN I do in Jos this Christmas?"
+  // matched "(CAN)", the Christian Association of Nigeria, and that one line pushed out the lineup.
+  'can', 'could', 'will', 'would', 'should', 'you', 'your', 'any', 'get',
 ]);
 
 export function queryTerms(query: string): string[] {
