@@ -1,6 +1,6 @@
 import { FRAME_BYTES, FRAME_MS } from './audiosocket';
 import { CallRecorder, forPlayback, rms, silence, toFrames } from './pcm';
-import { ALL_FILLERS, ALL_HAUSA_FILLERS, ALL_PIDGIN_FILLERS, ackPool, isDistress, lookupPool, pickFiller, withoutEchoedAck } from './fillers';
+import { ALL_FILLERS, ALL_HAUSA_FILLERS, ALL_PIDGIN_FILLERS, ackPool, holdPool, isDistress, lookupPool, pickFiller, withoutEchoedAck } from './fillers';
 import { SentenceSplitter, type ChatMessage, type LlmEvent, type ToolCall } from './llm';
 import type { CachedSpeech } from './tts';
 import type { SttEvents, SttFactory, SttLanguage, SttStream } from './stt';
@@ -372,6 +372,10 @@ export interface CallerHearing {
   /** Recognition results with words in them: in progress, and final. */
   interims: number;
   finals: number;
+  /** Times the caller talked over the agent (voice_local_barge_in); also counted when the agent had cut in on them. */
+  bargeIns: number;
+  /** Times the caller carried on before the agent's reply began (voice_local_continuation). */
+  continuations: number;
 }
 
 export class VoiceSession {
@@ -437,6 +441,7 @@ export class VoiceSession {
   private turnFirstAudio = 0;
   private ackTimer: NodeJS.Timeout | null = null;
   private ackPlayedThisTurn = false;
+  private holdTimer: NodeJS.Timeout | null = null;
   private lookupLinePlayedThisTurn = false;
   /** Every filler said in this call, in order: none is repeated (fillers.ts). */
   private fillersSaid: string[] = [];
@@ -450,6 +455,8 @@ export class VoiceSession {
   private continuationTimer: NodeJS.Timeout | null = null;
   /** Holding a turn while the caller reads out digits or spells (turnEnded). */
   private patienceTimer: NodeJS.Timeout | null = null;
+  private bargeIns = 0;
+  private continuations = 0;
   private patienceSince = 0;
   /**
    * The opening's QUESTION (its last sentence) starts playing at this frame.
@@ -632,7 +639,15 @@ export class VoiceSession {
   /** What reached the call from the caller (see CallerHearing). */
   get hearing(): CallerHearing {
     const secs = (frames: number) => Math.round((frames * FRAME_MS) / 100) / 10;
-    return { audioSecs: secs(this.callerFrames), voiceSecs: secs(this.callerVoiceFrames), peak: Math.round(this.callerPeak), interims: this.interims, finals: this.finals };
+    return {
+      audioSecs: secs(this.callerFrames),
+      voiceSecs: secs(this.callerVoiceFrames),
+      peak: Math.round(this.callerPeak),
+      interims: this.interims,
+      finals: this.finals,
+      bargeIns: this.bargeIns,
+      continuations: this.continuations,
+    };
   }
 
   /** One AudioSocket audio frame from the caller. */
@@ -713,8 +728,11 @@ export class VoiceSession {
     // turn. Answered in halves, the first half got the question asked again,
     // and the second ("Okay, go ahead") was taken as a yes to it.
     if (this.responding && !this.turnFirstAudio && this.turnUserMessage >= 0 && !this.hangupRequested && !this.continuing) {
+      // Reverted 30 Nov 2026 (#193): judging "a repeat" first let the filler and the answer play over a caller
+      // still talking, and dropped answers that restated earlier words. The caller speaking stops the agent at once.
       this.continuing = true;
       this.abortReplyQuietly();
+      this.continuations++;
       this.deps.log('voice_local_continuation');
       // Recognition may yet finalise nothing (a cough heard as a word): the
       // turn is then answered as it stood, rather than left in silence.
@@ -783,6 +801,29 @@ export class VoiceSession {
       }, Math.max(0, wait - quietFor));
       this.patienceTimer.unref?.();
       return;
+    }
+    // The caller stopped mid-sentence ("My road is bad because…", "…da", "…wey"): wait for the rest,
+    // as for a number being read out. 30 Nov 2026: in 6 hours, 18 turns were ended while the caller had
+    // more to say and 15 times they were still talking when the agent began (the complaint: it "interjects").
+    const unfinishedWait = unfinishedPatienceMs();
+    if (unfinishedWait > 0 && !this.inGreeting() && !this.awaitingLanguage && soundsUnfinished(heard)) {
+      const quietFor = this.now() - this.lastCallerSpeech;
+      if (quietFor < unfinishedWait - 20) {
+        if (this.patienceTimer) clearTimeout(this.patienceTimer);
+        if (!this.patienceSince) this.patienceSince = this.now();
+        this.patienceTimer = setTimeout(() => {
+          this.patienceTimer = null;
+          if (this.outcome || !this.heard.length) return;
+          // More words came while waiting: judge the sentence again.
+          if (this.now() - this.lastCallerSpeech < unfinishedWait - 20) return this.turnEnded(signal);
+          this.deps.log('voice_local_unfinished_wait', { waited_ms: this.now() - this.patienceSince });
+          this.patienceSince = 0;
+          this.endSignal = signal;
+          this.commitTurn();
+        }, Math.max(0, unfinishedWait - quietFor));
+        this.patienceTimer.unref?.();
+        return;
+      }
     }
     if (this.patienceTimer) {
       clearTimeout(this.patienceTimer);
@@ -1007,6 +1048,20 @@ export class VoiceSession {
     this.turnFirstAudio = 0;
     this.ackPlayedThisTurn = false;
     this.lookupLinePlayedThisTurn = false;
+    if (this.holdTimer) clearTimeout(this.holdTimer);
+    const holdDelay = holdAfterMs();
+    if (holdDelay > 0) {
+      // Off unless LOCAL_VOICE_HOLD_AFTER_MS is set (30 Nov 2026: with the acknowledgement at 0.35 s it made two
+      // fillers on most replies). When on: one line, never after another filler in the same turn.
+      this.holdTimer = setTimeout(() => {
+        this.holdTimer = null;
+        if (this.turnFirstAudio || this.outcome || this.playQueue.length || this.lookupLinePlayedThisTurn || this.ackPlayedThisTurn || !this.responding) return;
+        if (this.inGreeting()) return;
+        const text = this.playFiller(holdPool(this.activeLanguage));
+        if (text) this.deps.log('voice_local_hold_line', { text, ms: this.now() - this.turnStartedAt });
+      }, holdDelay);
+      this.holdTimer.unref?.();
+    }
     if (this.ackTimer) clearTimeout(this.ackTimer);
     const delay = ackAfterMs();
     if (delay <= 0) return;
@@ -1040,6 +1095,7 @@ export class VoiceSession {
   }
 
   private interrupt(heard = ''): void {
+    this.bargeIns++;
     const playing = this.playQueue.length > 0;
     this.clearPrebuffer();
     this.playQueue = [];
@@ -1098,6 +1154,29 @@ export class VoiceSession {
     let searchText = '';
     let factCorrected = false;
     try {
+      // A question the State's records may answer: the line searches with the caller's own words and gives the
+      // model the result with the question, so it answers in ONE call. 30 Nov 2026: such turns took two model
+      // calls in a row (about 2.5 s each: decide to search, then answer), 6-10 s in all, and callers repeated
+      // themselves. Only a result that found something is given; otherwise the model searches as before.
+      if (prefetchSearchEnabled() && this.messages[this.messages.length - 1]?.role === 'user') {
+        const words = lastCallerWords(this.messages);
+        if (asksForInformation(words)) {
+          const started = this.now();
+          const result: any = await Promise.race([
+            this.deps.runTool('search-knowledge', { query: words }).catch(() => null),
+            new Promise((r) => setTimeout(() => r(null), PREFETCH_MAX_MS)),
+          ]);
+          if (abort.signal.aborted || this.outcome) return;
+          const found = !!result && result.ok !== false && result?.data?.found !== false && String(result?.speak ?? '').trim() !== '';
+          this.deps.log('voice_local_prefetched_search', { ms: this.now() - started, found });
+          if (found) {
+            const content = JSON.stringify({ ...result, howToSpeakIt: knowledgeGuidance(result) }).slice(0, 12_000);
+            this.messages.push({ role: 'user', content: `${PREFETCHED_SEARCH_NOTE}\n${content}` });
+            searched = true;
+            searchText += ` ${content}`;
+          }
+        }
+      }
       for (let round = 0; round < MAX_TOOL_ROUNDS && !abort.signal.aborted; round++) {
         // Keep sentences whole instead of slicing mid-sentence at commas so
         // speech cadence sounds warm and human rather than choppy.
@@ -1127,7 +1206,7 @@ export class VoiceSession {
             heldAfter.push(sentence);
             return;
           }
-          const extra = searched ? unbackedFacts(sentence, searchText, earlier) : null;
+          const extra = searched ? unbackedHolder(sentence, searchText) ?? unbackedFacts(sentence, searchText, earlier) : null;
           if (!searched && isOfficeClaim(sentence)) {
             heldOffice.push(sentence);
             holdRest = true;
@@ -1640,6 +1719,7 @@ export class VoiceSession {
       this.turnAbort?.abort();
       this.clearPrebuffer();
       if (this.ackTimer) clearTimeout(this.ackTimer);
+      if (this.holdTimer) clearTimeout(this.holdTimer);
       if (this.continuationTimer) clearTimeout(this.continuationTimer);
       if (this.patienceTimer) clearTimeout(this.patienceTimer);
       if (this.pump) clearTimeout(this.pump);
@@ -1784,11 +1864,43 @@ export function unbackedFacts(sentence: string, result: string, earlier: string)
   return null;
 }
 
+/**
+ * The person a sentence says holds an office, when that name is not in what the
+ * search returned: the words of the name ("Guess Work"), or null. Stricter than
+ * unbackedFacts, which lets a sentence through when it shares any name with the
+ * result ("The Commissioner for Information is Hon. Guess Work" shares
+ * "Commissioner" and "Information"). Since the line searches before the model
+ * answers (30 Nov 2026), a name from memory next to the right office would
+ * otherwise be spoken. The name is what follows "is / was / na / ita ce / shi ne"
+ * (or what comes before "is the …"), titles and honours left out.
+ */
+const HOLDER_TITLES = new Set(['hon', 'rt', 'right', 'honourable', 'honorable', 'dr', 'mr', 'mrs', 'ms', 'prof', 'engr', 'barr', 'arc', 'alhaji', 'hajiya', 'chief', 'pastor', 'rev', 'his', 'her', 'excellency', 'sir', 'malam', 'comr', 'san', 'mni', 'cfr', 'ofr', 'the', 'our']);
+export function unbackedHolder(sentence: string, result: string): string[] | null {
+  if (!isOfficeClaim(sentence)) return null;
+  const after = /\b(?:is|was|na|ita ce|shi ne|shine)\s+((?:(?:the|our)\s+)?(?:[A-Z][\p{L}'’.-]*,?\s*)+)/u.exec(sentence);
+  const before = /^((?:[A-Z][\p{L}'’.-]*,?\s+)+)(?:is|was)\s+(?:the|our)\b/u.exec(sentence.trim());
+  const raw = `${after?.[1] ?? ''} ${before?.[1] ?? ''}`;
+  const names = raw
+    .split(/[\s,]+/)
+    .map((w) => w.replace(/[^\p{L}'’-]/gu, '').toLowerCase())
+    .filter((w) => w.length >= 3 && !HOLDER_TITLES.has(w) && !OFFICE.test(w));
+  if (!names.length) return null;
+  const res = result.toLowerCase();
+  const missing = names.filter((w) => !res.includes(w));
+  return missing.length ? missing : null;
+}
+
 /** Told to the model when every sentence of its answer added facts the search did not return (never heard by the caller). */
 export const UNBACKED_FACT_NOTE =
   '[Note from the system, not the caller: your last reply added facts that the search result does not contain, so the caller did not hear it. ' +
   'Answer ONLY from what search-knowledge returned, in the call\'s language; if it does not answer the question, say you do not have that ' +
   'information and offer to book a desk-officer callback (request-callback).]';
+
+/** Put before a search the line made itself for the caller's question (never heard by the caller). */
+export const PREFETCHED_SEARCH_NOTE =
+  '[Note from the system, not the caller: the line has already searched the State\'s records (search-knowledge) for the caller\'s words; the result is below. ' +
+  'If it answers what the caller asked, answer from it now, following its howToSpeakIt, and do not call search-knowledge again for this question. ' +
+  'If the caller asked for something else, or for more than it holds, search with your own query.]';
 
 /** Told to the model when it claimed a save it did not make (never heard by the caller). */
 export const UNBACKED_CLAIM_NOTE =
@@ -1924,6 +2036,94 @@ export function lastCallerWords(messages: ChatMessage[]): string {
  * finished, from LOCAL_VOICE_SPELLING_PATIENCE_MS (0 turns it off, at most
  * 5000), else 2000 ms. A normal turn ends after recognition's ~0.4 s.
  */
+/**
+ * Words a sentence does not end on, in English, Hausa and Pidgin: a caller who
+ * stops on one of them is pausing, not finished ("…because", "…my", "…kuma",
+ * "…saboda", "…wey", "…sey"). Also "um", "eh" and other hesitations.
+ */
+const UNFINISHED_ENDINGS = new Set(
+  (
+    'and but because so or nor my your our their his her its the a an to of in on at for with from by into about ' +
+    'that which who whom whose if when where while then than also is are was were am be been not like ' +
+    'um umm uh er erm eh ehm hmm ' +
+    'da kuma saboda amma ko don domin cikin wanda wadda wadanda sai idan tun har zuwa daga ' +
+    'wey sey dey make wetin abi'
+  ).split(' '),
+);
+export function soundsUnfinished(heard: string): boolean {
+  const words = heard.toLowerCase().replace(/[^a-z' ]+/g, ' ').trim().split(/\s+/).filter(Boolean);
+  if (!words.length) return false;
+  // A sentence that ended with a full stop or question mark is finished, whatever its last word.
+  if (/[.?!]\s*$/.test(heard.trim()) && !/\b(um+|uh|er+m?|eh+m?|hmm)[.?!]?\s*$/i.test(heard.trim())) return false;
+  return UNFINISHED_ENDINGS.has(words[words.length - 1]);
+}
+
+/** How long to wait for the rest after a caller stops mid-sentence. LOCAL_VOICE_UNFINISHED_PATIENCE_MS sets it (0 turns it off, up to 5000). */
+export function unfinishedPatienceMs(): number {
+  const raw = process.env.LOCAL_VOICE_UNFINISHED_PATIENCE_MS?.trim();
+  if (!raw) return 1_500;
+  const n = Number(raw);
+  return Number.isFinite(n) && n >= 0 && n <= 5_000 ? Math.round(n) : 1_500;
+}
+
+/**
+ * What the caller said while an answer was being prepared, measured against
+ * what they had already said for it: a check-in ("hello?", "are you there?",
+ * "kana ji na?", "you dey hear me?") or mostly the same words again is a
+ * 'repeat' (the answer being prepared still answers it); a few words that may
+ * yet be either are 'undecided'; anything else is 'new'.
+ */
+const CHECK_IN = /^(hello+|hallo|helo|hi|hey|are you (still )?there|can you hear me|do you hear me|you (dey|still dey) (there|hear me)|kana ji( na)?|kina ji( na)?|kana jin|kina jin|sannu|yes|ok|okay)$/;
+const REPEAT_STOP = new Set(['the', 'and', 'for', 'you', 'are', 'was', 'that', 'this', 'with', 'from', 'have', 'said', 'say', 'just', 'please', 'abeg', 'sir', 'madam']);
+export function repeatOrCheckIn(said: string, before: string): 'repeat' | 'new' | 'undecided' {
+  const clean = said.toLowerCase().replace(/[^a-z0-9' ]+/g, ' ').replace(/\s+/g, ' ').trim();
+  if (!clean) return 'undecided';
+  // "Hello hello?": a word said twice in a row counts once.
+  const core = clean
+    .replace(/\b(i said|please|abeg|sir|madam)\b/g, ' ')
+    .split(/\s+/)
+    .filter((w, i, all) => w && w !== all[i - 1])
+    .join(' ');
+  // "Wait", "hold on": they have more to say, so the answer being prepared is not the answer.
+  if (/\b(wait|hold on|one minute|one moment|jira|dakata|hold am)\b/.test(clean)) return 'new';
+  if (CHECK_IN.test(core)) return 'repeat';
+  const content = (t: string) => t.toLowerCase().replace(/[^a-z0-9' ]+/g, ' ').split(/\s+/).filter((w) => w.length >= 3 && !REPEAT_STOP.has(w));
+  const words = content(clean);
+  if (words.length < 3) return 'undecided';
+  const prior = new Set(content(before));
+  const same = words.filter((w) => prior.has(w)).length;
+  return same / words.length >= 0.6 ? 'repeat' : 'new';
+}
+
+/** How long after the caller finished, with nothing heard, before a hold line. OFF by default (0); LOCAL_VOICE_HOLD_AFTER_MS turns it on (up to 15000). */
+export function holdAfterMs(): number {
+  const raw = process.env.LOCAL_VOICE_HOLD_AFTER_MS?.trim();
+  if (!raw) return 0;
+  const n = Number(raw);
+  return Number.isFinite(n) && n >= 0 && n <= 15_000 ? Math.round(n) : 0;
+}
+
+/**
+ * Whether the caller is asking for information (and the line should search
+ * for it before the model answers): a question mark from recognition, or a
+ * question word, in English, Hausa or Pidgin.
+ */
+const INFO_WORDS = /\b(who|what|when|where|which|how|why|tell me|i want to know|do you know|is there|are there|wane|wace|wanne|menene|mene ne|yaushe|nawa|yaya|shin|wetin|who be|where e dey|wey side)\b/i;
+export function asksForInformation(said: string): boolean {
+  const t = said.trim();
+  if (!t) return false;
+  // "Hello?", "Can you hear me?": a check on the line, not a question for the records.
+  if (repeatOrCheckIn(t, '') === 'repeat') return false;
+  return /\?\s*$/.test(t) || INFO_WORDS.test(t);
+}
+
+/** The search the line makes before the model answers is given up after this long (the model then searches itself). */
+export const PREFETCH_MAX_MS = 1_500;
+/** LOCAL_VOICE_PREFETCH_SEARCH=0 turns the line's own search off. */
+export function prefetchSearchEnabled(): boolean {
+  return !/^(0|off|false|no)$/i.test(process.env.LOCAL_VOICE_PREFETCH_SEARCH?.trim() ?? '');
+}
+
 export function spellingPatienceMs(): number {
   const raw = process.env.LOCAL_VOICE_SPELLING_PATIENCE_MS?.trim();
   if (!raw) return 2_000;

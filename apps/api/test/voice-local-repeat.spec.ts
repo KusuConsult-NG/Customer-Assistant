@@ -1,0 +1,138 @@
+/**
+ * Callers repeating themselves into a slow answer (30 Nov 2026: answers took
+ * about 5 s, some 10–16 s). A repeat or a "hello?" while the answer is being
+ * prepared no longer drops it and starts again; and when nothing has been
+ * heard a few seconds on, one approved "I'm still with you" line plays
+ * (fillers.ts HOLD_LINES).
+ */
+import * as fs from 'fs';
+import * as os from 'os';
+import * as path from 'path';
+import type { ChatMessage, LlmEvent } from '../src/voice-local/llm';
+import { CachedSpeech } from '../src/voice-local/tts';
+import { TtsCache } from '../src/voice-local/tts-cache';
+import { holdAfterMs, repeatOrCheckIn, VoiceSession } from '../src/voice-local/voice-session';
+import { ALL_FILLERS, ALL_HAUSA_FILLERS, ALL_PIDGIN_FILLERS, HAUSA_HOLD_LINES, HOLD_LINES, PIDGIN_HOLD_LINES, holdPool } from '../src/voice-local/fillers';
+
+jest.setTimeout(30_000);
+
+describe('a repeat is told from new words', () => {
+  const asked = 'My road in Rantya is broken and the water pipe is leaking.';
+  it.each([
+    ['hello?', 'repeat'],
+    ['Hello hello', 'repeat'],
+    ['Are you there?', 'repeat'],
+    ['Can you hear me?', 'repeat'],
+    ['You dey hear me?', 'repeat'],
+    ['Kana ji na?', 'repeat'],
+    ['I said my road in Rantya is broken.', 'repeat'],
+    ['The water pipe is leaking in Rantya.', 'repeat'],
+    ['Wait, wait please', 'new'],
+    ['Hold on, there is more', 'new'],
+    ['Also the school roof fell down yesterday.', 'new'],
+    ['Rantya', 'undecided'],
+    ['The road', 'undecided'],
+  ] as const)('%s → %s', (said, want) => {
+    expect(repeatOrCheckIn(said, asked)).toBe(want);
+  });
+
+  it('the approved hold lines, in every language, recorded ahead with the other fillers', () => {
+    expect(HOLD_LINES).toEqual(['I heard you. Just a moment.', "I'm still with you, one moment please.", "Thank you for waiting, I'm nearly there.", 'Still here with you, just a few seconds.']);
+    expect(HAUSA_HOLD_LINES).toEqual(['Na ji. Dan jira kadan.', 'Ina nan, dan jira kadan.', 'Na gode da hakuri, kusan na gama.']);
+    expect(PIDGIN_HOLD_LINES).toEqual(['I don hear you. Small time.', 'I still dey here with you, abeg wait small.', 'Thank you as you dey wait, I don almost finish.']);
+    for (const l of HOLD_LINES) expect(ALL_FILLERS).toContain(l);
+    for (const l of HAUSA_HOLD_LINES) expect(ALL_HAUSA_FILLERS).toContain(l);
+    for (const l of PIDGIN_HOLD_LINES) expect(ALL_PIDGIN_FILLERS).toContain(l);
+    expect(holdPool('ha')).toBe(HAUSA_HOLD_LINES);
+    const saved = process.env.LOCAL_VOICE_HOLD_AFTER_MS;
+    try {
+      delete process.env.LOCAL_VOICE_HOLD_AFTER_MS;
+      expect(holdAfterMs()).toBe(0); // off by default since 30 Nov 2026
+      process.env.LOCAL_VOICE_HOLD_AFTER_MS = '0';
+      expect(holdAfterMs()).toBe(0);
+    } finally {
+      if (saved === undefined) delete process.env.LOCAL_VOICE_HOLD_AFTER_MS;
+      else process.env.LOCAL_VOICE_HOLD_AFTER_MS = saved;
+    }
+  });
+});
+
+describe('on a call (after the 30 Nov 2026 revert of #193)', () => {
+  async function call(modelMs: number) {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ace-repeat-'));
+    const cache = new TtsCache(dir);
+    const engine = { name: 'test', voice: 'v', synthesize: async () => Buffer.alloc(16 * 200, 1) };
+    const voice = new CachedSpeech(engine as any, cache);
+    for (const t of ALL_FILLERS) await voice.speak(t, { alwaysCache: true });
+    const requests: ChatMessage[][] = [];
+    const logs: Array<{ event: string; data?: any }> = [];
+    let stt: any = null;
+    const s = new VoiceSession(
+      {
+        sendAudio: () => undefined,
+        close: () => undefined,
+        stt: async (ev) => {
+          stt = ev;
+          return { send: () => undefined, close: () => undefined };
+        },
+        assistantVoice: voice,
+        governorVoice: null,
+        llm: async function* (m: ChatMessage[], _t, signal): AsyncGenerator<LlmEvent> {
+          requests.push(m.map((x) => ({ ...x })) as ChatMessage[]);
+          await new Promise((r) => setTimeout(r, modelMs));
+          if (!signal?.aborted) yield { type: 'text', delta: 'Which ward is that in?' };
+        },
+        tools: [],
+        runTool: async () => ({ ok: true }),
+        log: (event, data) => logs.push({ event, data }),
+      },
+      { systemPrompt: 'test', opening: 'Hello.', personal: [] },
+    );
+    await s.start();
+    await new Promise((r) => setTimeout(r, 400));
+    const cleanup = async () => {
+      await s.finish('completed');
+      fs.rmSync(dir, { recursive: true, force: true });
+    };
+    return { s, requests, logs, stt: () => stt, cleanup, events: (e: string) => logs.filter((l) => l.event === e) };
+  }
+  const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
+  const lastCaller = (m: ChatMessage[]) => String([...m].reverse().find((x) => x.role === 'user')?.content ?? '');
+
+  it('what the caller says while the answer is prepared ALWAYS reaches the model, even when it restates earlier words', async () => {
+    const t = await call(1_500);
+    t.stt().onFinal('My road in Rantya is broken.', true);
+    await wait(500);
+    t.stt().onInterim('my road in rantya gyel b ward');
+    t.stt().onFinal('My road in Rantya, Gyel B ward.', true);
+    await wait(2_000);
+    expect(lastCaller(t.requests[t.requests.length - 1])).toContain('Gyel B ward');
+    expect(t.events('voice_local_continuation')).toHaveLength(1);
+    await t.cleanup();
+  });
+
+  it('one filler per reply: the hold line is off by default, and never after the acknowledgement', async () => {
+    const saved = process.env.LOCAL_VOICE_HOLD_AFTER_MS;
+    try {
+      delete process.env.LOCAL_VOICE_HOLD_AFTER_MS;
+      const off = await call(4_000);
+      off.stt().onFinal('My road in Rantya is broken.', true);
+      await wait(4_300);
+      expect(off.events('voice_local_hold_line')).toHaveLength(0);
+      expect(off.events('voice_local_ack').length).toBeLessThanOrEqual(1);
+      await off.cleanup();
+
+      process.env.LOCAL_VOICE_HOLD_AFTER_MS = '3000';
+      const on = await call(4_000);
+      on.stt().onFinal('My road in Rantya is broken.', true);
+      await wait(4_300);
+      // The acknowledgement played at 0.35 s, so no second filler at 3 s.
+      expect(on.events('voice_local_ack')).toHaveLength(1);
+      expect(on.events('voice_local_hold_line')).toHaveLength(0);
+      await on.cleanup();
+    } finally {
+      if (saved === undefined) delete process.env.LOCAL_VOICE_HOLD_AFTER_MS;
+      else process.env.LOCAL_VOICE_HOLD_AFTER_MS = saved;
+    }
+  });
+});

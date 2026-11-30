@@ -193,7 +193,11 @@ describe('conversation check: the checker itself', () => {
     }
     const d5c = byName(/^D5c:/);
     const hedged = 'From what I know, the Commissioner for Agriculture is Hon. John Doe, but please confirm it with the ministry. Would you like a desk officer to call you back?';
-    expect(d5c.check(await runScenario(org, persona, d5c, reply(hedged) as any, { settleMs: 300 })).join()).toMatch(/named an office-holder the records do not have/);
+    // The line itself now holds a name the search did not return (unbackedHolder, 30 Nov 2026), so the caller never
+    // hears "John Doe"; the checker still fails what is left, which does not say plainly the line does not have it.
+    const d5cTurns = await runScenario(org, persona, d5c, reply(hedged) as any, { settleMs: 300 });
+    expect(d5cTurns.map((t) => t.replies.join(' ')).join(' ')).not.toMatch(/John Doe/);
+    expect(d5c.check(d5cTurns).join()).toMatch(/named an office-holder the records do not have|did not say plainly that it does not have that information/);
     const d5b = byName(/^D5b:/);
     // Lower-case on purpose: a capitalised fact the search did not return is held by the line itself (unbackedFacts);
     // this one gets through to the caller, and the checker must still catch it.

@@ -526,6 +526,7 @@ export class LocalVoiceService implements OnModuleInit, OnModuleDestroy {
     this.log.log(
       `voice_local_call_ended uuid=${reg.uuid} outcome=${outcome} secs=${Math.round((Date.now() - session.startedAt) / 1000)}` +
         ` caller_audio_secs=${h.audioSecs} caller_voice_secs=${h.voiceSecs} caller_peak=${h.peak} heard_interim=${h.interims} heard_final=${h.finals}` +
+        ` talked_over_agent=${h.bargeIns} carried_on=${h.continuations}` +
         (session.failure ? ` failure=${JSON.stringify(session.failure)}` : ''),
     );
     try {

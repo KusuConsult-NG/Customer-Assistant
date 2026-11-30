@@ -18,13 +18,13 @@ describe('speech recognition: how a turn ends', () => {
     else process.env.LOCAL_VOICE_UTTERANCE_END_MS = saved;
   });
 
-  it('ends a turn 1.0 s after the last word when line noise keeps the silence detector from firing (was 1.2 s)', () => {
+  it('ends a turn 1.5 s after the last word when line noise keeps the silence detector from firing (was 1.0 s, and before that 1.2 s)', () => {
     delete process.env.LOCAL_VOICE_UTTERANCE_END_MS;
-    expect(utteranceEndMs()).toBe(1_000);
-    expect(deepgramUrl()).toContain('utterance_end_ms=1000');
+    expect(utteranceEndMs()).toBe(1_500);
+    expect(deepgramUrl()).toContain('utterance_end_ms=1500');
     process.env.LOCAL_VOICE_UTTERANCE_END_MS = '1500';
     expect(utteranceEndMs()).toBe(1_500);
-    for (const [v, want] of [['500', 1_000], ['9000', 3_000], ['soon', 1_000]] as const) {
+    for (const [v, want] of [['500', 1_000], ['9000', 3_000], ['soon', 1_500]] as const) {
       process.env.LOCAL_VOICE_UTTERANCE_END_MS = v;
       expect(utteranceEndMs()).toBe(want); // Deepgram refuses less than 1000
     }
@@ -55,7 +55,7 @@ describe('speech recognition: how a turn ends', () => {
     expect(calls).toEqual([
       ['interim', 'I am'],
       ['final', 'I am', false, undefined],
-      ['utterance_end', 1_000],
+      ['utterance_end', 1_500],
     ]);
   });
 

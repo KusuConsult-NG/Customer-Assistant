@@ -60,7 +60,7 @@ export function scriptForCaller(template: string, status: string | undefined): s
  */
 export const KNOWLEDGE_RULE =
   'For ANY question asking for information (Plateau State projects, ministries, officials, services, fees, dates, offices, events, or anything else the caller wants to know): ' +
-  '1. ALWAYS call search-knowledge first. ' +
+  '1. ALWAYS call search-knowledge first, unless the line has just given you its result for this question in a note. ' +
   '2. Answer ONLY from what it returns. Never add anything from your own knowledge, even if you think you know it. ' +
   '3. If it returns nothing that answers the question, say plainly that you do not have that information and, in the SAME reply, offer to book a callback from a desk officer (request-callback). ' +
   'Never answer from memory, never guess, and never invent a name, figure, date or office.';
