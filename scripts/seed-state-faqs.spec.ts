@@ -30,7 +30,7 @@ describe('State FAQs', () => {
 
   it('says only what the record says — leadership, honours and all', () => {
     const moic = faqs.find((f) => /\(MOIC\)\?$/.test(f.question) && /head/.test(f.question))!;
-    expect(moic.answer).toContain('Rt. Hon. Joyce Lohya Ramnap, mni');
+    expect(moic.answer).toContain('Right Honourable Joyce Lohya Ramnap, mni');
     // The scraped `raw*` fields are never used: MARD's rawLeader is a college provost.
     expect(faqs.some((f) => /Provost/.test(f.answer) && /MARD/.test(f.question))).toBe(false);
   });

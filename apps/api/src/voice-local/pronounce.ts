@@ -95,7 +95,8 @@ export function pronounced(
   table: Pronunciation[] = activePronunciations(),
   lang: 'en' | 'ha' | 'pcm' = 'en',
 ): string {
-  let out = text;
+  // Always expand "Rt. Hon." / "Rt Hon" to "Right Honourable" so the voice never spells "R-T Hon".
+  let out = text.replace(/(?<![\p{L}\p{N}'])Rt\.?\s+Hon\.?(?![\p{L}\p{N}'])/giu, 'Right Honourable');
   if (lang === 'ha') {
     out = out
       .replace(/(?<![\p{L}\p{N}'])Plateau\s+State(?![\p{L}\p{N}'])/giu, 'Jihar-Filato')

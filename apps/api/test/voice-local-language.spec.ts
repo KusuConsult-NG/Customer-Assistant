@@ -340,6 +340,10 @@ describe('one language rule for the model', () => {
       'Ka yi hakuri Malam Steven. Barka da sa ke dawowa!',
     );
     expect(pronounced('Kiyi hakuri Hajiya.', undefined, 'ha')).toBe('Ki yi hakuri Hajiya.');
+    expect(pronounced('The Commissioner is Rt. Hon. Joyce Lohya Ramnap.', undefined, 'en')).toBe(
+      'The Commissioner is Right Honourable Joyce Lohya Ramnap.',
+    );
+    expect(pronounced('Rt. Hon. Na\'anlong Daniel', undefined, 'ha')).toBe("Right Honourable Na'anlong Daniel");
   });
 
   it('recognizes saved preferredLanguage, mid-call language switches, and re-asks on bare "Okay."', async () => {
