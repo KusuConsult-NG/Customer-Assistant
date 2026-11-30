@@ -372,6 +372,10 @@ export interface CallerHearing {
   /** Recognition results with words in them: in progress, and final. */
   interims: number;
   finals: number;
+  /** Times the caller talked over the agent (voice_local_barge_in); also counted when the agent had cut in on them. */
+  bargeIns: number;
+  /** Times the caller carried on before the agent's reply began (voice_local_continuation). */
+  continuations: number;
 }
 
 export class VoiceSession {
@@ -450,6 +454,8 @@ export class VoiceSession {
   private continuationTimer: NodeJS.Timeout | null = null;
   /** Holding a turn while the caller reads out digits or spells (turnEnded). */
   private patienceTimer: NodeJS.Timeout | null = null;
+  private bargeIns = 0;
+  private continuations = 0;
   private patienceSince = 0;
   /**
    * The opening's QUESTION (its last sentence) starts playing at this frame.
@@ -632,7 +638,15 @@ export class VoiceSession {
   /** What reached the call from the caller (see CallerHearing). */
   get hearing(): CallerHearing {
     const secs = (frames: number) => Math.round((frames * FRAME_MS) / 100) / 10;
-    return { audioSecs: secs(this.callerFrames), voiceSecs: secs(this.callerVoiceFrames), peak: Math.round(this.callerPeak), interims: this.interims, finals: this.finals };
+    return {
+      audioSecs: secs(this.callerFrames),
+      voiceSecs: secs(this.callerVoiceFrames),
+      peak: Math.round(this.callerPeak),
+      interims: this.interims,
+      finals: this.finals,
+      bargeIns: this.bargeIns,
+      continuations: this.continuations,
+    };
   }
 
   /** One AudioSocket audio frame from the caller. */
@@ -715,6 +729,7 @@ export class VoiceSession {
     if (this.responding && !this.turnFirstAudio && this.turnUserMessage >= 0 && !this.hangupRequested && !this.continuing) {
       this.continuing = true;
       this.abortReplyQuietly();
+      this.continuations++;
       this.deps.log('voice_local_continuation');
       // Recognition may yet finalise nothing (a cough heard as a word): the
       // turn is then answered as it stood, rather than left in silence.
@@ -783,6 +798,29 @@ export class VoiceSession {
       }, Math.max(0, wait - quietFor));
       this.patienceTimer.unref?.();
       return;
+    }
+    // The caller stopped mid-sentence ("My road is bad because…", "…da", "…wey"): wait for the rest,
+    // as for a number being read out. 30 Nov 2026: in 6 hours, 18 turns were ended while the caller had
+    // more to say and 15 times they were still talking when the agent began (the complaint: it "interjects").
+    const unfinishedWait = unfinishedPatienceMs();
+    if (unfinishedWait > 0 && !this.inGreeting() && !this.awaitingLanguage && soundsUnfinished(heard)) {
+      const quietFor = this.now() - this.lastCallerSpeech;
+      if (quietFor < unfinishedWait - 20) {
+        if (this.patienceTimer) clearTimeout(this.patienceTimer);
+        if (!this.patienceSince) this.patienceSince = this.now();
+        this.patienceTimer = setTimeout(() => {
+          this.patienceTimer = null;
+          if (this.outcome || !this.heard.length) return;
+          // More words came while waiting: judge the sentence again.
+          if (this.now() - this.lastCallerSpeech < unfinishedWait - 20) return this.turnEnded(signal);
+          this.deps.log('voice_local_unfinished_wait', { waited_ms: this.now() - this.patienceSince });
+          this.patienceSince = 0;
+          this.endSignal = signal;
+          this.commitTurn();
+        }, Math.max(0, unfinishedWait - quietFor));
+        this.patienceTimer.unref?.();
+        return;
+      }
     }
     if (this.patienceTimer) {
       clearTimeout(this.patienceTimer);
@@ -1040,6 +1078,7 @@ export class VoiceSession {
   }
 
   private interrupt(heard = ''): void {
+    this.bargeIns++;
     const playing = this.playQueue.length > 0;
     this.clearPrebuffer();
     this.playQueue = [];
@@ -1924,6 +1963,36 @@ export function lastCallerWords(messages: ChatMessage[]): string {
  * finished, from LOCAL_VOICE_SPELLING_PATIENCE_MS (0 turns it off, at most
  * 5000), else 2000 ms. A normal turn ends after recognition's ~0.4 s.
  */
+/**
+ * Words a sentence does not end on, in English, Hausa and Pidgin: a caller who
+ * stops on one of them is pausing, not finished ("…because", "…my", "…kuma",
+ * "…saboda", "…wey", "…sey"). Also "um", "eh" and other hesitations.
+ */
+const UNFINISHED_ENDINGS = new Set(
+  (
+    'and but because so or nor my your our their his her its the a an to of in on at for with from by into about ' +
+    'that which who whom whose if when where while then than also is are was were am be been not like ' +
+    'um umm uh er erm eh ehm hmm ' +
+    'da kuma saboda amma ko don domin cikin wanda wadda wadanda sai idan tun har zuwa daga ' +
+    'wey sey dey make wetin abi'
+  ).split(' '),
+);
+export function soundsUnfinished(heard: string): boolean {
+  const words = heard.toLowerCase().replace(/[^a-z' ]+/g, ' ').trim().split(/\s+/).filter(Boolean);
+  if (!words.length) return false;
+  // A sentence that ended with a full stop or question mark is finished, whatever its last word.
+  if (/[.?!]\s*$/.test(heard.trim()) && !/\b(um+|uh|er+m?|eh+m?|hmm)[.?!]?\s*$/i.test(heard.trim())) return false;
+  return UNFINISHED_ENDINGS.has(words[words.length - 1]);
+}
+
+/** How long to wait for the rest after a caller stops mid-sentence. LOCAL_VOICE_UNFINISHED_PATIENCE_MS sets it (0 turns it off, up to 5000). */
+export function unfinishedPatienceMs(): number {
+  const raw = process.env.LOCAL_VOICE_UNFINISHED_PATIENCE_MS?.trim();
+  if (!raw) return 1_500;
+  const n = Number(raw);
+  return Number.isFinite(n) && n >= 0 && n <= 5_000 ? Math.round(n) : 1_500;
+}
+
 export function spellingPatienceMs(): number {
   const raw = process.env.LOCAL_VOICE_SPELLING_PATIENCE_MS?.trim();
   if (!raw) return 2_000;

@@ -33,4 +33,17 @@ describe('search-knowledge returns the passage that answers the question', () =>
     const long = Array.from({ length: 200 }, (_, i) => `Ministry of Health annex ${i}: Commissioner office line`).join('\n');
     expect(relevantPassage([long], 'Ministry of Health commissioner', 400)!.length).toBeLessThanOrEqual(400);
   });
+
+  it('a question word inside a name ("What CAN I do…", the Christian Association of Nigeria, CAN) does not narrow a lineup to one line', () => {
+    const lineup = [
+      '# December events in Jos',
+      'Also known as: Christmas events in Jos',
+      '- **1 December — Tree Lighting.** Venue: Jos.',
+      '- **27 to 29 November — Unity Christmas Carols.** Venue: Du, Jos South. Organised by: the Christian Association of Nigeria (CAN).',
+      '- **18 to 28 December — Jos Family Christmas Festival.** Venue: Jos.',
+      '- **31 December — New Year Crossover.** Venue: Jos.',
+    ].join('\n');
+    const p = relevantPassage([lineup], 'What can I do in Jos this Christmas?', 4_000)!;
+    for (const e of ['Tree Lighting', 'Unity Christmas Carols', 'Jos Family Christmas Festival', 'New Year Crossover']) expect(p).toContain(e);
+  });
 });
