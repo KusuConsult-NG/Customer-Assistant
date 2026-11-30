@@ -322,7 +322,7 @@ describe('helpers', () => {
     await say('Who is the Commissioner for Information?');
     const heard = s.transcript.filter((t: any) => t.role === 'agent').map((t: any) => t.message).filter(Boolean);
     // The first thing heard after the opening is the answer from the result.
-    expect(heard[heard.length - 1]).toBe('The Commissioner for Information and Communication is Rt. Hon. Joyce Lohya Ramnap. Is there anything else?');
+    expect(heard[heard.length - 1]).toBe('The Commissioner for Information and Communication is Right Honourable Joyce Lohya Ramnap. Is there anything else?');
     expect(heard.join(' | ')).not.toMatch(/Tourism|Is there anything else I can help you with/);
     expect(logs).toContain('voice_local_unsearched_office');
     await s.finish('completed');
