@@ -23,7 +23,7 @@ import { hausaStaticLines } from '../src/voice-local/prerender';
 import { pronounced } from '../src/voice-local/pronounce';
 import { hausaWelcomeRecording } from '../src/voice-local/hausa-welcome';
 import { CachedSpeech } from '../src/voice-local/tts';
-import { ALL_HAUSA_FILLERS, clipSentences, farewellFor, languageChoice, midCallLanguageSwitch, onlyAChoice, VoiceSession, welcomeClipsFor, welcomeFor } from '../src/voice-local/voice-session';
+import { ALL_HAUSA_FILLERS, clipSentences, farewellFor, languageChoice, midCallLanguageSwitch, onlyAChoice, VoiceSession, welcomeBackFor, welcomeClipsFor, welcomeFor } from '../src/voice-local/voice-session';
 import { localDescription, localToolDefinitions } from '../src/voice-local/voice-tools';
 
 const org = {
@@ -438,4 +438,165 @@ describe('one language rule for the model', () => {
     expect(amina2.join(' ')).toContain('Barka da sa ke dawowa!');
     expect(lucy2.some((t) => /hakuri|dawowa/.test(t))).toBe(false);
   }, 20_000);
+});
+
+describe('review of #183 (30 Nov 2026)', () => {
+  it('1 and 5: only a request switches the language mid-call, never a mention; Hausa requests count too', () => {
+    const cases: Array<[string, 'en' | 'ha' | 'pcm', 'en' | 'ha' | 'pcm' | null]> = [
+      // Mentions: these all switched the call before.
+      ['Someone stole my pigeon', 'en', null],
+      ['Naija police no help me', 'ha', null],
+      ['I go back to my village in Naija', 'en', null],
+      ['My son goes to Hausa school', 'en', null],
+      ['Is the form in English?', 'ha', null],
+      ['The English teacher did not come', 'ha', null],
+      ['I want to report the fire at the Hausa market in Jos', 'en', null],
+      ['I want to speak to the Hausa community leader', 'en', null],
+      ['There is a pothole near Hausa quarters.', 'en', null],
+      ['Why are you speaking English?', 'ha', null],
+      // Requests.
+      ["I said Hausa, and you're speaking in English.", 'en', 'ha'],
+      ['Switch to English please.', 'ha', 'en'],
+      ['Speak Pidgin abeg', 'ha', 'pcm'],
+      ['Hausa please', 'en', 'ha'],
+      ['In English.', 'ha', 'en'],
+      ['Okay, English', 'pcm', 'en'],
+      ['Talk to me in Pidgin', 'en', 'pcm'],
+      ['Change the language to Hausa', 'en', 'ha'],
+      ['Do you speak Hausa?', 'en', 'ha'],
+      // Asked in Hausa.
+      ['Ina son in yi magana da Turanci', 'ha', 'en'],
+      ['Turanci don Allah', 'ha', 'en'],
+      ['Ka yi magana da Hausa', 'en', 'ha'],
+    ];
+    for (const [said, current, want] of cases) expect({ said, got: midCallLanguageSwitch(said, current) }).toEqual({ said, got: want });
+  });
+
+  it('2: a returning Hausa or Pidgin caller is welcomed back by name, with the location check, in their language', () => {
+    expect(welcomeBackFor('Welcome back, Steven. Are you still calling from Rantya, Rantya ward, Jos North?', 'ha')).toEqual({
+      text: 'Barka da sake dawowa, Steven. Har yanzu daga Rantya, Rantya ward, Jos North kake kira?',
+      general: false,
+    });
+    expect(welcomeBackFor('Welcome back, Steven. Are you still calling from Rantya, Rantya ward, Jos North?', 'pcm').text).toBe(
+      'Welcome back, Steven. You still dey call from Rantya, Rantya ward, Jos North?',
+    );
+    expect(welcomeBackFor('Welcome back, Dr. Ada Musa. Please, which Local Government Area of Plateau State are you calling from?', 'ha').text).toBe(
+      'Barka da sake dawowa, Dr. Ada Musa. Daga wace Ƙaramar Hukuma ta Jihar Filato kake kira?',
+    );
+    expect(welcomeBackFor('Welcome back, Ada. Could you tell me your ward and community?', 'pcm').text).toBe('Welcome back, Ada. Abeg, tell me your ward and community.');
+    // Nothing to personalise: the general welcome.
+    expect(welcomeBackFor('How may I help you today?', 'ha')).toEqual({ text: welcomeFor('ha'), general: true });
+    expect(welcomeBackFor(undefined, 'pcm')).toEqual({ text: welcomeFor('pcm'), general: true });
+  });
+
+  const voices = (said: { lucy: string[]; amina: string[] }) => {
+    const tone = Buffer.alloc(16 * 80);
+    return {
+      assistantVoice: new CachedSpeech({ name: 'spitch', voice: 'lucy', synthesize: async (t: string) => (said.lucy.push(t), tone) } as any, null),
+      hausaVoice: new CachedSpeech({ name: 'spitch', voice: 'amina', synthesize: async (t: string) => (said.amina.push(t), tone) } as any, null),
+    };
+  };
+
+  it('2 and 4: the welcome back is spoken in Hausa with the name; with nothing to personalise, the owner recording plays', async () => {
+    const said = { lucy: [] as string[], amina: [] as string[] };
+    const named = new VoiceSession(
+      {
+        sendAudio: () => undefined,
+        close: () => undefined,
+        stt: async () => ({ send: () => undefined, close: () => undefined }),
+        ...voices(said),
+        governorVoice: null,
+        llm: async function* () {},
+        tools: [],
+        runTool: async () => ({ ok: true }),
+        log: () => undefined,
+      },
+      {
+        systemPrompt: 'test',
+        opening: 'Good evening.',
+        personal: ['Steven'],
+        initialLanguage: 'ha',
+        welcome: 'Welcome back, Steven. Are you still calling from Rantya, Rantya ward, Jos North?',
+      },
+    );
+    await named.start();
+    await named.finish('completed');
+    expect(said.amina).toEqual(['Barka da sa ke dawowa, Steven.', 'Har yanzu daga Rantya, Rantya ward, Jos North kake kira?']);
+    expect(named.transcript[0].message).toBe('Good evening. Barka da sake dawowa, Steven. Har yanzu daga Rantya, Rantya ward, Jos North kake kira?');
+
+    const said2 = { lucy: [] as string[], amina: [] as string[] };
+    let sent = 0;
+    const marker = Buffer.alloc(8000 * 2);
+    for (let i = 0; i < marker.length / 2; i++) marker.writeInt16LE(i % 2 ? 9000 : -9000, i * 2);
+    const general = new VoiceSession(
+      {
+        sendAudio: (f) => {
+          sent += f.length;
+        },
+        close: () => undefined,
+        stt: async () => ({ send: () => undefined, close: () => undefined }),
+        ...voices(said2),
+        hausaWelcome: marker,
+        governorVoice: null,
+        llm: async function* () {},
+        tools: [],
+        runTool: async () => ({ ok: true }),
+        log: () => undefined,
+      },
+      { systemPrompt: 'test', opening: 'Good evening.', personal: [], initialLanguage: 'ha', welcome: 'How may I help you today?' },
+    );
+    await general.start();
+    for (let i = 0; i < 100 && sent < marker.length; i++) await new Promise((r) => setTimeout(r, 20));
+    await general.finish('completed');
+    expect(said2.amina).toEqual([]);
+    expect(sent).toBeGreaterThanOrEqual(marker.length - 320);
+    expect(general.transcript[0].message).toBe(`Good evening. ${welcomeFor('ha')}`);
+  }, 15_000);
+
+  it('3: a switch the model makes is not saved as the preference; the caller choosing or asking is', async () => {
+    const saved: string[] = [];
+    let sttEv: any = null;
+    let turn = 0;
+    const s = new VoiceSession(
+      {
+        sendAudio: () => undefined,
+        close: () => undefined,
+        stt: async (ev) => {
+          sttEv = ev;
+          return { send: () => undefined, close: () => undefined };
+        },
+        ...voices({ lucy: [], amina: [] }),
+        governorVoice: null,
+        llm: async function* () {
+          turn++;
+          if (turn === 1) yield { type: 'tool_calls' as const, calls: [{ id: 't1', type: 'function', function: { name: 'set-call-language', arguments: '{"language":"pcm"}' } }] as any };
+          else yield { type: 'text' as const, delta: 'Okay.' };
+        },
+        tools: localToolDefinitions({ contactCentre: true }),
+        runTool: async (name, args) => {
+          if (name === 'update-caller-profile' && args.preferredLanguage) saved.push(args.preferredLanguage);
+          return { ok: true };
+        },
+        log: () => undefined,
+      },
+      { systemPrompt: 'test', opening: 'Hello.', personal: [] },
+    );
+    await s.start();
+    await new Promise((r) => setTimeout(r, 100));
+    sttEv.onFinal('I have a complaint about water.', true);
+    for (let i = 0; i < 60 && turn < 2; i++) await new Promise((r) => setTimeout(r, 20));
+    await new Promise((r) => setTimeout(r, 300));
+    expect(saved).toEqual([]);
+    sttEv.onFinal('Switch to Hausa please.', true);
+    for (let i = 0; i < 60 && !saved.length; i++) await new Promise((r) => setTimeout(r, 20));
+    await s.finish('completed');
+    expect(saved).toEqual(['Hausa']);
+  }, 15_000);
+
+  it('6: the model writes "Ka yi" apart and "sake" as one word; only the voice hears "sa ke"', () => {
+    expect(LANGUAGE_RULE).toContain('"Ka yi hakuri"');
+    expect(LANGUAGE_RULE).toContain('"sake" as one word ("Barka da sake dawowa")');
+    expect(LANGUAGE_RULE).not.toMatch(/never "Kayi", "Kiyi", or "sake"/);
+    expect(pronounced('Barka da sake dawowa.', undefined, 'ha')).toBe('Barka da sa ke dawowa.');
+  });
 });
