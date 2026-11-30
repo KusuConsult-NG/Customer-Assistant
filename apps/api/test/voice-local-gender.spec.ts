@@ -94,6 +94,9 @@ describe('the caller\'s voice says man or woman', () => {
     expect(CALLER_GENDER_RULE).toMatch(/NEVER ask a caller whether they are a man or a woman/);
     expect(LANGUAGE_RULE).not.toMatch(/their name or words show the caller is female/);
     expect(LANGUAGE_RULE).toMatch(/when the line's note says the caller is a woman/);
+    // 30 Nov 2026 deploy check: "Kwamishinan … ita ce Rt. Hon. Joyce …" mixed a masculine title with the feminine "ita ce".
+    expect(LANGUAGE_RULE).toMatch(/"Kwamishiniyar …" with "ita ce"/);
+    expect(LANGUAGE_RULE).toMatch(/"Kwamishinan …" with "shi ne"\. Never mix them/);
     for (const g of ['male', 'female'] as const) expect(callerGenderNote(g)).toMatch(/never ask the caller whether they are a man or a woman/);
     const tool = localToolDefinitions({ contactCentre: true }).find((t) => t.function.name === 'update-caller-profile')!;
     expect(JSON.stringify(tool.function.parameters)).toMatch(/NEVER ask a caller whether they are a man or a woman/);
