@@ -3,6 +3,7 @@ Also known as: Ministry of Housing
 
 ## Current Leadership
 - **Commissioner for Housing and Urban Development**: Hon. Sylvester Dongtoe (as of August 2026)
+- **Permanent Secretary**: Mrs. Keziah Ishaya Dung (as of 2026)
 
 ## Past Leadership & Administrative History
 - **Former Commissioner**: Hon. Joshua Laven Ubandoma (August 2023 – February 2025 (reassigned to Works))

@@ -83,5 +83,24 @@ After the August 2026 cabinet reshuffle. Names below are confirmed by published 
 - **Commissioner overseeing Tourism, Culture and Hospitality (also Commissioner for Information)**: Right Honourable Joyce Lohya Ramnap, mni (as of August 2026)
 
 ---
+
+## Confirmed Permanent Secretaries (as of November 2026)
+Where a ministry is not listed below, its Permanent Secretary is not yet confirmed in our records.
+- **Government House**: Mrs. Helen Chundusu (as of November 2026)
+- **General Administration (Office of the Head of Civil Service)**: John Danjuma Damenkyap (as of 2026)
+- **Ministry of Education**: Mr. Freeman Nanbol Kum (as of 2026)
+- **Ministry of Health**: Bitrus Hosea (as of December 2025)
+- **Ministry of Housing and Urban Development**: Mrs. Keziah Ishaya Dung (as of 2026)
+- **Ministry of Information and Communication**: Mr. Nanman Jonah Kparbong (as of 2026)
+- **Ministry of Justice (Solicitor-General and Permanent Secretary)**: Joel Tahvan, Esq. (as of 2026)
+- **Ministry of Lands, Survey and Town Planning**: Samuel Aliyu Tsoho (as of 2026)
+- **Ministry for Local Government and Chieftaincy Affairs**: Yakubu Ishaya Mallo (as of 2026)
+- **Ministry of Science, Technology and Innovation**: Mr. Lamba Peter Bot (as of 2026)
+- **Ministry of Tourism, Culture and Hospitality**: Nyam M. Agwom (as of 2026)
+- **Ministry of Water Resources and Energy Development**: Mr. Lohnan Vongjen Gambo (as of 2026)
+- **Ministry of Women Affairs and Social Development**: Rebecca Shasset (as of 2026)
+- **Ministry of Youth and Sports Development**: Tiemsan Kenneth Buenyen (as of 2026)
+
+---
 Source: Plateau State Government Official Portal, State Executive Council Gazettes, and verified public leadership reports (checked 2026-11-17; supplemented 2026-11-30).
 

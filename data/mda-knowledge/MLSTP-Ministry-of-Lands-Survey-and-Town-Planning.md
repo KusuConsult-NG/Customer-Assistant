@@ -3,6 +3,7 @@ Also known as: Ministry of Lands and Survey, Ministry of Lands, Survey and Town 
 
 ## Current Leadership
 - **Commissioner for Lands, Survey and Town Planning**: Hon. Peter I. Gwom (as of August 2026)
+- **Permanent Secretary**: Samuel Aliyu Tsoho (as of 2026)
 
 ## Past Leadership & Administrative History
 - **Former Commissioner**: Hon. Yakubu Dati (2019 – 2023 (Lalong administration))

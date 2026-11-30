@@ -32,7 +32,12 @@
       "position": "Commissioner for Education",
       "name": "Prof. Gloria Samuel Karuri",
       "asOf": "August 2026",
-      "source": "cabinet"
+      "source": "cabinet",
+      "permanentSecretary": {
+        "name": "Mr. Freeman Nanbol Kum",
+        "asOf": "2026",
+        "source": "Owner-confirmed (30 Nov 2026); Plateau State Ministry of Education portal (plateaumoesec.org)"
+      }
     },
     "MECCMD": {
       "position": "Commissioner for Environment",
@@ -61,7 +66,12 @@
       "position": "Commissioner for Housing and Urban Development",
       "name": "Hon. Sylvester Dongtoe",
       "asOf": "August 2026",
-      "source": "cabinet"
+      "source": "cabinet",
+      "permanentSecretary": {
+        "name": "Mrs. Keziah Ishaya Dung",
+        "asOf": "2026",
+        "source": "Owner-confirmed (30 Nov 2026); Plateau State Government official portal (plateaustate.gov.ng)"
+      }
     },
     "MHAPA": {
       "position": "Commissioner for Humanitarian Affairs",
@@ -73,19 +83,34 @@
       "position": "Commissioner for Information and Communication (also oversees Tourism, Culture and Hospitality)",
       "name": "Right Honourable Joyce Lohya Ramnap, mni",
       "asOf": "August 2026",
-      "source": "cabinet"
+      "source": "cabinet",
+      "permanentSecretary": {
+        "name": "Mr. Nanman Jonah Kparbong",
+        "asOf": "2026",
+        "source": "Owner-confirmed (30 Nov 2026); Nigeria Star News 2025-2026"
+      }
     },
     "MOJ": {
       "position": "Attorney-General and Commissioner for Justice",
       "name": "Barr. Philemon Audu Daffi, SAN",
       "asOf": "August 2026",
-      "source": "cabinet"
+      "source": "cabinet",
+      "permanentSecretary": {
+        "name": "Joel Tahvan, Esq. (Solicitor-General and Permanent Secretary)",
+        "asOf": "2026",
+        "source": "Owner-confirmed (30 Nov 2026); National Industrial Court / Plateau State MOJ proceedings 2025-2026"
+      }
     },
     "MLSTP": {
       "position": "Commissioner for Lands, Survey and Town Planning",
       "name": "Hon. Peter I. Gwom",
       "asOf": "August 2026",
-      "source": "cabinet"
+      "source": "cabinet",
+      "permanentSecretary": {
+        "name": "Samuel Aliyu Tsoho",
+        "asOf": "2026",
+        "source": "Owner-confirmed (30 Nov 2026); Plateau State Government official portal (plateaustate.gov.ng)"
+      }
     },
     "MLDVSF": {
       "position": "Commissioner for Livestock and Fisheries",
@@ -97,19 +122,34 @@
       "position": "Commissioner for Local Government and Chieftaincy Affairs",
       "name": "Hon. Ephraim Usman",
       "asOf": "August 2026",
-      "source": "cabinet"
+      "source": "cabinet",
+      "permanentSecretary": {
+        "name": "Yakubu Ishaya Mallo",
+        "asOf": "2026",
+        "source": "Owner-confirmed (30 Nov 2026); Abuja Biz Reports / Peoples FM 2025-2026"
+      }
     },
     "MOSTI": {
       "position": "Commissioner for Science and Technology",
       "name": "Hon. Nyalum M. Salihu",
       "asOf": "August 2026",
-      "source": "cabinet"
+      "source": "cabinet",
+      "permanentSecretary": {
+        "name": "Mr. Lamba Peter Bot",
+        "asOf": "2026",
+        "source": "Owner-confirmed (30 Nov 2026); Plateau State Ministry of Science, Technology and Innovation (plasmistin.com.ng)"
+      }
     },
     "MTC&H": {
       "position": "Commissioner overseeing Tourism, Culture and Hospitality (also Commissioner for Information)",
       "name": "Right Honourable Joyce Lohya Ramnap, mni",
       "asOf": "August 2026",
-      "source": "cabinet"
+      "source": "cabinet",
+      "permanentSecretary": {
+        "name": "Nyam M. Agwom",
+        "asOf": "2026",
+        "source": "Owner-confirmed (30 Nov 2026); Vanguard / BusinessDay 2025-2026"
+      }
     },
     "MOT": {
       "position": "Commissioner for Transport",
@@ -121,13 +161,23 @@
       "position": "Commissioner for Water Resources and Energy",
       "name": "Hon. Bashir Lawandi Datti",
       "asOf": "August 2026",
-      "source": "cabinet"
+      "source": "cabinet",
+      "permanentSecretary": {
+        "name": "Mr. Lohnan Vongjen Gambo",
+        "asOf": "2026",
+        "source": "Owner-confirmed (30 Nov 2026); sworn in May 2025 (Punch / Vanguard / pl.gov.ng)"
+      }
     },
     "MWASD": {
       "position": "Commissioner for Women Affairs",
       "name": "Mrs. Caroline Panglang Dafur",
       "asOf": "August 2026",
-      "source": "cabinet"
+      "source": "cabinet",
+      "permanentSecretary": {
+        "name": "Rebecca Shasset",
+        "asOf": "2026",
+        "source": "Owner-confirmed (30 Nov 2026); Punch / CLEEN Foundation 2025-2026"
+      }
     },
     "MOW": {
       "position": "Commissioner for Works",
@@ -139,7 +189,12 @@
       "position": "Commissioner for Youth and Sports Development",
       "name": "Comr. Prince Miaphen",
       "asOf": "August 2026",
-      "source": "cabinet"
+      "source": "cabinet",
+      "permanentSecretary": {
+        "name": "Tiemsan Kenneth Buenyen",
+        "asOf": "2026",
+        "source": "Owner-confirmed (30 Nov 2026); sworn in May 2025 (Punch / Viewpoint Nigeria)"
+      }
     },
     "OSGS": {
       "position": "Secretary to the Government of the State",
@@ -151,7 +206,12 @@
       "position": "Head of Civil Service",
       "name": "Mr. Stephen Pam Gadong",
       "asOf": "July 2026",
-      "source": "https://gazettengr.com/plateau-govt-trains-civil-servants-in-office-procedures-service-delivery/"
+      "source": "https://gazettengr.com/plateau-govt-trains-civil-servants-in-office-procedures-service-delivery/",
+      "permanentSecretary": {
+        "name": "John Danjuma Damenkyap (Permanent Secretary, General Administration)",
+        "asOf": "2026",
+        "source": "Owner-confirmed (30 Nov 2026); sworn in May 2025 (Punch / Vanguard)"
+      }
     },
     "OAG": {
       "position": "Accountant-General",

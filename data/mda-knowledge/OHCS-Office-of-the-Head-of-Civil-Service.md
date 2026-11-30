@@ -3,6 +3,7 @@ Also known as: Head of Service
 
 ## Current Leadership
 - **Head of Civil Service**: Mr. Stephen Pam Gadong (as of July 2026)
+- **Permanent Secretary**: John Danjuma Damenkyap (Permanent Secretary, General Administration) (as of 2026)
 
 ## Past Leadership & Administrative History
 - **Former Head of Civil Service**: Engr. Sunday Hyat (2021 – 2023 (Lalong administration))

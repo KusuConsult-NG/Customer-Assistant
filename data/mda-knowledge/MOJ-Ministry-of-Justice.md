@@ -3,6 +3,7 @@ Also known as: Ministry of Justice, Plateau State (MOJ), Office of the Attorney-
 
 ## Current Leadership
 - **Attorney-General and Commissioner for Justice**: Barr. Philemon Audu Daffi, SAN (as of August 2026)
+- **Permanent Secretary**: Joel Tahvan, Esq. (Solicitor-General and Permanent Secretary) (as of 2026)
 
 ## Past Leadership & Administrative History
 - **Former Attorney-General & Commissioner**: Hon. Chrysanthus Senlong (2019 – 2023 (Lalong administration))
