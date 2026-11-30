@@ -320,7 +320,7 @@ export function prebufferWaitMs(): number {
  * committed, before a reply that is ready starts playing — however long the
  * pre-buffer would still wait for the rest of the reply. The owner's rule
  * (27 Nov 2026): the agent carries on within about 2.5 s of the caller going
- * quiet; recognition's endpointing (~0.4 s) comes before this clock starts.
+ * quiet; recognition's endpointing (~0.8 s, stt.ts) comes before this clock starts.
  * It cannot make the model or the voice faster: a first sentence not yet made
  * plays the moment it is. LOCAL_VOICE_REPLY_DEADLINE_MS (0–8000) on the server.
  */
@@ -1037,6 +1037,9 @@ export class VoiceSession {
     // index only, never the model's memory). Such sentences before it are held.
     let searched = false;
     let officeCorrected = false;
+    // What this reply's searches returned: the only facts its answer may state.
+    let searchText = '';
+    let factCorrected = false;
     try {
       for (let round = 0; round < MAX_TOOL_ROUNDS && !abort.signal.aborted; round++) {
         // Keep sentences whole instead of slicing mid-sentence at commas so
@@ -1046,12 +1049,24 @@ export class VoiceSession {
         let calls: ToolCall[] = [];
         const held: string[] = [];
         const heldOffice: string[] = [];
+        const heldFacts: string[] = [];
         const spokenParts: string[] = [];
+        // Earlier in the call: what the caller and the agent said (the caller's LGA, their name…) and this
+        // call's own values (the caller's number, the date), never the agency's instructions.
+        const sys = String(this.messages[0]?.role === 'system' ? this.messages[0].content ?? '' : '');
+        const earlier = [
+          sys.includes('## This call') ? sys.slice(sys.indexOf('## This call')) : '',
+          ...this.messages.filter((m) => m.role === 'user' || m.role === 'assistant').map((m) => String(m.content ?? '')),
+        ].join(' ');
         const emit = (raw: string) => {
           // After a filler, the reply does not open with the same "Thank you." again.
           const sentence = this.fillersSaid.length && !this.spokenThisTurn && !spokenParts.length && (this.ackPlayedThisTurn || this.lookupLinePlayedThisTurn) ? withoutEchoedAck(raw) : raw;
+          const extra = searched ? unbackedFacts(sentence, searchText, earlier) : null;
           if (!searched && isOfficeClaim(sentence)) heldOffice.push(sentence);
-          else if (!wrote && isSaveClaim(sentence)) held.push(sentence);
+          else if (extra) {
+            heldFacts.push(sentence);
+            this.deps.log('voice_local_unbacked_fact', { facts: extra.slice(0, 8) });
+          } else if (!wrote && isSaveClaim(sentence)) held.push(sentence);
           else {
             spokenParts.push(sentence);
             this.say(sentence, abort.signal);
@@ -1110,7 +1125,17 @@ export class VoiceSession {
           allOk = ran.allOk;
         }
         await this.saveNamedLga(calls, told());
-        if (ran.searched) searched = true;
+        if (ran.searched) {
+          searched = true;
+          const ids = new Set(calls.filter((c) => c.function.name === 'search-knowledge').map((c) => c.id));
+          for (const m of this.messages) if (m.role === 'tool' && ids.has((m as any).tool_call_id)) searchText += ` ${String(m.content ?? '')}`;
+        }
+        if (heldFacts.length && !told() && !factCorrected && !calls.length && !abort.signal.aborted) {
+          // Nothing of the answer was said: once per reply, the model answers again from the result.
+          factCorrected = true;
+          this.messages.push({ role: 'user', content: UNBACKED_FACT_NOTE });
+          continue;
+        }
         if (heldOffice.length) {
           // Never heard: who holds an office, said without searching. If the
           // search came in this same round, the answer follows from its result.
@@ -1633,6 +1658,68 @@ export const UNSEARCHED_OFFICE_NOTE =
   '[Note from the system, not the caller: your last reply said who holds an office without searching the knowledge base. ' +
   'The caller did not hear it. Call search-knowledge now and answer ONLY from what it returns; if it has nothing, say you do not ' +
   'have that information and offer to book a desk-officer callback (request-callback).]';
+
+/**
+ * A sentence, said after a search in the same reply, that adds facts the
+ * search did not return (owner's rule, 29 Nov 2026: the index only). On
+ * 30 Nov 2026 the model answered from the result ("The Commissioner for
+ * Information and Communication is Rt. Hon. Joyce Lohya Ramnap") and then
+ * added from memory "She also oversees Tourism, Culture and Hospitality",
+ * which the result did not say, in English and in Pidgin.
+ *
+ * The facts in a sentence are its numbers and its capitalised words after the
+ * first word (names, ministries, places), less the line's own words (Plateau,
+ * State, Government…) and titles. A fact is backed when it is in what the
+ * search returned or what was said earlier in the call. Held: a sentence with
+ * an unbacked number, or with unbacked names and no name from the result
+ * (a sentence that names what the result names, as a Hausa or Pidgin
+ * rendering of it does, is the answer being given, so it is spoken).
+ */
+const LINE_WORDS = new Set(
+  (
+    'plateau platoe state government jos jihar filato gwamnatin nigeria naija citizen contact centre center i ok okay ' +
+    'mr mrs ms dr hon rt prof engr barr alhaji hajiya chief rev pastor sir ma madam malam ' +
+    'english hausa pidgin lga ward monday tuesday wednesday thursday friday saturday sunday'
+  ).split(' '),
+);
+function factTokens(sentence: string): { names: string[]; numbers: string[] } {
+  const words = sentence.replace(/^[^\p{L}\d]+/u, '').split(/\s+/).filter(Boolean);
+  const names: string[] = [];
+  const numbers: string[] = [];
+  words.forEach((w, i) => {
+    const bare = w.replace(/^[^\p{L}\d]+|[^\p{L}\d]+$/gu, '');
+    if (!bare) return;
+    if (/\d/.test(bare)) {
+      const digits = bare.replace(/\D/g, '');
+      if (digits) numbers.push(digits);
+      return;
+    }
+    if (i === 0 || !/^\p{Lu}/u.test(bare) || bare.length < 3) return;
+    for (const part of bare.split(/[-'’]/)) if (part.length >= 3 && !LINE_WORDS.has(part.toLowerCase())) names.push(part.toLowerCase());
+  });
+  return { names, numbers };
+}
+export function unbackedFacts(sentence: string, result: string, earlier: string): string[] | null {
+  const { names, numbers } = factTokens(sentence);
+  if (!names.length && !numbers.length) return null;
+  const res = result.toLowerCase();
+  const said = earlier.toLowerCase();
+  const resDigits = result.replace(/\D/g, ' ');
+  const saidDigits = earlier.replace(/\D/g, ' ');
+  const known = (w: string) => res.includes(w) || said.includes(w);
+  const unbackedNumbers = numbers.filter((d) => !resDigits.replace(/\s/g, '').includes(d) && !saidDigits.replace(/\s/g, '').includes(d));
+  const unbackedNames = names.filter((w) => !known(w));
+  const namesResult = names.some((w) => res.includes(w));
+  if (unbackedNumbers.length) return [...unbackedNumbers, ...unbackedNames];
+  if (unbackedNames.length && !namesResult) return unbackedNames;
+  return null;
+}
+
+/** Told to the model when every sentence of its answer added facts the search did not return (never heard by the caller). */
+export const UNBACKED_FACT_NOTE =
+  '[Note from the system, not the caller: your last reply added facts that the search result does not contain, so the caller did not hear it. ' +
+  'Answer ONLY from what search-knowledge returned, in the call\'s language; if it does not answer the question, say you do not have that ' +
+  'information and offer to book a desk-officer callback (request-callback).]';
 
 /** Told to the model when it claimed a save it did not make (never heard by the caller). */
 export const UNBACKED_CLAIM_NOTE =

@@ -222,7 +222,8 @@ describe('voice-local: a whole call over AudioSocket', () => {
 
       // The caller asks; the model calls the REAL search-knowledge tool.
       stt.events!.onInterim('what events');
-      stt.events!.onFinal('What events are in December?', true);
+      // The caller names the event, so the answer states nothing the test index lacks (unbackedFacts).
+      stt.events!.onFinal('When is the Jos Carnival in December?', true);
       await until(() => assistant.said.some((s) => /Jos Carnival/.test(s)));
       const afterTool = modelCalls[modelCalls.length - 1];
       const toolReply = afterTool.find((m) => m.role === 'tool') as any;
@@ -252,7 +253,7 @@ describe('voice-local: a whole call over AudioSocket', () => {
     expect(log.provider).toBe('SIP_TRUNK');
     expect(log.direction).toBe('INBOUND');
     expect(log.fromNumber).toBe('+2348031110001');
-    expect(log.transcript).toContain('What events are in December?');
+    expect(log.transcript).toContain('When is the Jos Carnival in December?');
     expect(log.recordingUrl).toMatch(/^local:/);
 
     // An officer can play it back; it is a real WAV of both sides.

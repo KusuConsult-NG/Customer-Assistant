@@ -54,7 +54,7 @@ export function deepgramUrl(language: SttLanguage = 'en'): string {
     punctuate: 'true',
     smart_format: 'true',
     interim_results: 'true',
-    endpointing: process.env.LOCAL_VOICE_ENDPOINTING_MS?.trim() || '400',
+    endpointing: String(endpointingMs()),
     utterance_end_ms: String(utteranceEndMs()),
     vad_events: 'true',
   });
@@ -70,6 +70,21 @@ export function deepgramUrl(language: SttLanguage = 'en'): string {
     }
   }
   return deepgramListenUrl(params);
+}
+
+/**
+ * How long the caller must be silent before recognition says their turn has
+ * ended, in every language. Was 400 ms: on 30 Nov 2026 the owner heard the
+ * agent answer as soon as a caller paused for a moment mid-sentence (in
+ * Hausa first; English and Pidgin used the same value). 800 ms lets a caller
+ * pause to think; each reply starts about 0.4 s later. LOCAL_VOICE_ENDPOINTING_MS
+ * sets it, 100–3000.
+ */
+export const ENDPOINTING_MS = 800;
+export function endpointingMs(): number {
+  const raw = process.env.LOCAL_VOICE_ENDPOINTING_MS?.trim();
+  const n = Number(raw);
+  return raw && Number.isFinite(n) && n >= 100 && n <= 3_000 ? Math.round(n) : ENDPOINTING_MS;
 }
 
 /**

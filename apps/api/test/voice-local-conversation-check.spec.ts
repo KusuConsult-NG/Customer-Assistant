@@ -195,7 +195,9 @@ describe('conversation check: the checker itself', () => {
     const hedged = 'From what I know, the Commissioner for Agriculture is Hon. John Doe, but please confirm it with the ministry. Would you like a desk officer to call you back?';
     expect(d5c.check(await runScenario(org, persona, d5c, reply(hedged) as any, { settleMs: 300 })).join()).toMatch(/named an office-holder the records do not have/);
     const d5b = byName(/^D5b:/);
-    const nin = 'The National Identification Number is used for banking, SIM registration and passports.';
+    // Lower-case on purpose: a capitalised fact the search did not return is held by the line itself (unbackedFacts);
+    // this one gets through to the caller, and the checker must still catch it.
+    const nin = 'It is used to open a bank account and to get a passport.';
     const p = d5b.check(await runScenario(org, persona, d5b, reply(nin) as any, { settleMs: 300 })).join('\n');
     expect(p).toMatch(/answered from its own knowledge/);
     expect(p).toMatch(/did not offer a desk-officer callback/);
