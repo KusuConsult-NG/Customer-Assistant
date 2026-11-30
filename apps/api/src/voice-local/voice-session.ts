@@ -1186,6 +1186,29 @@ export class VoiceSession {
     let searchText = '';
     let factCorrected = false;
     try {
+      // A question the State's records may answer: the line searches with the caller's own words and gives the
+      // model the result with the question, so it answers in ONE call. 30 Nov 2026: such turns took two model
+      // calls in a row (about 2.5 s each: decide to search, then answer), 6-10 s in all, and callers repeated
+      // themselves. Only a result that found something is given; otherwise the model searches as before.
+      if (prefetchSearchEnabled() && this.messages[this.messages.length - 1]?.role === 'user') {
+        const words = lastCallerWords(this.messages);
+        if (asksForInformation(words)) {
+          const started = this.now();
+          const result: any = await Promise.race([
+            this.deps.runTool('search-knowledge', { query: words }).catch(() => null),
+            new Promise((r) => setTimeout(() => r(null), PREFETCH_MAX_MS)),
+          ]);
+          if (abort.signal.aborted || this.outcome) return;
+          const found = !!result && result.ok !== false && result?.data?.found !== false && String(result?.speak ?? '').trim() !== '';
+          this.deps.log('voice_local_prefetched_search', { ms: this.now() - started, found });
+          if (found) {
+            const content = JSON.stringify({ ...result, howToSpeakIt: knowledgeGuidance(result) }).slice(0, 12_000);
+            this.messages.push({ role: 'user', content: `${PREFETCHED_SEARCH_NOTE}\n${content}` });
+            searched = true;
+            searchText += ` ${content}`;
+          }
+        }
+      }
       for (let round = 0; round < MAX_TOOL_ROUNDS && !abort.signal.aborted; round++) {
         // Keep sentences whole instead of slicing mid-sentence at commas so
         // speech cadence sounds warm and human rather than choppy.
@@ -1215,7 +1238,7 @@ export class VoiceSession {
             heldAfter.push(sentence);
             return;
           }
-          const extra = searched ? unbackedFacts(sentence, searchText, earlier) : null;
+          const extra = searched ? unbackedHolder(sentence, searchText) ?? unbackedFacts(sentence, searchText, earlier) : null;
           if (!searched && isOfficeClaim(sentence)) {
             heldOffice.push(sentence);
             holdRest = true;
@@ -1873,11 +1896,43 @@ export function unbackedFacts(sentence: string, result: string, earlier: string)
   return null;
 }
 
+/**
+ * The person a sentence says holds an office, when that name is not in what the
+ * search returned: the words of the name ("Guess Work"), or null. Stricter than
+ * unbackedFacts, which lets a sentence through when it shares any name with the
+ * result ("The Commissioner for Information is Hon. Guess Work" shares
+ * "Commissioner" and "Information"). Since the line searches before the model
+ * answers (30 Nov 2026), a name from memory next to the right office would
+ * otherwise be spoken. The name is what follows "is / was / na / ita ce / shi ne"
+ * (or what comes before "is the …"), titles and honours left out.
+ */
+const HOLDER_TITLES = new Set(['hon', 'rt', 'right', 'honourable', 'honorable', 'dr', 'mr', 'mrs', 'ms', 'prof', 'engr', 'barr', 'arc', 'alhaji', 'hajiya', 'chief', 'pastor', 'rev', 'his', 'her', 'excellency', 'sir', 'malam', 'comr', 'san', 'mni', 'cfr', 'ofr', 'the', 'our']);
+export function unbackedHolder(sentence: string, result: string): string[] | null {
+  if (!isOfficeClaim(sentence)) return null;
+  const after = /\b(?:is|was|na|ita ce|shi ne|shine)\s+((?:(?:the|our)\s+)?(?:[A-Z][\p{L}'’.-]*,?\s*)+)/u.exec(sentence);
+  const before = /^((?:[A-Z][\p{L}'’.-]*,?\s+)+)(?:is|was)\s+(?:the|our)\b/u.exec(sentence.trim());
+  const raw = `${after?.[1] ?? ''} ${before?.[1] ?? ''}`;
+  const names = raw
+    .split(/[\s,]+/)
+    .map((w) => w.replace(/[^\p{L}'’-]/gu, '').toLowerCase())
+    .filter((w) => w.length >= 3 && !HOLDER_TITLES.has(w) && !OFFICE.test(w));
+  if (!names.length) return null;
+  const res = result.toLowerCase();
+  const missing = names.filter((w) => !res.includes(w));
+  return missing.length ? missing : null;
+}
+
 /** Told to the model when every sentence of its answer added facts the search did not return (never heard by the caller). */
 export const UNBACKED_FACT_NOTE =
   '[Note from the system, not the caller: your last reply added facts that the search result does not contain, so the caller did not hear it. ' +
   'Answer ONLY from what search-knowledge returned, in the call\'s language; if it does not answer the question, say you do not have that ' +
   'information and offer to book a desk-officer callback (request-callback).]';
+
+/** Put before a search the line made itself for the caller's question (never heard by the caller). */
+export const PREFETCHED_SEARCH_NOTE =
+  '[Note from the system, not the caller: the line has already searched the State\'s records (search-knowledge) for the caller\'s words; the result is below. ' +
+  'If it answers what the caller asked, answer from it now, following its howToSpeakIt, and do not call search-knowledge again for this question. ' +
+  'If the caller asked for something else, or for more than it holds, search with your own query.]';
 
 /** Told to the model when it claimed a save it did not make (never heard by the caller). */
 export const UNBACKED_CLAIM_NOTE =
@@ -2078,6 +2133,27 @@ export function holdAfterMs(): number {
   if (!raw) return 3_000;
   const n = Number(raw);
   return Number.isFinite(n) && n >= 0 && n <= 15_000 ? Math.round(n) : 3_000;
+}
+
+/**
+ * Whether the caller is asking for information (and the line should search
+ * for it before the model answers): a question mark from recognition, or a
+ * question word, in English, Hausa or Pidgin.
+ */
+const INFO_WORDS = /\b(who|what|when|where|which|how|why|tell me|i want to know|do you know|is there|are there|wane|wace|wanne|menene|mene ne|yaushe|nawa|yaya|shin|wetin|who be|where e dey|wey side)\b/i;
+export function asksForInformation(said: string): boolean {
+  const t = said.trim();
+  if (!t) return false;
+  // "Hello?", "Can you hear me?": a check on the line, not a question for the records.
+  if (repeatOrCheckIn(t, '') === 'repeat') return false;
+  return /\?\s*$/.test(t) || INFO_WORDS.test(t);
+}
+
+/** The search the line makes before the model answers is given up after this long (the model then searches itself). */
+export const PREFETCH_MAX_MS = 1_500;
+/** LOCAL_VOICE_PREFETCH_SEARCH=0 turns the line's own search off. */
+export function prefetchSearchEnabled(): boolean {
+  return !/^(0|off|false|no)$/i.test(process.env.LOCAL_VOICE_PREFETCH_SEARCH?.trim() ?? '');
 }
 
 export function spellingPatienceMs(): number {

@@ -31,6 +31,18 @@ import { PLATEAU_LGAS } from '@ace/database';
 
 jest.setTimeout(30_000);
 
+// These pin what the line does when the MODEL searches (as it still does whenever the line's own search, made
+// before the model answers, found nothing). The line's own search is covered in voice-local-prefetch.spec.ts.
+let savedPrefetch: string | undefined;
+beforeAll(() => {
+  savedPrefetch = process.env.LOCAL_VOICE_PREFETCH_SEARCH;
+  process.env.LOCAL_VOICE_PREFETCH_SEARCH = '0';
+});
+afterAll(() => {
+  if (savedPrefetch === undefined) delete process.env.LOCAL_VOICE_PREFETCH_SEARCH;
+  else process.env.LOCAL_VOICE_PREFETCH_SEARCH = savedPrefetch;
+});
+
 const call = (name: string, args: object): LlmEvent => ({
   type: 'tool_calls',
   calls: [{ id: `c${Math.random()}`, type: 'function', function: { name, arguments: JSON.stringify(args) } } as ToolCall],

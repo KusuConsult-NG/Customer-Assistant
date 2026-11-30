@@ -23,7 +23,7 @@ import { SentenceSplitter, type ChatMessage, type LlmEvent } from '../src/voice-
 import { CachedSpeech, StaticGovernorAudio, isCacheable, type SpeechEngine } from '../src/voice-local/tts';
 import { TtsCache } from '../src/voice-local/tts-cache';
 import { localToolDefinitions, runLocalTool } from '../src/voice-local/voice-tools';
-import { ALL_FILLERS, isGreetingReply, openingSegments, speakable, spokenParts } from '../src/voice-local/voice-session';
+import { ALL_FILLERS, isGreetingReply, openingSegments, PREFETCHED_SEARCH_NOTE, speakable, spokenParts } from '../src/voice-local/voice-session';
 import { assistantStaticLines, governorLines, prerender, SCRIPT_QUOTES, scriptLines } from '../src/voice-local/prerender';
 import { PLATEAU_FEMALE_NAMES, PLATEAU_MALE_NAMES, SYSTEM_PROMPT } from '../src/agent-tools/agent-tool-catalog';
 import type { SttEvents } from '../src/voice-local/stt';
@@ -67,7 +67,8 @@ function scriptedModel(messages: ChatMessage[]): LlmEvent[] {
   if (last.role === 'user' && /December/i.test(last.content)) {
     return [{ type: 'tool_calls', calls: [{ id: 't1', type: 'function', function: { name: 'search-knowledge', arguments: '{"query":"December events"}' } }] }];
   }
-  if (last.role === 'tool') {
+  // The search result: from the model's own search, or from the line's search before the model (PREFETCHED_SEARCH_NOTE).
+  if (last.role === 'tool' || (last.role === 'user' && String(last.content).startsWith(PREFETCHED_SEARCH_NOTE))) {
     return [{ type: 'text', delta: 'There is one event this December, the Jos Carnival. ' }, { type: 'text', delta: 'Is there anything else I can help you with?' }];
   }
   if (last.role === 'user' && /goodbye|no thank/i.test(last.content)) {
@@ -225,10 +226,12 @@ describe('voice-local: a whole call over AudioSocket', () => {
       // The caller names the event, so the answer states nothing the test index lacks (unbackedFacts).
       stt.events!.onFinal('When is the Jos Carnival in December?', true);
       await until(() => assistant.said.some((s) => /Jos Carnival/.test(s)));
+      // The REAL search-knowledge tool ran: its result reached the model, as a tool reply or in the line's note.
       const afterTool = modelCalls[modelCalls.length - 1];
       const toolReply = afterTool.find((m) => m.role === 'tool') as any;
-      expect(toolReply).toBeTruthy();
-      expect(JSON.parse(toolReply.content)).toHaveProperty('ok');
+      const note = afterTool.find((m) => m.role === 'user' && String(m.content).startsWith(PREFETCHED_SEARCH_NOTE)) as any;
+      expect(toolReply ?? note).toBeTruthy();
+      expect(JSON.parse(toolReply ? toolReply.content : String(note.content).slice(PREFETCHED_SEARCH_NOTE.length + 1))).toHaveProperty('ok');
 
       // The caller is done; the model says goodbye and calls end_call.
       stt.events!.onFinal('No thank you, goodbye.', true);
