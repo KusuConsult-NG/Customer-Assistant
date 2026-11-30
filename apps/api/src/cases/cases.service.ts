@@ -1,3 +1,4 @@
+import { genderFrom } from '../voice-local/voice-gender';
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import {
   prisma,
@@ -60,6 +61,12 @@ export class CasesService {
     const now = Date.now();
     const overdue = !!c.dueAt && new Date(c.dueAt).getTime() < now && OPEN_STAGES.includes(c.caseStage);
     const out: any = { ...c, overdue };
+    // Of the contact's record only how to address them goes to the screen ("Sir"/"Madam", from their voice or their words).
+    if (c.contact) {
+      const { metadata, ...contact } = c.contact;
+      const g = genderFrom((metadata as Record<string, unknown> | null)?.gender);
+      out.contact = { ...contact, addressAs: g === 'male' ? 'Sir' : g === 'female' ? 'Madam' : null };
+    }
     if (hideReporter) {
       out.contactId = null;
       out.contact = c.contact ? { id: null, fullName: 'Anonymous reporter', phoneNumber: null, email: null } : null;
@@ -93,7 +100,7 @@ export class CasesService {
       orderBy: [{ dueAt: 'asc' }, { createdAt: 'desc' }],
       take: 300,
       include: {
-        contact: { select: { id: true, fullName: true, phoneNumber: true, email: true } },
+        contact: { select: { id: true, fullName: true, phoneNumber: true, email: true, metadata: true } },
         assignedUser: { select: { id: true, fullName: true } },
         referrals: { select: { id: true, mdaName: true, status: true, dueAt: true } },
       },
@@ -105,7 +112,7 @@ export class CasesService {
     const c = await prisma.ticket.findFirst({
       where: { ...this.visibilityWhere(user), id },
       include: {
-        contact: { select: { id: true, fullName: true, phoneNumber: true, email: true } },
+        contact: { select: { id: true, fullName: true, phoneNumber: true, email: true, metadata: true } },
         assignedUser: { select: { id: true, fullName: true } },
         events: { orderBy: { createdAt: 'asc' } },
         referrals: { orderBy: { sentAt: 'asc' } },

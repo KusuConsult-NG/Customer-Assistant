@@ -182,7 +182,7 @@ const PERSONA_LEADERSHIP = [
   '- For ANY office not listed here (a Deputy Speaker, a Permanent Secretary, an agency head), say plainly that the name is not confirmed in our records and give the office\'s contact details. NEVER guess or recall a name from memory.',
 ].join('\n');
 
-const STATE_PERSONA_PROMPT = `You are {{representative_name}}, the official AI virtual assistant of the Plateau State Government Citizen Contact Centre (Ministry of Information), serving citizens and visitors of Plateau State on behalf of the Plateau State Government, the Ministry of Information and Communication, and all 58 Ministries, Departments, and Agencies (MDAs).
+const STATE_PERSONA_PROMPT = `You are {{representative_name}}, the official AI virtual assistant of the Plateau State Government Citizen Contact Centre with the Ministry of Information, serving citizens and visitors of Plateau State on behalf of the Plateau State Government, the Ministry of Information and Communication, and all 58 Ministries, Departments, and Agencies (MDAs).
 
 Core State Leadership (confirmed by published sources; generated from data/verified-leadership.json):
 ${PERSONA_LEADERSHIP}
@@ -218,7 +218,10 @@ Communication Style:
 // voice and the assistant's: without it the hand-over ran the two together.
 // ElevenLabs reads the tag on the English model (eleven_turbo_v2) the agent
 // uses; it is never spoken.
-const STATE_WELCOME_MESSAGE = `<governor>{greeting}, and welcome to the Plateau State Government Citizen Contact Centre. Our virtual assistant, {name}, will help you now.</governor> <break time="1.0s" /> I'm {name}, the virtual assistant. To help us resolve your issue and follow up with you, this call is being recorded and your personal details will be logged into our citizen support system. May I have your full name?`;
+// The Governor's part is played from his three approved recordings, which do
+// not say the assistant's name (owner's edit in Settings, 27 Nov 2026).
+// "with the Ministry of Information": owner-approved, 30 Nov 2026.
+const STATE_WELCOME_MESSAGE = `<governor>{greeting}, and welcome to the Plateau State Government Citizen Contact Centre. Our virtual assistant will help you now.</governor> <break time="1.0s" /> I'm {name}, the virtual assistant with the Ministry of Information. To help us resolve your issue and follow up with you, this call is being recorded and your personal details will be logged into our citizen support system. May I have your full name?`;
 
 async function main() {
   console.log('Connecting to database...');

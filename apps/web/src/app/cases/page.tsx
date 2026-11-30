@@ -226,7 +226,7 @@ function CaseDetail({ c, members, busy, isLiaison, liaisonMda, act }: {
             {c.isAnonymous && !c.contactId ? (
               <span className="inline-flex items-center gap-1"><EyeOff className="w-3 h-3" /> Withheld: the citizen asked not to be named</span>
             ) : (
-              <>{c.contact?.fullName} {c.contact?.phoneNumber ? `· ${c.contact.phoneNumber}` : ''}</>
+              <>{c.contact?.addressAs ? `${c.contact.addressAs} · ` : ''}{c.contact?.fullName} {c.contact?.phoneNumber ? `· ${c.contact.phoneNumber}` : ''}</>
             )}
           </dd>
           <dt className="text-slate-500">Category</dt><dd>{label(c.category ?? 'unclassified')}</dd>

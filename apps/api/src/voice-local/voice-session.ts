@@ -8,6 +8,7 @@ import type { OpenAiTool } from './voice-tools';
 
 export type CallLanguage = 'en' | 'ha' | 'pcm';
 import { pronounced } from './pronounce';
+import { callerGenderNote, VoiceGender, type CallerGender } from './voice-gender';
 import { LANGUAGE_QUESTION } from './call-setup';
 import { PLATEAU_LGAS } from '@ace/database';
 
@@ -69,6 +70,8 @@ export interface SessionSetup {
   personal: string[];
   /** The opening asks the caller's language (call-setup LANGUAGE_QUESTION); their answer is heard here, in code. */
   askLanguage?: boolean;
+  /** What the caller's record says they are (contact metadata.gender), until their voice says otherwise. */
+  callerGender?: CallerGender;
   /** Saved preferred language for a returning caller: skip the language question and start in this language. */
   initialLanguage?: CallLanguage;
   /** Said once the caller chooses English: what the opening would have ended with ("How may I help you today?"). */
@@ -109,22 +112,39 @@ export function languageChoice(said: string): CallLanguage | null {
 /**
  * Detect an explicit mid-call request to switch to a DIFFERENT language
  * (e.g. "I said Hausa, and you're speaking in English", "switch to Pidgin",
- * "speak English please"), so the voice and STT switch BEFORE the model
- * streams its apology/reply (avoiding English TTS reading Hausa words).
+ * "speak English please", "yi magana da Turanci"), so the voice and STT switch
+ * BEFORE the model streams its reply (avoiding English TTS reading Hausa words).
+ *
+ * Only a REQUEST counts, never a mention (review of #183, 30 Nov 2026: "Someone
+ * stole my pigeon", "Naija police no help me", "My son goes to Hausa school"
+ * and "Is the form in English?" each switched the call). In one clause of what
+ * was said, the language must END the clause (only "please", "language",
+ * "abeg", "now"… may follow), and be either all the clause says ("Hausa
+ * please", "In English") or come straight after a request verb with only small
+ * words between ("switch to", "talk to me in", "change the language to",
+ * "yi magana da"). The caller describing the agent ("you're speaking in
+ * English") is not a request.
  */
+const SWITCH_TAIL = String.raw`(?:\s+(?:language|please|abeg|biko|now|only|instead|again|for me|for this call|don allah))*$`;
+const SWITCH_LEAD = String.raw`^(?:(?:okay|ok|yes|no|so|oh|please|abeg|biko|then|now|in|i said|i say|i want|i prefer)\s+)*`;
+const SWITCH_VERB = String.raw`\b(?:said|say|chose|choose|prefer|switch|change|speak|talk|yarn|reply|answer)\b(?:\s+(?:to|in|into|for|with|me|us|it|the|language|back|over|only|again|am|una|make|you|abeg|please))*\s+`;
+const SWITCH_HAUSA = String.raw`\b(?:yi\s+(?:min\s+|mini\s+|mana\s+)?)?magana\s+(?:da|cikin|a)\s+`;
+const DESCRIBING_AGENT = /\byou(?:'re| are|re)?\s+(?:still\s+)?(?:speaking|talking|using|replying)\b/;
 export function midCallLanguageSwitch(said: string, current: CallLanguage): CallLanguage | null {
-  const t = said.toLowerCase().replace(/[^a-z' ]+/g, ' ');
-  const short = onlyAChoice(said);
+  const clauses = said
+    .toLowerCase()
+    .split(/[.!?;,]+/)
+    .map((c) => c.replace(/[^a-z' ]+/g, ' ').replace(/\s+/g, ' ').trim())
+    .filter(Boolean);
   for (const [lang, words] of LANG_WORDS) {
     if (lang === current) continue;
-    if (!new RegExp(`\\b(${words})\\b`).test(t)) continue;
-    if (short) return lang;
-    const explicit = new RegExp(
-      `\\b(said|chose|choose|prefer|want|switch|change|move|go|back|speak|speaking|talk|reply|answer|use|yarn|try)(?:\\s+\\w+){0,3}\\s+(?:${words})\\b` +
-        `|\\bin\\s+(?:${words})\\b` +
-        `|\\b(?:${words})(?:\\s+language)?\\s+(?:please|abeg)\\b`,
-    );
-    if (explicit.test(t)) return lang;
+    const w = `(?:${words})`;
+    const bare = new RegExp(`${SWITCH_LEAD}${w}${SWITCH_TAIL}`);
+    const asked = new RegExp(`(?:${SWITCH_VERB}|${SWITCH_HAUSA})${w}${SWITCH_TAIL}`);
+    for (const c of clauses) {
+      if (!new RegExp(`\\b${w}\\b`).test(c) || DESCRIBING_AGENT.test(c)) continue;
+      if (bare.test(c) || asked.test(c)) return lang;
+    }
   }
   return null;
 }
@@ -145,6 +165,32 @@ export function welcomeFor(lang: CallLanguage, defaultWelcome?: string): string 
   if (lang === 'ha') return "Sannu da zuwa Cibiyar Tuntuɓar Jama'a. Ta Gwamnatin Jihar Filato. Ta yaya zan iya taimaka maka yau?";
   if (lang === 'pcm') return 'Thank you well well. How I fit help you today?';
   return defaultWelcome?.trim() || 'How may I help you today?';
+}
+
+/**
+ * The opening's last part for a returning caller whose saved language is Hausa
+ * or Pidgin, in that language (review of #183, 30 Nov 2026: they were given a
+ * general welcome, so their name and the location check were lost). Built
+ * from the English line (caller-profile welcomeLineFor) for the forms it
+ * takes; anything else gets the general welcome. `general` says whether it is
+ * the general welcome (which, in Hausa, the owner's recording says).
+ */
+export function welcomeBackFor(english: string | undefined, lang: CallLanguage): { text: string; general: boolean } {
+  const general = { text: welcomeFor(lang), general: true };
+  if (lang === 'en') return { text: welcomeFor('en', english), general: false };
+  const m = /^Welcome back, (.+)\. (?:Are you still calling from (.+)\?|(Please, which Local Government Area of Plateau State are you calling from\?)|Could you tell me your (.+)\?)$/.exec((english ?? '').trim());
+  if (!m) return general;
+  const [, name, place, noLga, missing] = m;
+  if (lang === 'ha') {
+    const hello = `Barka da sake dawowa, ${name}.`;
+    if (place) return { text: `${hello} Har yanzu daga ${place} kake kira?`, general: false };
+    if (noLga) return { text: `${hello} Daga wace Ƙaramar Hukuma ta Jihar Filato kake kira?`, general: false };
+    return { text: `${hello} Ta yaya zan iya taimaka maka yau?`, general: false };
+  }
+  const hello = `Welcome back, ${name}.`;
+  if (place) return { text: `${hello} You still dey call from ${place}?`, general: false };
+  if (noLga) return { text: `${hello} Abeg, which Local Government Area for Plateau State you dey call from?`, general: false };
+  return { text: `${hello} Abeg, tell me your ${missing}.`, general: false };
 }
 
 /**
@@ -277,7 +323,7 @@ export function prebufferWaitMs(): number {
  * committed, before a reply that is ready starts playing — however long the
  * pre-buffer would still wait for the rest of the reply. The owner's rule
  * (27 Nov 2026): the agent carries on within about 2.5 s of the caller going
- * quiet; recognition's endpointing (~0.4 s) comes before this clock starts.
+ * quiet; recognition's endpointing (~0.8 s, stt.ts) comes before this clock starts.
  * It cannot make the model or the voice faster: a first sentence not yet made
  * plays the moment it is. LOCAL_VOICE_REPLY_DEADLINE_MS (0–8000) on the server.
  */
@@ -416,6 +462,12 @@ export class VoiceSession {
   private saidDuringGreeting: string[] = [];
   /** Re-ask the language question at most once when the caller only says "Okay." / "Hello." */
   private languageReasked = false;
+  /** Whether the caller is a man or a woman, from their voice (voice-gender.ts); decided once per call. */
+  private readonly voiceGender = new VoiceGender();
+  private genderDecided = false;
+  private callerGender: CallerGender | null = null;
+  /** Told to the model before its next reply. */
+  private pendingGenderNote: string | null = null;
   /** Last language persisted via update-caller-profile in this session (avoids duplicate writes). */
   private savedLanguage: CallLanguage | null = null;
   private finishing: Promise<void> | null = null;
@@ -430,6 +482,10 @@ export class VoiceSession {
     this.startedAt = this.now();
     this.lastCallerSpeech = this.startedAt;
     this.lastActivity = this.startedAt;
+    if (setup.callerGender) {
+      this.callerGender = setup.callerGender;
+      this.pendingGenderNote = callerGenderNote(setup.callerGender);
+    }
     if (setup.initialLanguage) {
       this.activeLanguage = setup.initialLanguage;
       this.activeSttLanguage = setup.initialLanguage === 'ha' ? 'ha' : 'en';
@@ -458,7 +514,15 @@ export class VoiceSession {
     return this.activeLanguage === 'ha' && this.deps.hausaVoice ? this.deps.hausaVoice : this.deps.assistantVoice;
   }
 
-  private async switchCallLanguage(raw: unknown): Promise<Record<string, unknown>> {
+  /**
+   * `persist`: save the language as the caller's preference, so their next call
+   * starts in it without the question. Only for the caller's own clear choice:
+   * their answer to the language question, or an explicit request heard in code
+   * (midCallLanguageSwitch). Not when the model switches with set-call-language
+   * (review of #183, 30 Nov 2026: a preference saved by mistake skipped the
+   * question on every later call).
+   */
+  private async switchCallLanguage(raw: unknown, persist = true): Promise<Record<string, unknown>> {
     const val = String(raw ?? '').trim().toLowerCase();
     const lang: CallLanguage | null =
       val === 'ha' || val === 'hausa'
@@ -488,7 +552,7 @@ export class VoiceSession {
         this.deps.log('voice_local_stt_switch_failed', { to: targetStt, error: String(err?.message ?? err) });
       }
     }
-    if (this.savedLanguage !== lang) {
+    if (persist && this.savedLanguage !== lang) {
       this.savedLanguage = lang;
       const label = lang === 'ha' ? 'Hausa' : lang === 'pcm' ? 'Pidgin' : 'English';
       void this.deps.runTool('update-caller-profile', { preferredLanguage: label }).catch(() => undefined);
@@ -521,7 +585,8 @@ export class VoiceSession {
     this.watchdog.unref?.();
 
     const savedNonEnglish = this.setup.initialLanguage === 'ha' || this.setup.initialLanguage === 'pcm';
-    const savedWelcome = savedNonEnglish ? welcomeFor(this.activeLanguage, this.setup.welcome) : null;
+    const back = savedNonEnglish ? welcomeBackFor(this.setup.welcome, this.activeLanguage) : null;
+    const savedWelcome = back?.text ?? null;
     const fullOpening = savedWelcome ? `${plain(this.setup.opening)} ${savedWelcome}`.trim() : plain(this.setup.opening);
 
     // The opening goes into the history BEFORE it is spoken. A caller who
@@ -532,14 +597,20 @@ export class VoiceSession {
     this.transcript.push({ role: 'agent', message: fullOpening, atSecs: 0 });
     try {
       await this.speakOpening(this.setup.opening);
-      if (savedNonEnglish && !this.outcome) {
-        const parts = welcomeClipsFor(this.activeLanguage, this.setup.welcome);
+      if (back && !this.outcome) {
         this.openingQuestionFrame = this.playedFrames + this.playQueue.length;
-        for (let i = 0; i < parts.length; i++) {
-          const r = await this.activeVoice().speak(pronounced(parts[i], undefined, this.activeLanguage), { personal: this.setup.personal });
-          if (this.outcome) break;
-          if (i > 0) this.enqueue(silence(SENTENCE_GAP_MS));
-          this.enqueue(forPlayback(r.audio));
+        // The general Hausa welcome is the owner's recording when it is on disk.
+        const recorded = back.general && this.activeLanguage === 'ha' ? this.deps.hausaWelcome ?? null : null;
+        if (recorded) {
+          this.enqueue(forPlayback(recorded));
+        } else {
+          const parts = back.general ? welcomeClipsFor(this.activeLanguage) : clipSentences(back.text);
+          for (let i = 0; i < parts.length; i++) {
+            const r = await this.activeVoice().speak(pronounced(parts[i], undefined, this.activeLanguage), { personal: this.setup.personal });
+            if (this.outcome) break;
+            if (i > 0) this.enqueue(silence(this.sentenceGapMs()));
+            this.enqueue(forPlayback(r.audio));
+          }
         }
       }
     } catch (err: any) {
@@ -579,7 +650,47 @@ export class VoiceSession {
       if (!this.lastLoudAt || t - this.lastLoudAt > 300) this.loudSince = t;
       this.lastLoudAt = t;
     }
+    this.listenForGender(frame, level);
     this.stt?.send(frame);
+  }
+
+  /**
+   * The caller's voice, while the line is quiet (never the agent's own voice
+   * coming back), until it says man or woman. Then the model is told before its
+   * next reply, and the caller's record keeps it for the next call. Once per
+   * call; the caller's own words ("I am a woman") still win, through the model.
+   */
+  private listenForGender(frame: Buffer, level: number): void {
+    if (this.genderDecided) return;
+    if (level <= CALLER_VOICE_RMS || this.playQueue.length > 0) {
+      this.voiceGender.gap();
+      return;
+    }
+    this.voiceGender.add(frame);
+    if (this.callerVoiceFrames % 25 !== 0) return;
+    const v = this.voiceGender.verdict();
+    if (!v.gender) return;
+    this.genderDecided = true;
+    this.deps.log('voice_local_caller_gender', { gender: v.gender, hz: v.hz, voiced: v.voiced, saved: this.callerGender });
+    if (v.gender === this.callerGender) return;
+    this.callerGender = v.gender;
+    this.pendingGenderNote = callerGenderNote(v.gender);
+    void this.deps.runTool('update-caller-profile', { gender: v.gender, genderSource: 'voice' }).catch(() => undefined);
+  }
+
+  /** The gender note goes in just before the caller's latest words, so the model reads it with them. */
+  private applyGenderNote(): void {
+    if (!this.pendingGenderNote) return;
+    let at = this.messages.length;
+    for (let i = this.messages.length - 1; i >= 1; i--) {
+      if (this.messages[i].role === 'user') {
+        at = i;
+        break;
+      }
+      if (this.messages[i].role === 'assistant') break;
+    }
+    this.messages.splice(at, 0, { role: 'user', content: this.pendingGenderNote });
+    this.pendingGenderNote = null;
   }
 
   /** Asterisk said the caller hung up, or the socket closed. */
@@ -812,22 +923,25 @@ export class VoiceSession {
     // Kick off STT hot-swap in parallel: switchCallLanguage sets activeLanguage
     // synchronously before its first await, so activeVoice() already selects Amina for Hausa.
     const switching = lang !== 'en' ? this.switchCallLanguage(lang) : null;
-    const welcome = welcomeFor(lang, this.setup.welcome);
+    // A returning caller is welcomed back by name, with the location check, in the language they
+    // chose (welcomeBackFor); anyone else gets the general welcome in it.
+    const back = lang === 'en' ? null : welcomeBackFor(this.setup.welcome, lang);
+    const welcome = back ? back.text : welcomeFor(lang, this.setup.welcome);
     if (lang !== 'en') {
       this.messages.push({ role: 'user', content: `[The caller chose ${name} for this call. Reply only in ${name} from now on.]` });
     }
     this.messages.push({ role: 'user', content: said });
     this.messages.push({ role: 'assistant', content: welcome });
     this.transcript.push({ role: 'agent', message: welcome, atSecs: this.secs() });
-    // Hausa: the owner's recording of these words (hausa-welcome.ts), when it is on disk.
-    const recorded = lang === 'ha' ? this.deps.hausaWelcome ?? null : null;
+    // Hausa: the owner's recording of the general welcome (hausa-welcome.ts), when it is on disk.
+    const recorded = lang === 'ha' && (!back || back.general) ? this.deps.hausaWelcome ?? null : null;
     if (recorded) {
       if (!this.outcome) this.enqueue(forPlayback(recorded));
       if (switching) await switching;
       return;
     }
     try {
-      const parts = welcomeClipsFor(lang, this.setup.welcome);
+      const parts = back && !back.general ? clipSentences(back.text) : welcomeClipsFor(lang, this.setup.welcome);
       for (let i = 0; i < parts.length; i++) {
         const r = await this.activeVoice().speak(pronounced(parts[i], undefined, lang), { personal: this.setup.personal });
         if (this.outcome) break;
@@ -967,6 +1081,7 @@ export class VoiceSession {
 
   private async respond(): Promise<void> {
     if (this.outcome) return;
+    this.applyGenderNote();
     this.responding = true;
     const abort = new AbortController();
     this.turnAbort = abort;
@@ -979,6 +1094,9 @@ export class VoiceSession {
     // index only, never the model's memory). Such sentences before it are held.
     let searched = false;
     let officeCorrected = false;
+    // What this reply's searches returned: the only facts its answer may state.
+    let searchText = '';
+    let factCorrected = false;
     try {
       for (let round = 0; round < MAX_TOOL_ROUNDS && !abort.signal.aborted; round++) {
         // Keep sentences whole instead of slicing mid-sentence at commas so
@@ -988,12 +1106,36 @@ export class VoiceSession {
         let calls: ToolCall[] = [];
         const held: string[] = [];
         const heldOffice: string[] = [];
+        const heldFacts: string[] = [];
+        // Once an answer naming an office-holder is held (said before searching), the rest of the response is not spoken either: on 30 Nov
+        // 2026 the answer was held (named before the search) while what came after it ("She also
+        // oversees Tourism…", "Is there anything else…?") was spoken, BEFORE the answer.
+        let holdRest = false;
+        const heldAfter: string[] = [];
         const spokenParts: string[] = [];
+        // Earlier in the call: what the caller and the agent said (the caller's LGA, their name…) and this
+        // call's own values (the caller's number, the date), never the agency's instructions.
+        const sys = String(this.messages[0]?.role === 'system' ? this.messages[0].content ?? '' : '');
+        const earlier = [
+          sys.includes('## This call') ? sys.slice(sys.indexOf('## This call')) : '',
+          ...this.messages.filter((m) => m.role === 'user' || m.role === 'assistant').map((m) => String(m.content ?? '')),
+        ].join(' ');
         const emit = (raw: string) => {
           // After a filler, the reply does not open with the same "Thank you." again.
           const sentence = this.fillersSaid.length && !this.spokenThisTurn && !spokenParts.length && (this.ackPlayedThisTurn || this.lookupLinePlayedThisTurn) ? withoutEchoedAck(raw) : raw;
-          if (!searched && isOfficeClaim(sentence)) heldOffice.push(sentence);
-          else if (!wrote && isSaveClaim(sentence)) held.push(sentence);
+          if (holdRest) {
+            heldAfter.push(sentence);
+            return;
+          }
+          const extra = searched ? unbackedFacts(sentence, searchText, earlier) : null;
+          if (!searched && isOfficeClaim(sentence)) {
+            heldOffice.push(sentence);
+            holdRest = true;
+          } else if (extra) {
+            // Only the added sentence: the answer before it was already spoken, and the question after it still is.
+            heldFacts.push(sentence);
+            this.deps.log('voice_local_unbacked_fact', { facts: extra.slice(0, 8) });
+          } else if (!wrote && isSaveClaim(sentence)) held.push(sentence);
           else {
             spokenParts.push(sentence);
             this.say(sentence, abort.signal);
@@ -1052,11 +1194,21 @@ export class VoiceSession {
           allOk = ran.allOk;
         }
         await this.saveNamedLga(calls, told());
-        if (ran.searched) searched = true;
+        if (ran.searched) {
+          searched = true;
+          const ids = new Set(calls.filter((c) => c.function.name === 'search-knowledge').map((c) => c.id));
+          for (const m of this.messages) if (m.role === 'tool' && ids.has((m as any).tool_call_id)) searchText += ` ${String(m.content ?? '')}`;
+        }
+        if (heldFacts.length && !told() && !factCorrected && !calls.length && !abort.signal.aborted) {
+          // Nothing of the answer was said: once per reply, the model answers again from the result.
+          factCorrected = true;
+          this.messages.push({ role: 'user', content: UNBACKED_FACT_NOTE });
+          continue;
+        }
         if (heldOffice.length) {
           // Never heard: who holds an office, said without searching. If the
           // search came in this same round, the answer follows from its result.
-          this.deps.log('voice_local_unsearched_office', { held: heldOffice.join(' ').slice(0, 300), searched });
+          this.deps.log('voice_local_unsearched_office', { held: heldOffice.join(' ').slice(0, 300), searched, heldAfter: heldAfter.length });
           if (!searched && !officeCorrected && !calls.length && !abort.signal.aborted) {
             officeCorrected = true;
             this.messages.push({ role: 'user', content: UNSEARCHED_OFFICE_NOTE });
@@ -1191,7 +1343,7 @@ export class VoiceSession {
         } catch {
           langArg = undefined;
         }
-        const res = await this.switchCallLanguage(langArg);
+        const res = await this.switchCallLanguage(langArg, false);
         if (res.ok === false) allOk = false;
         this.messages.push({ role: 'tool', tool_call_id: call.id, content: JSON.stringify(res) });
         continue;
@@ -1575,6 +1727,68 @@ export const UNSEARCHED_OFFICE_NOTE =
   '[Note from the system, not the caller: your last reply said who holds an office without searching the knowledge base. ' +
   'The caller did not hear it. Call search-knowledge now and answer ONLY from what it returns; if it has nothing, say you do not ' +
   'have that information and offer to book a desk-officer callback (request-callback).]';
+
+/**
+ * A sentence, said after a search in the same reply, that adds facts the
+ * search did not return (owner's rule, 29 Nov 2026: the index only). On
+ * 30 Nov 2026 the model answered from the result ("The Commissioner for
+ * Information and Communication is Rt. Hon. Joyce Lohya Ramnap") and then
+ * added from memory "She also oversees Tourism, Culture and Hospitality",
+ * which the result did not say, in English and in Pidgin.
+ *
+ * The facts in a sentence are its numbers and its capitalised words after the
+ * first word (names, ministries, places), less the line's own words (Plateau,
+ * State, Government…) and titles. A fact is backed when it is in what the
+ * search returned or what was said earlier in the call. Held: a sentence with
+ * an unbacked number, or with unbacked names and no name from the result
+ * (a sentence that names what the result names, as a Hausa or Pidgin
+ * rendering of it does, is the answer being given, so it is spoken).
+ */
+const LINE_WORDS = new Set(
+  (
+    'plateau platoe state government jos jihar filato gwamnatin nigeria naija citizen contact centre center i ok okay ' +
+    'mr mrs ms dr hon rt prof engr barr alhaji hajiya chief rev pastor sir ma madam malam ' +
+    'english hausa pidgin lga ward monday tuesday wednesday thursday friday saturday sunday'
+  ).split(' '),
+);
+function factTokens(sentence: string): { names: string[]; numbers: string[] } {
+  const words = sentence.replace(/^[^\p{L}\d]+/u, '').split(/\s+/).filter(Boolean);
+  const names: string[] = [];
+  const numbers: string[] = [];
+  words.forEach((w, i) => {
+    const bare = w.replace(/^[^\p{L}\d]+|[^\p{L}\d]+$/gu, '');
+    if (!bare) return;
+    if (/\d/.test(bare)) {
+      const digits = bare.replace(/\D/g, '');
+      if (digits) numbers.push(digits);
+      return;
+    }
+    if (i === 0 || !/^\p{Lu}/u.test(bare) || bare.length < 3) return;
+    for (const part of bare.split(/[-'’]/)) if (part.length >= 3 && !LINE_WORDS.has(part.toLowerCase())) names.push(part.toLowerCase());
+  });
+  return { names, numbers };
+}
+export function unbackedFacts(sentence: string, result: string, earlier: string): string[] | null {
+  const { names, numbers } = factTokens(sentence);
+  if (!names.length && !numbers.length) return null;
+  const res = result.toLowerCase();
+  const said = earlier.toLowerCase();
+  const resDigits = result.replace(/\D/g, ' ');
+  const saidDigits = earlier.replace(/\D/g, ' ');
+  const known = (w: string) => res.includes(w) || said.includes(w);
+  const unbackedNumbers = numbers.filter((d) => !resDigits.replace(/\s/g, '').includes(d) && !saidDigits.replace(/\s/g, '').includes(d));
+  const unbackedNames = names.filter((w) => !known(w));
+  const namesResult = names.some((w) => res.includes(w));
+  if (unbackedNumbers.length) return [...unbackedNumbers, ...unbackedNames];
+  if (unbackedNames.length && !namesResult) return unbackedNames;
+  return null;
+}
+
+/** Told to the model when every sentence of its answer added facts the search did not return (never heard by the caller). */
+export const UNBACKED_FACT_NOTE =
+  '[Note from the system, not the caller: your last reply added facts that the search result does not contain, so the caller did not hear it. ' +
+  'Answer ONLY from what search-knowledge returned, in the call\'s language; if it does not answer the question, say you do not have that ' +
+  'information and offer to book a desk-officer callback (request-callback).]';
 
 /** Told to the model when it claimed a save it did not make (never heard by the caller). */
 export const UNBACKED_CLAIM_NOTE =

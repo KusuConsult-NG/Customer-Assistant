@@ -72,7 +72,21 @@ describe('December Tourism Month 2026 events', () => {
   });
 
   it('says plainly where a date or venue is not fixed yet', () => {
-    expect(DOC).toMatch(/Unity Carols and Praise Festival[^\n]*dates to be announced|dates to be announced — Unity Carols/);
+    expect(DOC).toMatch(/Plateau Cultural Carnival[^\n]*venue to be announced/);
+    expect(DOC).toMatch(/Jos Food Festival[^\n]*to be confirmed/);
     expect(DOC).toMatch(/do not guess one/);
+  });
+
+  it('marks what has already taken place as concluded (30 Nov 2026), and the rest as ongoing or upcoming', () => {
+    const line = (name: string) => DOC.split('\n').find((l) => l.includes(name)) ?? '';
+    for (const done of ['2nd Plateau Youth Tourism Roundtable', 'TinCity Fashion Week', 'ONE PLATEAU FEST launch', 'Unity Carols and Praise Festival']) {
+      expect({ done, line: /CONCLUDED/.test(line(done)) }).toEqual({ done, line: true });
+    }
+    expect(line('Enchanting Plateau Exhibition')).toMatch(/ONGOING: it ends on 1 December 2026/);
+    for (const ahead of ['Plateau Cultural Carnival', 'Jos Family Christmas Festival', 'Urban Fest', 'New Year Crossover']) {
+      expect({ ahead, concluded: /CONCLUDED/.test(line(ahead)) }).toEqual({ ahead, concluded: false });
+    }
+    expect(line('Unity Carols and Praise Festival')).toMatch(/27 to 29 November 2026[\s\S]*Ten Commandments Prayer Ground, Du/);
+    expect(DOC).toMatch(/tell a caller so, and do not invite them to attend/);
   });
 });
