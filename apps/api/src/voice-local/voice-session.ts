@@ -109,22 +109,39 @@ export function languageChoice(said: string): CallLanguage | null {
 /**
  * Detect an explicit mid-call request to switch to a DIFFERENT language
  * (e.g. "I said Hausa, and you're speaking in English", "switch to Pidgin",
- * "speak English please"), so the voice and STT switch BEFORE the model
- * streams its apology/reply (avoiding English TTS reading Hausa words).
+ * "speak English please", "yi magana da Turanci"), so the voice and STT switch
+ * BEFORE the model streams its reply (avoiding English TTS reading Hausa words).
+ *
+ * Only a REQUEST counts, never a mention (review of #183, 30 Nov 2026: "Someone
+ * stole my pigeon", "Naija police no help me", "My son goes to Hausa school"
+ * and "Is the form in English?" each switched the call). In one clause of what
+ * was said, the language must END the clause (only "please", "language",
+ * "abeg", "now"… may follow), and be either all the clause says ("Hausa
+ * please", "In English") or come straight after a request verb with only small
+ * words between ("switch to", "talk to me in", "change the language to",
+ * "yi magana da"). The caller describing the agent ("you're speaking in
+ * English") is not a request.
  */
+const SWITCH_TAIL = String.raw`(?:\s+(?:language|please|abeg|biko|now|only|instead|again|for me|for this call|don allah))*$`;
+const SWITCH_LEAD = String.raw`^(?:(?:okay|ok|yes|no|so|oh|please|abeg|biko|then|now|in|i said|i say|i want|i prefer)\s+)*`;
+const SWITCH_VERB = String.raw`\b(?:said|say|chose|choose|prefer|switch|change|speak|talk|yarn|reply|answer)\b(?:\s+(?:to|in|into|for|with|me|us|it|the|language|back|over|only|again|am|una|make|you|abeg|please))*\s+`;
+const SWITCH_HAUSA = String.raw`\b(?:yi\s+(?:min\s+|mini\s+|mana\s+)?)?magana\s+(?:da|cikin|a)\s+`;
+const DESCRIBING_AGENT = /\byou(?:'re| are|re)?\s+(?:still\s+)?(?:speaking|talking|using|replying)\b/;
 export function midCallLanguageSwitch(said: string, current: CallLanguage): CallLanguage | null {
-  const t = said.toLowerCase().replace(/[^a-z' ]+/g, ' ');
-  const short = onlyAChoice(said);
+  const clauses = said
+    .toLowerCase()
+    .split(/[.!?;,]+/)
+    .map((c) => c.replace(/[^a-z' ]+/g, ' ').replace(/\s+/g, ' ').trim())
+    .filter(Boolean);
   for (const [lang, words] of LANG_WORDS) {
     if (lang === current) continue;
-    if (!new RegExp(`\\b(${words})\\b`).test(t)) continue;
-    if (short) return lang;
-    const explicit = new RegExp(
-      `\\b(said|chose|choose|prefer|want|switch|change|move|go|back|speak|speaking|talk|reply|answer|use|yarn|try)(?:\\s+\\w+){0,3}\\s+(?:${words})\\b` +
-        `|\\bin\\s+(?:${words})\\b` +
-        `|\\b(?:${words})(?:\\s+language)?\\s+(?:please|abeg)\\b`,
-    );
-    if (explicit.test(t)) return lang;
+    const w = `(?:${words})`;
+    const bare = new RegExp(`${SWITCH_LEAD}${w}${SWITCH_TAIL}`);
+    const asked = new RegExp(`(?:${SWITCH_VERB}|${SWITCH_HAUSA})${w}${SWITCH_TAIL}`);
+    for (const c of clauses) {
+      if (!new RegExp(`\\b${w}\\b`).test(c) || DESCRIBING_AGENT.test(c)) continue;
+      if (bare.test(c) || asked.test(c)) return lang;
+    }
   }
   return null;
 }
@@ -145,6 +162,32 @@ export function welcomeFor(lang: CallLanguage, defaultWelcome?: string): string 
   if (lang === 'ha') return "Sannu da zuwa Cibiyar Tuntuɓar Jama'a. Ta Gwamnatin Jihar Filato. Ta yaya zan iya taimaka maka yau?";
   if (lang === 'pcm') return 'Thank you well well. How I fit help you today?';
   return defaultWelcome?.trim() || 'How may I help you today?';
+}
+
+/**
+ * The opening's last part for a returning caller whose saved language is Hausa
+ * or Pidgin, in that language (review of #183, 30 Nov 2026: they were given a
+ * general welcome, so their name and the location check were lost). Built
+ * from the English line (caller-profile welcomeLineFor) for the forms it
+ * takes; anything else gets the general welcome. `general` says whether it is
+ * the general welcome (which, in Hausa, the owner's recording says).
+ */
+export function welcomeBackFor(english: string | undefined, lang: CallLanguage): { text: string; general: boolean } {
+  const general = { text: welcomeFor(lang), general: true };
+  if (lang === 'en') return { text: welcomeFor('en', english), general: false };
+  const m = /^Welcome back, (.+)\. (?:Are you still calling from (.+)\?|(Please, which Local Government Area of Plateau State are you calling from\?)|Could you tell me your (.+)\?)$/.exec((english ?? '').trim());
+  if (!m) return general;
+  const [, name, place, noLga, missing] = m;
+  if (lang === 'ha') {
+    const hello = `Barka da sake dawowa, ${name}.`;
+    if (place) return { text: `${hello} Har yanzu daga ${place} kake kira?`, general: false };
+    if (noLga) return { text: `${hello} Daga wace Ƙaramar Hukuma ta Jihar Filato kake kira?`, general: false };
+    return { text: `${hello} Ta yaya zan iya taimaka maka yau?`, general: false };
+  }
+  const hello = `Welcome back, ${name}.`;
+  if (place) return { text: `${hello} You still dey call from ${place}?`, general: false };
+  if (noLga) return { text: `${hello} Abeg, which Local Government Area for Plateau State you dey call from?`, general: false };
+  return { text: `${hello} Abeg, tell me your ${missing}.`, general: false };
 }
 
 /**
@@ -458,7 +501,15 @@ export class VoiceSession {
     return this.activeLanguage === 'ha' && this.deps.hausaVoice ? this.deps.hausaVoice : this.deps.assistantVoice;
   }
 
-  private async switchCallLanguage(raw: unknown): Promise<Record<string, unknown>> {
+  /**
+   * `persist`: save the language as the caller's preference, so their next call
+   * starts in it without the question. Only for the caller's own clear choice:
+   * their answer to the language question, or an explicit request heard in code
+   * (midCallLanguageSwitch). Not when the model switches with set-call-language
+   * (review of #183, 30 Nov 2026: a preference saved by mistake skipped the
+   * question on every later call).
+   */
+  private async switchCallLanguage(raw: unknown, persist = true): Promise<Record<string, unknown>> {
     const val = String(raw ?? '').trim().toLowerCase();
     const lang: CallLanguage | null =
       val === 'ha' || val === 'hausa'
@@ -488,7 +539,7 @@ export class VoiceSession {
         this.deps.log('voice_local_stt_switch_failed', { to: targetStt, error: String(err?.message ?? err) });
       }
     }
-    if (this.savedLanguage !== lang) {
+    if (persist && this.savedLanguage !== lang) {
       this.savedLanguage = lang;
       const label = lang === 'ha' ? 'Hausa' : lang === 'pcm' ? 'Pidgin' : 'English';
       void this.deps.runTool('update-caller-profile', { preferredLanguage: label }).catch(() => undefined);
@@ -521,7 +572,8 @@ export class VoiceSession {
     this.watchdog.unref?.();
 
     const savedNonEnglish = this.setup.initialLanguage === 'ha' || this.setup.initialLanguage === 'pcm';
-    const savedWelcome = savedNonEnglish ? welcomeFor(this.activeLanguage, this.setup.welcome) : null;
+    const back = savedNonEnglish ? welcomeBackFor(this.setup.welcome, this.activeLanguage) : null;
+    const savedWelcome = back?.text ?? null;
     const fullOpening = savedWelcome ? `${plain(this.setup.opening)} ${savedWelcome}`.trim() : plain(this.setup.opening);
 
     // The opening goes into the history BEFORE it is spoken. A caller who
@@ -532,14 +584,20 @@ export class VoiceSession {
     this.transcript.push({ role: 'agent', message: fullOpening, atSecs: 0 });
     try {
       await this.speakOpening(this.setup.opening);
-      if (savedNonEnglish && !this.outcome) {
-        const parts = welcomeClipsFor(this.activeLanguage, this.setup.welcome);
+      if (back && !this.outcome) {
         this.openingQuestionFrame = this.playedFrames + this.playQueue.length;
-        for (let i = 0; i < parts.length; i++) {
-          const r = await this.activeVoice().speak(pronounced(parts[i], undefined, this.activeLanguage), { personal: this.setup.personal });
-          if (this.outcome) break;
-          if (i > 0) this.enqueue(silence(SENTENCE_GAP_MS));
-          this.enqueue(forPlayback(r.audio));
+        // The general Hausa welcome is the owner's recording when it is on disk.
+        const recorded = back.general && this.activeLanguage === 'ha' ? this.deps.hausaWelcome ?? null : null;
+        if (recorded) {
+          this.enqueue(forPlayback(recorded));
+        } else {
+          const parts = back.general ? welcomeClipsFor(this.activeLanguage) : clipSentences(back.text);
+          for (let i = 0; i < parts.length; i++) {
+            const r = await this.activeVoice().speak(pronounced(parts[i], undefined, this.activeLanguage), { personal: this.setup.personal });
+            if (this.outcome) break;
+            if (i > 0) this.enqueue(silence(this.sentenceGapMs()));
+            this.enqueue(forPlayback(r.audio));
+          }
         }
       }
     } catch (err: any) {
@@ -1191,7 +1249,7 @@ export class VoiceSession {
         } catch {
           langArg = undefined;
         }
-        const res = await this.switchCallLanguage(langArg);
+        const res = await this.switchCallLanguage(langArg, false);
         if (res.ok === false) allOk = false;
         this.messages.push({ role: 'tool', tool_call_id: call.id, content: JSON.stringify(res) });
         continue;
