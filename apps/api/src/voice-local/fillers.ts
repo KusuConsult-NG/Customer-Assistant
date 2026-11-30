@@ -40,8 +40,20 @@ export const LOOKUP_LINES = [
   'Just a moment, I am pulling that up.',
 ];
 
+/**
+ * When the answer has still not started a few seconds after the caller finished
+ * (owner-approved 30 Nov 2026): measured that day, answers took about 5 s,
+ * some 10–16 s, and callers repeated themselves into the silence.
+ */
+export const HOLD_LINES = [
+  'I heard you. Just a moment.',
+  "I'm still with you, one moment please.",
+  "Thank you for waiting, I'm nearly there.",
+  'Still here with you, just a few seconds.',
+];
+
 /** Every English filler: recorded ahead of time, and never mistaken for a reply. */
-export const ALL_FILLERS = [...ACK_LINES, ...WARM_LINES, ...LOOKUP_LINES];
+export const ALL_FILLERS = [...ACK_LINES, ...WARM_LINES, ...LOOKUP_LINES, ...HOLD_LINES];
 
 /** Owner-approved Hausa fillers (29 Nov 2026, singular, pre-rendered in Amina's voice). */
 export const HAUSA_ACK_LINES = [
@@ -61,7 +73,9 @@ export const HAUSA_LOOKUP_LINES = [
   'Ina bincika maka wannan yanzu.',
   'Dan dakata kadan, ina duba bayanin.',
 ];
-export const ALL_HAUSA_FILLERS = [...HAUSA_ACK_LINES, ...HAUSA_WARM_LINES, ...HAUSA_LOOKUP_LINES];
+/** Worded for a man or a woman alike: recorded once for every caller. */
+export const HAUSA_HOLD_LINES = ['Na ji. Dan jira kadan.', 'Ina nan, dan jira kadan.', 'Na gode da hakuri, kusan na gama.'];
+export const ALL_HAUSA_FILLERS = [...HAUSA_ACK_LINES, ...HAUSA_WARM_LINES, ...HAUSA_LOOKUP_LINES, ...HAUSA_HOLD_LINES];
 
 /** Owner-approved Nigerian Pidgin fillers (29 Nov 2026, pre-rendered in Lucy's voice). */
 export const PIDGIN_ACK_LINES = [
@@ -81,7 +95,8 @@ export const PIDGIN_LOOKUP_LINES = [
   'Abeg wait small, I dey look into am.',
   'Just small time, I dey pull am up.',
 ];
-export const ALL_PIDGIN_FILLERS = [...PIDGIN_ACK_LINES, ...PIDGIN_WARM_LINES, ...PIDGIN_LOOKUP_LINES];
+export const PIDGIN_HOLD_LINES = ['I don hear you. Small time.', 'I still dey here with you, abeg wait small.', 'Thank you as you dey wait, I don almost finish.'];
+export const ALL_PIDGIN_FILLERS = [...PIDGIN_ACK_LINES, ...PIDGIN_WARM_LINES, ...PIDGIN_LOOKUP_LINES, ...PIDGIN_HOLD_LINES];
 
 /** A line is not reused while it is among the last this many said. */
 export const RECENT_BLOCK = 5;
@@ -123,6 +138,13 @@ export function ackPool(calm: boolean, lang: 'en' | 'ha' | 'pcm' = 'en'): string
   if (lang === 'ha') return calm ? [...HAUSA_ACK_LINES, ...HAUSA_WARM_LINES] : [...HAUSA_ACK_LINES];
   if (lang === 'pcm') return calm ? [...PIDGIN_ACK_LINES, ...PIDGIN_WARM_LINES] : [...PIDGIN_ACK_LINES];
   return calm ? [...ACK_LINES, ...WARM_LINES] : [...ACK_LINES];
+}
+
+/** The still-with-you pool for this call's language. */
+export function holdPool(lang: 'en' | 'ha' | 'pcm' = 'en'): readonly string[] {
+  if (lang === 'ha') return HAUSA_HOLD_LINES;
+  if (lang === 'pcm') return PIDGIN_HOLD_LINES;
+  return HOLD_LINES;
 }
 
 /** The lookup/checking pool for this call's language. */

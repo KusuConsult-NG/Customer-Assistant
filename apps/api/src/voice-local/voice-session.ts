@@ -1,6 +1,6 @@
 import { FRAME_BYTES, FRAME_MS } from './audiosocket';
 import { CallRecorder, forPlayback, rms, silence, toFrames } from './pcm';
-import { ALL_FILLERS, ALL_HAUSA_FILLERS, ALL_PIDGIN_FILLERS, ackPool, isDistress, lookupPool, pickFiller, withoutEchoedAck } from './fillers';
+import { ALL_FILLERS, ALL_HAUSA_FILLERS, ALL_PIDGIN_FILLERS, ackPool, holdPool, isDistress, lookupPool, pickFiller, withoutEchoedAck } from './fillers';
 import { SentenceSplitter, type ChatMessage, type LlmEvent, type ToolCall } from './llm';
 import type { CachedSpeech } from './tts';
 import type { SttEvents, SttFactory, SttLanguage, SttStream } from './stt';
@@ -441,6 +441,9 @@ export class VoiceSession {
   private turnFirstAudio = 0;
   private ackTimer: NodeJS.Timeout | null = null;
   private ackPlayedThisTurn = false;
+  private holdTimer: NodeJS.Timeout | null = null;
+  /** The caller is repeating themselves (or asking "hello?") while the answer is being prepared: it is kept. */
+  private ignoringRepeat = false;
   private lookupLinePlayedThisTurn = false;
   /** Every filler said in this call, in order: none is repeated (fillers.ts). */
   private fillersSaid: string[] = [];
@@ -727,6 +730,18 @@ export class VoiceSession {
     // turn. Answered in halves, the first half got the question asked again,
     // and the second ("Okay, go ahead") was taken as a yes to it.
     if (this.responding && !this.turnFirstAudio && this.turnUserMessage >= 0 && !this.hangupRequested && !this.continuing) {
+      // Unless they are only repeating themselves, or asking "hello?" into the wait: then the answer being
+      // prepared is kept. 30 Nov 2026: answers took about 5 s (some 10-16 s); callers repeated themselves,
+      // each repeat dropped the answer and started it again, and they had to repeat again.
+      const verdict = repeatOrCheckIn(text, this.turnCallerWords());
+      if (verdict !== 'new') {
+        if (verdict === 'repeat' && !this.ignoringRepeat) {
+          this.ignoringRepeat = true;
+          this.deps.log('voice_local_repeat_kept_reply');
+        }
+        return;
+      }
+      this.ignoringRepeat = false;
       this.continuing = true;
       this.abortReplyQuietly();
       this.continuations++;
@@ -752,6 +767,7 @@ export class VoiceSession {
     // the recording notice are played whole, and a caller saying "good evening"
     // back to the Governor is not talking over anyone.
     if (this.inGreeting()) return;
+    if (this.ignoringRepeat && repeatOrCheckIn(text, this.turnCallerWords()) !== 'new') return;
     const loudFor = this.lastLoudAt ? this.now() - this.lastLoudAt : null;
     if ((this.playQueue.length > 0 || this.responding) && isBargeIn(text, loudFor)) {
       this.interrupt(text);
@@ -846,6 +862,18 @@ export class VoiceSession {
       this.saidDuringGreeting.push(said);
       this.transcript.push({ role: 'user', message: said, atSecs: this.secs() });
       return;
+    }
+    // A repeat (or "hello?") said while the answer was being prepared, or over it once judged a repeat:
+    // heard and kept in the call record, but not answered twice. Anything else takes its usual path below.
+    const preparing = this.responding && !this.turnFirstAudio && this.turnUserMessage >= 0 && !this.hangupRequested && !this.continuing;
+    if (preparing || this.ignoringRepeat) {
+      const verdict = repeatOrCheckIn(said, this.turnCallerWords());
+      this.ignoringRepeat = false;
+      if (verdict === 'repeat') {
+        this.transcript.push({ role: 'user', message: said, atSecs: this.secs() });
+        this.deps.log('voice_local_repeat_ignored', { words: said.split(/\s+/).filter(Boolean).length });
+        return;
+      }
     }
     if (this.continuing && this.turnUserMessage >= 0) {
       // The rest of the answer whose first half was already committed.
@@ -1045,6 +1073,21 @@ export class VoiceSession {
     this.turnFirstAudio = 0;
     this.ackPlayedThisTurn = false;
     this.lookupLinePlayedThisTurn = false;
+    this.ignoringRepeat = false;
+    if (this.holdTimer) clearTimeout(this.holdTimer);
+    const holdDelay = holdAfterMs();
+    if (holdDelay > 0) {
+      // Still nothing heard a few seconds on: one "I'm still with you" line (fillers.ts HOLD_LINES), once per
+      // turn, never the same line twice in a call, and not after a "let me check that" line in the same turn.
+      this.holdTimer = setTimeout(() => {
+        this.holdTimer = null;
+        if (this.turnFirstAudio || this.outcome || this.playQueue.length || this.lookupLinePlayedThisTurn || !this.responding) return;
+        if (this.inGreeting()) return;
+        const text = this.playFiller(holdPool(this.activeLanguage));
+        if (text) this.deps.log('voice_local_hold_line', { text, ms: this.now() - this.turnStartedAt });
+      }, holdDelay);
+      this.holdTimer.unref?.();
+    }
     if (this.ackTimer) clearTimeout(this.ackTimer);
     const delay = ackAfterMs();
     if (delay <= 0) return;
@@ -1058,6 +1101,12 @@ export class VoiceSession {
       this.deps.log('voice_local_ack', { text, ms: this.now() - this.turnStartedAt });
     }, delay);
     this.ackTimer.unref?.();
+  }
+
+  /** What the caller said for the turn being answered (empty when none). */
+  private turnCallerWords(): string {
+    const m = this.turnUserMessage >= 0 ? this.messages[this.turnUserMessage] : null;
+    return m && m.role === 'user' ? String(m.content ?? '') : '';
   }
 
   /** One filler from `pool` in the active language's voice, from disk, never repeated. Null when none is on disk. */
@@ -1679,6 +1728,7 @@ export class VoiceSession {
       this.turnAbort?.abort();
       this.clearPrebuffer();
       if (this.ackTimer) clearTimeout(this.ackTimer);
+      if (this.holdTimer) clearTimeout(this.holdTimer);
       if (this.continuationTimer) clearTimeout(this.continuationTimer);
       if (this.patienceTimer) clearTimeout(this.patienceTimer);
       if (this.pump) clearTimeout(this.pump);
@@ -1991,6 +2041,43 @@ export function unfinishedPatienceMs(): number {
   if (!raw) return 1_500;
   const n = Number(raw);
   return Number.isFinite(n) && n >= 0 && n <= 5_000 ? Math.round(n) : 1_500;
+}
+
+/**
+ * What the caller said while an answer was being prepared, measured against
+ * what they had already said for it: a check-in ("hello?", "are you there?",
+ * "kana ji na?", "you dey hear me?") or mostly the same words again is a
+ * 'repeat' (the answer being prepared still answers it); a few words that may
+ * yet be either are 'undecided'; anything else is 'new'.
+ */
+const CHECK_IN = /^(hello+|hallo|helo|hi|hey|are you (still )?there|can you hear me|do you hear me|you (dey|still dey) (there|hear me)|kana ji( na)?|kina ji( na)?|kana jin|kina jin|sannu|yes|ok|okay)$/;
+const REPEAT_STOP = new Set(['the', 'and', 'for', 'you', 'are', 'was', 'that', 'this', 'with', 'from', 'have', 'said', 'say', 'just', 'please', 'abeg', 'sir', 'madam']);
+export function repeatOrCheckIn(said: string, before: string): 'repeat' | 'new' | 'undecided' {
+  const clean = said.toLowerCase().replace(/[^a-z0-9' ]+/g, ' ').replace(/\s+/g, ' ').trim();
+  if (!clean) return 'undecided';
+  // "Hello hello?": a word said twice in a row counts once.
+  const core = clean
+    .replace(/\b(i said|please|abeg|sir|madam)\b/g, ' ')
+    .split(/\s+/)
+    .filter((w, i, all) => w && w !== all[i - 1])
+    .join(' ');
+  // "Wait", "hold on": they have more to say, so the answer being prepared is not the answer.
+  if (/\b(wait|hold on|one minute|one moment|jira|dakata|hold am)\b/.test(clean)) return 'new';
+  if (CHECK_IN.test(core)) return 'repeat';
+  const content = (t: string) => t.toLowerCase().replace(/[^a-z0-9' ]+/g, ' ').split(/\s+/).filter((w) => w.length >= 3 && !REPEAT_STOP.has(w));
+  const words = content(clean);
+  if (words.length < 3) return 'undecided';
+  const prior = new Set(content(before));
+  const same = words.filter((w) => prior.has(w)).length;
+  return same / words.length >= 0.6 ? 'repeat' : 'new';
+}
+
+/** How long after the caller finished, with nothing heard, before a hold line. LOCAL_VOICE_HOLD_AFTER_MS sets it (0 turns it off, up to 15000). */
+export function holdAfterMs(): number {
+  const raw = process.env.LOCAL_VOICE_HOLD_AFTER_MS?.trim();
+  if (!raw) return 3_000;
+  const n = Number(raw);
+  return Number.isFinite(n) && n >= 0 && n <= 15_000 ? Math.round(n) : 3_000;
 }
 
 export function spellingPatienceMs(): number {
