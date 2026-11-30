@@ -1,7 +1,8 @@
 import { localLineRecognitionTerms } from '../agent-tools/plateau-vocabulary';
 import WebSocket from 'ws';
 import { deepgramListenUrl } from '../telephony/voice-ai.service';
-import { SAMPLE_RATE } from './audiosocket';
+import { FRAME_BYTES, FRAME_MS, SAMPLE_RATE } from './audiosocket';
+import { rms, wavFile } from './pcm';
 
 export interface SttEvents {
   /** Words heard so far in the current stretch (interim results included). */
@@ -181,3 +182,108 @@ export const deepgramStt: SttFactory = async (events, opts) => {
     },
   };
 };
+
+/**
+ * Turn-level Hausa speech-to-text (Spitch). Deepgram still streams for
+ * endpointing, barge-in, and fast fallback; when a Hausa turn ends, the
+ * buffered caller audio is sent to Spitch `language=ha` which handles Northern
+ * Nigerian Hausa + English code-switching ("Water Board", "Rantya", "Eh to")
+ * far more accurately than Deepgram nova-3 ha (measured 30 Nov 2026 on live
+ * call 010a558a-4a58-45fc-86b3-d8372a976c2d).
+ */
+export type HausaTurnTranscriber = (pcmSlin: Buffer, signal?: AbortSignal) => Promise<string | null>;
+
+export const HAUSA_SPECIAL_WORDS =
+  "Filato,Plateau,Jos,Rantya,Gyel,Bukuru,Bokkos,Mangu,Pankshin,Shendam,Langtang,Barkin Ladi,Bassa,Kanke,Kanam,Mikang,Qua'an Pan,Riyom,Wase,Water Board,PLASCHEMA,JMDB,PSIRS,SUBEB,SEMA,PRTV";
+
+const SPITCH_STT_URL = 'https://api.spitch.app/v1/transcriptions';
+const SPITCH_STT_DEFAULT_TIMEOUT_MS = 3_500;
+const SPITCH_STT_MIN_AUDIO_BYTES = Math.round(SAMPLE_RATE * 2 * 0.2); // 200 ms of 8 kHz 16-bit mono PCM
+
+/**
+ * Enabled whenever SPITCH_API_KEY is set, unless LOCAL_VOICE_HAUSA_STT is
+ * explicitly set to `deepgram`, `0`, `off`, or `false` (instant kill-switch in
+ * server.env without a rebuild).
+ */
+export function spitchHausaSttEnabled(): boolean {
+  const mode = process.env.LOCAL_VOICE_HAUSA_STT?.trim().toLowerCase();
+  if (mode === 'deepgram' || mode === '0' || mode === 'off' || mode === 'false') return false;
+  return Boolean(process.env.SPITCH_API_KEY?.trim());
+}
+
+export function spitchHausaSttTimeoutMs(): number {
+  const raw = process.env.LOCAL_VOICE_HAUSA_STT_TIMEOUT_MS?.trim();
+  const n = Number(raw);
+  return raw && Number.isFinite(n) && n >= 500 && n <= 10_000 ? Math.round(n) : SPITCH_STT_DEFAULT_TIMEOUT_MS;
+}
+
+/**
+ * Strip leading and trailing silence from buffered 8 kHz 16-bit mono caller
+ * PCM before uploading to Spitch, keeping `padMs` of context on each side.
+ * Returns an empty Buffer if no frame exceeds `rmsThreshold`.
+ */
+export function trimTurnPcm(pcm: Buffer, rmsThreshold = 300, padMs = 140): Buffer {
+  const totalFrames = Math.floor(pcm.length / FRAME_BYTES);
+  if (totalFrames === 0) return Buffer.alloc(0);
+  let first = -1;
+  let last = -1;
+  for (let i = 0; i < totalFrames; i++) {
+    const frame = pcm.subarray(i * FRAME_BYTES, (i + 1) * FRAME_BYTES);
+    if (rms(frame) >= rmsThreshold) {
+      if (first === -1) first = i;
+      last = i;
+    }
+  }
+  if (first === -1) return Buffer.alloc(0);
+  const padFrames = Math.ceil(padMs / FRAME_MS);
+  const start = Math.max(0, first - padFrames);
+  const end = Math.min(totalFrames - 1, last + padFrames);
+  return pcm.subarray(start * FRAME_BYTES, Math.min(pcm.length, (end + 1) * FRAME_BYTES));
+}
+
+export function createSpitchHausaTranscriber(opts?: {
+  key?: string;
+  timeoutMs?: number;
+  fetchImpl?: typeof fetch;
+}): HausaTurnTranscriber {
+  const key = opts?.key?.trim() || process.env.SPITCH_API_KEY?.trim();
+  if (!key) return async () => null;
+  const fetchFn = opts?.fetchImpl ?? fetch;
+  return async (pcmSlin: Buffer, signal?: AbortSignal): Promise<string | null> => {
+    const trimmed = trimTurnPcm(pcmSlin);
+    if (trimmed.length < SPITCH_STT_MIN_AUDIO_BYTES) return null;
+    const wav = wavFile(trimmed, 1);
+    const form = new FormData();
+    form.set('language', 'ha');
+    form.set('special_words', HAUSA_SPECIAL_WORDS);
+    form.set('content', new Blob([new Uint8Array(wav)], { type: 'audio/wav' }), 'turn.wav');
+
+    const timeout = opts?.timeoutMs ?? spitchHausaSttTimeoutMs();
+    const ac = new AbortController();
+    const timer = setTimeout(() => ac.abort(), timeout);
+    timer.unref?.();
+    const onAbort = () => ac.abort();
+    if (signal?.aborted) {
+      clearTimeout(timer);
+      return null;
+    }
+    signal?.addEventListener('abort', onAbort, { once: true });
+    try {
+      const res = await fetchFn(SPITCH_STT_URL, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${key}` },
+        body: form,
+        signal: ac.signal,
+      });
+      if (!res.ok) return null;
+      const body: any = await res.json().catch(() => null);
+      const text = typeof body?.text === 'string' ? body.text.trim() : '';
+      return text || null;
+    } catch {
+      return null;
+    } finally {
+      clearTimeout(timer);
+      signal?.removeEventListener('abort', onAbort);
+    }
+  };
+}

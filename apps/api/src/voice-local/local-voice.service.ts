@@ -28,7 +28,7 @@ import { mulawBufferToSlin, warmResampler } from './pcm';
 import { askLanguageEnabled, callOpening, callSystemPrompt, callWelcome } from './call-setup';
 import { genderFrom } from './voice-gender';
 import { streamChat, warmPromptCache } from './llm';
-import { deepgramStt, type SttFactory } from './stt';
+import { createSpitchHausaTranscriber, deepgramStt, spitchHausaSttEnabled, type SttFactory } from './stt';
 import {
   assistantGenderFromEnv,
   assistantTtsFromEnv,
@@ -436,6 +436,7 @@ export class LocalVoiceService implements OnModuleInit, OnModuleDestroy {
         },
         close: () => hangUp(socket),
         stt: this.stt,
+        hausaStt: spitchHausaSttEnabled() ? createSpitchHausaTranscriber() : null,
         assistantVoice,
         hausaVoice,
         hausaWelcome: hausaVoice ? this.hausaWelcome() : null,

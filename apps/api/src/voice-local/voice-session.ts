@@ -3,7 +3,7 @@ import { CallRecorder, forPlayback, rms, silence, toFrames } from './pcm';
 import { ALL_FILLERS, ALL_HAUSA_FILLERS, ALL_PIDGIN_FILLERS, ackPool, holdPool, isDistress, lookupPool, pickFiller, withoutEchoedAck } from './fillers';
 import { SentenceSplitter, type ChatMessage, type LlmEvent, type ToolCall } from './llm';
 import type { CachedSpeech } from './tts';
-import type { SttEvents, SttFactory, SttLanguage, SttStream } from './stt';
+import type { HausaTurnTranscriber, SttEvents, SttFactory, SttLanguage, SttStream } from './stt';
 import type { OpenAiTool } from './voice-tools';
 
 export type CallLanguage = 'en' | 'ha' | 'pcm';
@@ -46,6 +46,8 @@ export interface SessionDeps {
   /** Ends the AudioSocket leg (the dialplan then reads the outcome). */
   close(): void;
   stt: SttFactory;
+  /** Optional turn-level Hausa transcriber (Spitch `ha`) used to replace Deepgram's Hausa text when a turn ends. */
+  hausaStt?: HausaTurnTranscriber | null;
   assistantVoice: CachedSpeech;
   /** Optional native Hausa voice (Spitch `amina`, language `ha`) used when the caller chooses Hausa. */
   hausaVoice?: CachedSpeech | null;
@@ -487,6 +489,10 @@ export class VoiceSession {
   private pendingGenderNote: string | null = null;
   /** Last language persisted via update-caller-profile in this session (avoids duplicate writes). */
   private savedLanguage: CallLanguage | null = null;
+  /** Buffered 20 ms caller PCM frames for the current Hausa turn (sent to Spitch on end-of-turn). */
+  private turnAudio: Buffer[] = [];
+  private transcribing = false;
+  private sttAbort: AbortController | null = null;
   private finishing: Promise<void> | null = null;
   private resolveDone!: () => void;
   readonly done = new Promise<void>((r) => (this.resolveDone = r));
@@ -553,6 +559,7 @@ export class VoiceSession {
       return { ok: false, message: 'Supported languages are "en" (English), "ha" (Hausa), and "pcm" (Nigerian Pidgin).' };
     }
     this.activeLanguage = lang;
+    this.turnAudio = [];
     const targetStt: SttLanguage = lang === 'ha' ? 'ha' : 'en';
     if (targetStt !== this.activeSttLanguage && !this.outcome) {
       try {
@@ -641,9 +648,9 @@ export class VoiceSession {
     if (missing) void this.deps.assistantVoice.speak(missing, { alwaysCache: true }).catch(() => undefined);
   }
 
-  /** Still answering, or still playing: the conversation check waits for this before the next caller line. */
+  /** Still answering, transcribing, or still playing: the conversation check waits for this before the next caller line. */
   get busy(): boolean {
-    return this.responding || this.pendingTurn || this.continuing || this.playQueue.length > 0;
+    return this.responding || this.transcribing || this.pendingTurn || this.continuing || this.playQueue.length > 0;
   }
 
   /** What reached the call from the caller (see CallerHearing). */
@@ -676,6 +683,10 @@ export class VoiceSession {
       this.lastLoudAt = t;
     }
     this.listenForGender(frame, level);
+    if (this.activeLanguage === 'ha' && this.deps.hausaStt && !this.inGreeting() && this.playQueue.length === 0) {
+      if (this.turnAudio.length >= 1_250) this.turnAudio.shift();
+      this.turnAudio.push(Buffer.from(frame));
+    }
     this.stt?.send(frame);
   }
 
@@ -860,12 +871,14 @@ export class VoiceSession {
       // "good evening" to the Governor) was taken as the answer to "Are you
       // still calling from Rockhaven?", and the reply "Thank you for
       // confirming" played the moment that question ended.
+      this.turnAudio = [];
       this.saidDuringGreeting.push(said);
       this.transcript.push({ role: 'user', message: said, atSecs: this.secs() });
       return;
     }
     if (this.continuing && this.turnUserMessage >= 0) {
       // The rest of the answer whose first half was already committed.
+      this.turnAudio = [];
       this.continuing = false;
       if (this.continuationTimer) clearTimeout(this.continuationTimer);
       const m = this.messages[this.turnUserMessage] as { role: 'user'; content: string };
@@ -882,23 +895,79 @@ export class VoiceSession {
       return;
     }
     if (this.awaitingLanguage && !this.responding) {
+      this.turnAudio = [];
       this.transcript.push({ role: 'user', message: said, atSecs: this.secs() });
       void this.answerLanguageQuestion(said);
       return;
     }
     // Spoke over a reply instead (a "still there?" check): the question is not answered now, and is not asked again.
     this.awaitingLanguage = false;
-    this.transcript.push({ role: 'user', message: said, atSecs: this.secs() });
+    if (this.transcribing) {
+      // Spitch is still finishing the previous Hausa turn; queue this follow-up so it runs right after.
+      this.turnAudio = [];
+      this.transcript.push({ role: 'user', message: said, atSecs: this.secs() });
+      this.queuedUser.push(said);
+      this.pendingTurn = true;
+      return;
+    }
     if (this.responding) {
       // They spoke while we were still answering. Their words go into the
       // history AFTER whatever we had already said, once the interrupted turn
       // has recorded it — pushed now, they would land before it, and the model
       // would read its own cut-off sentence as the latest thing in the call.
+      this.turnAudio = [];
+      this.transcript.push({ role: 'user', message: said, atSecs: this.secs() });
       this.queuedUser.push(said);
       this.interrupt(said);
       this.pendingTurn = true;
       return;
     }
+    if (this.activeLanguage === 'ha' && this.deps.hausaStt && this.turnAudio.length > 0) {
+      const pcm = Buffer.concat(this.turnAudio.splice(0));
+      void this.commitHausaTurnWithSpitch(said, pcm);
+      return;
+    }
+    this.turnAudio = [];
+    this.transcript.push({ role: 'user', message: said, atSecs: this.secs() });
+    const midSwitch = midCallLanguageSwitch(said, this.activeLanguage);
+    if (midSwitch) {
+      void this.handleMidCallLanguageSwitch(midSwitch, said);
+      return;
+    }
+    this.messages.push({ role: 'user', content: said });
+    this.turnUserMessage = this.messages.length - 1;
+    this.turnUserTranscript = this.transcript.length - 1;
+    this.beginTurnClock();
+    void this.respond();
+  }
+
+  /**
+   * Re-transcribe a completed Hausa turn with Spitch (`language=ha`), falling
+   * back seamlessly to Deepgram's transcript on error, timeout, or empty result.
+   */
+  private async commitHausaTurnWithSpitch(fallbackSaid: string, pcm: Buffer): Promise<void> {
+    this.transcribing = true;
+    const abort = new AbortController();
+    this.sttAbort = abort;
+    const started = this.now();
+    let spitchText: string | null = null;
+    try {
+      spitchText = (await this.deps.hausaStt?.(pcm, abort.signal)) ?? null;
+    } catch {
+      spitchText = null;
+    } finally {
+      if (this.sttAbort === abort) this.sttAbort = null;
+      this.transcribing = false;
+    }
+    if (this.outcome) return;
+    const said = spitchText?.trim() || fallbackSaid;
+    if (said && this.calm && isDistress(said)) this.calm = false;
+    this.deps.log('voice_local_hausa_stt', {
+      provider: spitchText?.trim() ? 'spitch' : 'deepgram_fallback',
+      ms: this.now() - started,
+      chars: said.length,
+    });
+    this.transcript.push({ role: 'user', message: said, atSecs: this.secs() });
     const midSwitch = midCallLanguageSwitch(said, this.activeLanguage);
     if (midSwitch) {
       void this.handleMidCallLanguageSwitch(midSwitch, said);
@@ -1023,6 +1092,7 @@ export class VoiceSession {
    */
   private releaseGreetingSpeech(): void {
     this.openingQuestionFrame = -1; // the opening is over for this purpose
+    this.turnAudio = [];
     const held = this.saidDuringGreeting.splice(0);
     if (!held.length || this.outcome) return;
     const text = held.join(' ').trim();
@@ -1133,7 +1203,7 @@ export class VoiceSession {
       void this.finish('completed');
       return;
     }
-    if (this.responding || this.playQueue.length || this.heard.length) return;
+    if (this.responding || this.transcribing || this.playQueue.length || this.heard.length) return;
     if (this.hangupRequested) return;
     if (this.now() - this.lastActivity >= SILENCE_NUDGE_MS && this.nudges < 3) {
       this.nudges++;
@@ -1750,6 +1820,8 @@ export class VoiceSession {
     this.outcome = outcome;
     this.finishing = (async () => {
       this.turnAbort?.abort();
+      this.sttAbort?.abort();
+      this.turnAudio = [];
       this.clearPrebuffer();
       if (this.ackTimer) clearTimeout(this.ackTimer);
       if (this.holdTimer) clearTimeout(this.holdTimer);

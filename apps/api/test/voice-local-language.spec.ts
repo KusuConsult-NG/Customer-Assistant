@@ -604,3 +604,115 @@ describe('review of #183 (30 Nov 2026)', () => {
     expect(pronounced('Barka da sake dawowa.', undefined, 'ha')).toBe('Barka da sa ke dawowa.');
   });
 });
+
+describe('Spitch Hausa STT integration in VoiceSession', () => {
+  const tone = Buffer.alloc(16 * 80);
+  const loudFrame = (() => {
+    const b = Buffer.alloc(320);
+    for (let i = 0; i < b.length; i += 2) b.writeInt16LE(i % 4 === 0 ? 2_000 : -2_000, i);
+    return b;
+  })();
+
+  it('replaces garbled Deepgram Hausa text with Spitch Hausa transcript, falls back cleanly on null, and skips English', async () => {
+    const seenByLlm: string[] = [];
+    const logs: Array<[string, Record<string, unknown> | undefined]> = [];
+    let sttEv: any = null;
+    let spitchCalls = 0;
+    const spitchReplies: Array<string | null> = ['ruwan sha ta water board', null];
+
+    const session = new VoiceSession(
+      {
+        sendAudio: () => undefined,
+        close: () => undefined,
+        stt: async (ev) => {
+          sttEv = ev;
+          return { send: () => undefined, close: () => undefined };
+        },
+        hausaStt: async () => {
+          const reply = spitchReplies[spitchCalls] ?? null;
+          spitchCalls++;
+          return reply;
+        },
+        assistantVoice: new CachedSpeech({ name: 'spitch', voice: 'lucy', synthesize: async () => tone } as any, null),
+        hausaVoice: new CachedSpeech({ name: 'spitch', voice: 'amina', synthesize: async () => tone } as any, null),
+        governorVoice: null,
+        llm: async function* (messages) {
+          const last = messages[messages.length - 1];
+          if (last?.role === 'user' && typeof last.content === 'string') seenByLlm.push(last.content);
+          yield { type: 'text' as const, delta: 'Mun ji korafinku.' };
+        },
+        tools: localToolDefinitions({ contactCentre: true }),
+        runTool: async () => ({ ok: true }),
+        log: (event, detail) => logs.push([event, detail]),
+      },
+      { systemPrompt: 'test', opening: 'Sannu.', personal: [], initialLanguage: 'ha' },
+    );
+
+    await session.start();
+    // Wait for opening playback to finish so playQueue is empty before buffering caller audio.
+    for (let i = 0; i < 40 && session.busy; i++) await new Promise((r) => setTimeout(r, 20));
+
+    // Turn 1: Caller speaks Hausa + English ("Water Board"). Deepgram garbles it, Spitch fixes it.
+    for (let i = 0; i < 15; i++) session.onCallerAudio(loudFrame);
+    sttEv.onFinal('Ruwan sha ta wata Obot.', true);
+    for (let i = 0; i < 60 && seenByLlm.length < 1; i++) await new Promise((r) => setTimeout(r, 20));
+    for (let i = 0; i < 40 && session.busy; i++) await new Promise((r) => setTimeout(r, 20));
+
+    expect(spitchCalls).toBe(1);
+    expect(seenByLlm[0]).toBe('ruwan sha ta water board');
+    expect(session.transcript.some((t) => t.role === 'user' && t.message === 'ruwan sha ta water board')).toBe(true);
+    expect(logs.some(([ev, d]) => ev === 'voice_local_hausa_stt' && d?.provider === 'spitch')).toBe(true);
+
+    // Turn 2: Spitch returns null (e.g. timeout/500) -> falls back seamlessly to Deepgram without failover.
+    for (let i = 0; i < 15; i++) session.onCallerAudio(loudFrame);
+    sttEv.onFinal('A unguwar Rantya ne.', true);
+    for (let i = 0; i < 60 && seenByLlm.length < 2; i++) await new Promise((r) => setTimeout(r, 20));
+    for (let i = 0; i < 40 && session.busy; i++) await new Promise((r) => setTimeout(r, 20));
+
+    expect(spitchCalls).toBe(2);
+    expect(seenByLlm[1]).toBe('A unguwar Rantya ne.');
+    expect(logs.some(([ev, d]) => ev === 'voice_local_hausa_stt' && d?.provider === 'deepgram_fallback')).toBe(true);
+    expect(session.outcome).toBeNull();
+
+    await session.finish('completed');
+
+    // English call never invokes hausaStt.
+    let enSpitchCalls = 0;
+    let enSttEv: any = null;
+    const enSeen: string[] = [];
+    const enSession = new VoiceSession(
+      {
+        sendAudio: () => undefined,
+        close: () => undefined,
+        stt: async (ev) => {
+          enSttEv = ev;
+          return { send: () => undefined, close: () => undefined };
+        },
+        hausaStt: async () => {
+          enSpitchCalls++;
+          return 'should not run';
+        },
+        assistantVoice: new CachedSpeech({ name: 'spitch', voice: 'lucy', synthesize: async () => tone } as any, null),
+        governorVoice: null,
+        llm: async function* (messages) {
+          const last = messages[messages.length - 1];
+          if (last?.role === 'user' && typeof last.content === 'string') enSeen.push(last.content);
+          yield { type: 'text' as const, delta: 'Okay.' };
+        },
+        tools: localToolDefinitions({ contactCentre: true }),
+        runTool: async () => ({ ok: true }),
+        log: () => undefined,
+      },
+      { systemPrompt: 'test', opening: 'Hello.', personal: [] },
+    );
+    await enSession.start();
+    for (let i = 0; i < 40 && enSession.busy; i++) await new Promise((r) => setTimeout(r, 20));
+    for (let i = 0; i < 15; i++) enSession.onCallerAudio(loudFrame);
+    enSttEv.onFinal('I have a water complaint in Rantya.', true);
+    for (let i = 0; i < 60 && enSeen.length < 1; i++) await new Promise((r) => setTimeout(r, 20));
+    await enSession.finish('completed');
+
+    expect(enSpitchCalls).toBe(0);
+    expect(enSeen[0]).toBe('I have a water complaint in Rantya.');
+  }, 20_000);
+});
