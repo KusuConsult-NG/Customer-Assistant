@@ -715,4 +715,12 @@ describe('Spitch Hausa STT integration in VoiceSession', () => {
     expect(enSpitchCalls).toBe(0);
     expect(enSeen[0]).toBe('I have a water complaint in Rantya.');
   }, 20_000);
+
+  it('guides search-knowledge to query in English for Hausa/Pidgin calls and reject unrelated office results', () => {
+    expect(KNOWLEDGE_RULE).toContain('Always write the search-knowledge query in English');
+    expect(KNOWLEDGE_RULE).toContain('do NOT read an unrelated office or result');
+    const searchTool = localToolDefinitions({ contactCentre: true }).find((t) => t.function.name === 'search-knowledge');
+    const queryDesc = String((searchTool?.function.parameters as any)?.properties?.query?.description ?? '');
+    expect(queryDesc).toContain('Always write the search query in English');
+  });
 });

@@ -81,7 +81,11 @@ export function localToolDefinitions(opts: { contactCentre?: boolean } = {}): Op
         bound.add(key);
         continue;
       }
-      const description = prop.description ? localDescription(String(prop.description)) : undefined;
+      let description = prop.description ? localDescription(String(prop.description)) : undefined;
+      if (name === 'search-knowledge' && key === 'query') {
+        const englishHint = 'Always write the search query in English even when the caller speaks Hausa or Pidgin (the knowledge base is indexed in English).';
+        description = description ? `${description} ${englishHint}` : englishHint;
+      }
       properties[key] = { type: prop.type, ...(description ? { description } : {}) };
     }
     return {
