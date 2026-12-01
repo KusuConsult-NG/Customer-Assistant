@@ -345,15 +345,15 @@ describe('voice-local TTS providers & PCM downsampling', () => {
     );
   });
 
-  it('reads LOCAL_VOICE_ASSISTANT_GENDER: female, male, or either when unset or unknown', () => {
+  it('reads LOCAL_VOICE_ASSISTANT_GENDER: defaults to female when unset, or honours male / both', () => {
     const saved = process.env.LOCAL_VOICE_ASSISTANT_GENDER;
     try {
-      for (const [v, want] of [['female', 'female'], [' Female ', 'female'], ['male', 'male'], ['', undefined], ['both', undefined]] as const) {
+      for (const [v, want] of [['female', 'female'], [' Female ', 'female'], ['male', 'male'], ['', 'female'], ['both', undefined], ['either', undefined]] as const) {
         process.env.LOCAL_VOICE_ASSISTANT_GENDER = v;
         expect(assistantGenderFromEnv()).toBe(want);
       }
       delete process.env.LOCAL_VOICE_ASSISTANT_GENDER;
-      expect(assistantGenderFromEnv()).toBeUndefined();
+      expect(assistantGenderFromEnv()).toBe('female');
     } finally {
       if (saved === undefined) delete process.env.LOCAL_VOICE_ASSISTANT_GENDER;
       else process.env.LOCAL_VOICE_ASSISTANT_GENDER = saved;

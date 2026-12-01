@@ -724,5 +724,10 @@ describe('Spitch Hausa STT integration in VoiceSession', () => {
     const searchTool = localToolDefinitions({ contactCentre: true }).find((t) => t.function.name === 'search-knowledge');
     const queryDesc = String((searchTool?.function.parameters as any)?.properties?.query?.description ?? '');
     expect(queryDesc).toContain('Always write the search query in English');
+
+    // Partially onboarded returning callers (English, Hausa, Pidgin) are instructed to collect missing fields instead of skipping to PHASE 3
+    const partialPrompt = callSystemPrompt(org, persona, { sip_callerstatus: 'partial', sip_callername: 'Ada', sip_callermissing: 'ward, community' }, NOW);
+    expect(partialPrompt).toContain('PARTIALLY ONBOARDED RETURNING CALLER');
+    expect(partialPrompt).toContain("ONE QUESTION AT A TIME, in the call's language");
   });
 });

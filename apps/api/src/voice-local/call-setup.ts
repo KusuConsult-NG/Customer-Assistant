@@ -97,7 +97,7 @@ export function multilingualScript(template: string): string {
   return template
     .replace(/## Language — ENGLISH ONLY\n[\s\S]*?(?=\n- \*\*ASR PHONETIC)/, LANGUAGE_RULE)
     .replace(/ Ask everything in English\./g, " Ask everything in the call's language.")
-    .replace(/ONE QUESTION AT A TIME, in English, BEFORE/g, "ONE QUESTION AT A TIME, in the call's language, BEFORE")
+    .replace(/ONE QUESTION AT A TIME, in English/g, "ONE QUESTION AT A TIME, in the call's language")
     .replace(/continue in English,/g, "continue in the call's language,")
     .replace(/by name, in English/g, "by name, in the call's language")
     .replace(/, in English\)/g, ", in the call's language)")

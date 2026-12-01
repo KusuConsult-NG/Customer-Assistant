@@ -549,12 +549,15 @@ export class SpitchTts implements SpeechEngine {
  * voice with one gender is unchanged. Read on every call: an api restart
  * applies a change.
  *
- * The owner asked for female only on 28 Nov 2026: the male voice was not
- * saying words correctly.
+ * The owner asked for female only on 28 Nov 2026 (and confirmed 1 Dec 2026):
+ * default to `'female'` across English, Hausa, and Pidgin until male voices are
+ * explicitly opted back in (`LOCAL_VOICE_ASSISTANT_GENDER=both` or `male`).
  */
 export function assistantGenderFromEnv(): 'male' | 'female' | undefined {
   const v = process.env.LOCAL_VOICE_ASSISTANT_GENDER?.trim().toLowerCase();
-  return v === 'female' || v === 'male' ? v : undefined;
+  if (v === 'male') return 'male';
+  if (v === 'both' || v === 'either') return undefined;
+  return 'female';
 }
 
 /**

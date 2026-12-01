@@ -1235,8 +1235,8 @@ describe('voice-local: parts', () => {
     expect(lines.length).toBe(PLATEAU_MALE_NAMES.length * 3);
     expect(lines.filter((l) => l.startsWith('Good morning')).length).toBe(PLATEAU_MALE_NAMES.length);
     expect(lines.every((l) => !/[{}<>]/.test(l))).toBe(true);
-    // With Spitch the line also picks female names, and the Governor names them too.
-    const both = governorLines(org, true);
+    // With Spitch and 'both', the line picks both male and female names, and the Governor names them all.
+    const both = governorLines(org, true, 'both');
     // "Naankang" is on both rosters (Ngas "Naan-" names are unisex): same line, counted once.
     expect(both.length).toBe(new Set([...PLATEAU_MALE_NAMES, ...PLATEAU_FEMALE_NAMES]).size * 3);
     expect(both.some((l) => l.includes(PLATEAU_FEMALE_NAMES[0]))).toBe(true);
