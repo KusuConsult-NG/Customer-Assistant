@@ -60,6 +60,7 @@ export function scriptForCaller(template: string, status: string | undefined): s
  */
 export const KNOWLEDGE_RULE =
   'For ANY question asking for information (Plateau State projects, ministries, officials, services, fees, dates, offices, events, or anything else the caller wants to know): ' +
+  'Not for a greeting, a check on the line ("Hello, can you hear me?") or a question about you ("Am I talking to a robot?"): answer those yourself at once, without searching. ' +
   '1. ALWAYS call search-knowledge first, unless the line has just given you its result for this question in a note. Always write the search-knowledge query in English (for example "Commissioner for Information"), even when the caller speaks Hausa or Pidgin — the knowledge base is indexed in English. ' +
   '2. Answer ONLY from what it returns. Never add anything from your own knowledge, even if you think you know it. ' +
   '3. If it returns nothing that directly answers the specific question or office asked (for example, if the caller asked for one ministry or commissioner and the results only mention a different office), do NOT read an unrelated office or result — say plainly that you do not have that information and, in the SAME reply, offer to book a callback from a desk officer (request-callback). ' +

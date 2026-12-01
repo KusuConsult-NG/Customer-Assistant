@@ -1538,6 +1538,19 @@ export class VoiceSession {
         this.messages.push({ role: 'tool', tool_call_id: call.id, content: JSON.stringify(res) });
         continue;
       }
+      if (call.function.name === 'search-knowledge') {
+        let q = '';
+        try {
+          q = String(JSON.parse(call.function.arguments || '{}')?.query ?? '');
+        } catch {
+          q = '';
+        }
+        if (q && notForTheRecords(q)) {
+          this.deps.log('voice_local_search_skipped', { query: q.slice(0, 60) });
+          this.messages.push({ role: 'tool', tool_call_id: call.id, content: JSON.stringify(NOT_FOR_RECORDS_RESULT) });
+          continue;
+        }
+      }
       let args: Record<string, any> = {};
       try {
         const parsed = JSON.parse(call.function.arguments || '{}');
@@ -2262,8 +2275,8 @@ const INFO_WORDS = /\b(who|what|when|where|which|how|why|tell me|i want to know|
 export function asksForInformation(said: string): boolean {
   const t = said.trim();
   if (!t) return false;
-  // "Hello?", "Can you hear me?": a check on the line, not a question for the records.
-  if (repeatOrCheckIn(t, '') === 'repeat') return false;
+  // "Hello?", "Can you hear me?", "Are you a robot?": not a question for the records.
+  if (repeatOrCheckIn(t, '') === 'repeat' || notForTheRecords(t)) return false;
   // A question mark alone ("Er?", "Huh?") is not enough: recognition adds one to a short sound.
   return (/\?\s*$/.test(t) && t.split(/\s+/).length >= 3) || INFO_WORDS.test(t);
 }
@@ -2410,6 +2423,16 @@ export function readBackGuard(
       notes.push('The location was NOT marked confirmed: read the whole location (community, ward and LGA) back to the caller, wait for a clear yes, then save it with locationConfirmed=true.');
     }
   }
+  // A name is saved only once the caller has heard it read back (conversation check, 1 Dec 2026: gpt-4.1
+  // saved "Joy Sunday" straight from the caller's words in 3 of 3 runs of C8; phone recognition turns
+  // "Joy Sunday" into "Jos Andy"). The reply the caller answered must contain the whole name.
+  if (tool === 'update-caller-profile' && typeof out.fullName === 'string' && out.fullName.trim()) {
+    if (!nameReadBack(out.fullName, agentSaid) || saidNo) {
+      const { fullName: n, ...rest } = out;
+      out = rest;
+      notes.push(`The name was NOT saved: read it back first ("Just to be sure I have your name right, is it ${String(n).trim()}? Please correct me or spell it if I heard wrongly."), wait for a clear yes, then save it.`);
+    }
+  }
   // A number for a hidden caller is saved only once read back and confirmed,
   // never on its own (gpt-4.1-mini saved one the caller had not given).
   if (tool === 'update-caller-profile' && out.alternativePhone && !yes(out.alternativePhoneConfirmed)) {
@@ -2431,6 +2454,35 @@ export function readBackGuard(
   }
   return notes.length ? { args, note: notes.join(' ') } : { args };
 }
+
+/** Every word of `name` is in what the agent said (any case, punctuation and titles aside). */
+export function nameReadBack(name: string, agentSaid: string): boolean {
+  const words = (t: string) => t.toLowerCase().replace(/[^\p{L}\p{N}' -]+/gu, ' ').split(/[\s-]+/).filter((w) => w.length >= 2);
+  const said = new Set(words(agentSaid));
+  const want = words(name);
+  return want.length > 0 && want.every((w) => said.has(w));
+}
+
+/**
+ * A search-knowledge query that is not a question for the State's records: a
+ * greeting or check on the line ("Hello, can you hear me?"), or a question
+ * about the assistant ("Am I talking to a real person or a robot?"). The
+ * conversation check of 1 Dec 2026 showed gpt-4.1 searching for both.
+ */
+const ABOUT_ASSISTANT =
+  /\b(are you|am i (talking|speaking) (to|with)|is this|is that)\s+(a |an )?(real |live )?(human( being)?|person|robot|machine|computer|bot|ai|artificial intelligence)\b|\bor (a |an )?(robot|machine|bot|ai)\s*\??\s*$/i;
+export function notForTheRecords(query: string): boolean {
+  const q = query.trim();
+  if (!q) return true;
+  return repeatOrCheckIn(q, '') === 'repeat' || /^(hello|hi|hey|good (morning|afternoon|evening))\b[^?]*\b(hear me|hear you|you (still )?there)\b/i.test(q) || ABOUT_ASSISTANT.test(q);
+}
+export const NOT_FOR_RECORDS_RESULT = {
+  ok: true,
+  notSearched: true,
+  message:
+    'Not searched: this is a greeting, a check on the line, or a question about you, not a question for the State\'s records. ' +
+    'Answer it yourself in one or two sentences (if asked, say honestly that you are the AI assistant), then carry the call on. Do not offer a callback for it.',
+};
 
 /** What the model is told with every knowledge answer on the phone line: lists three at a time, and no answer means a callback offer. */
 export function knowledgeGuidance(result: any, opts?: { prefetched?: boolean }): string {

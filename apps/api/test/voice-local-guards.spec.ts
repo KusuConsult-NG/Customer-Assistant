@@ -435,9 +435,9 @@ describe('the session enforces it', () => {
     const t = await session((m) =>
       last(m).role === 'tool'
         ? [{ type: 'text', delta: 'Thank you.' }]
-        : [{ type: 'text', delta: 'Thank you, Joy. Please, which Local Government Area are you calling from?' }, call('update-caller-profile', { fullName: 'Joy Sunday' })],
+        : [{ type: 'text', delta: 'Alright, Jos South. Could you also tell me your ward and community?' }, call('update-caller-profile', { lga: 'Jos South' })],
     );
-    await t.say('Yes, that is right.');
+    await t.say('Jos South.');
     await t.s.finish('completed');
     expect(t.modelCalls()).toBe(1);
     expect(t.logs).toContain('voice_local_second_trip_skipped');
