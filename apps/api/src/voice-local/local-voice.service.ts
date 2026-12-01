@@ -451,6 +451,7 @@ export class LocalVoiceService implements OnModuleInit, OnModuleDestroy {
         systemPrompt,
         opening,
         personal: [vars.sip_callername].filter(Boolean) as string[],
+        nameOnFile: vars.sip_callerstatus === 'returning' || vars.sip_callerstatus === 'partial',
         askLanguage,
         callerGender,
         welcome: callWelcome(agentOrg, persona, vars, now, start.conversation_config_override?.agent.first_message),

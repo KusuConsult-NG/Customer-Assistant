@@ -59,6 +59,17 @@ export const HOLD_LINES = [
  */
 export const CHECK_IN_LINES = { en: 'Hello, are you still there? Please go ahead, I am listening.', ha: 'Sannu, kuna nan? Ina sauraro, ku ci gaba.', pcm: 'Hello, you still dey there? Abeg talk, I dey hear you.' } as const;
 
+/**
+ * Added by the line when an answer from the records ends with no question
+ * (owner-approved 1 Dec 2026; the conversation check showed answers that left
+ * the caller in silence, and new callers never asked their name). `name` for a
+ * caller with no name on file; `more` for everyone else.
+ */
+export const FOLLOW_UP_LINES = {
+  name: { en: 'To get started, may I kindly know your full name?', ha: 'Don Allah, mene ne cikakken sunanku?', pcm: 'Abeg, wetin be your full name?' },
+  more: { en: 'Is there anything else I can assist you with today?', ha: 'Akwai wani abu kuma da zan iya taimaka muku da shi?', pcm: 'Anything else wey I fit help you with today?' },
+} as const;
+
 /** Every English filler: recorded ahead of time, and never mistaken for a reply. */
 export const ALL_FILLERS = [...ACK_LINES, ...WARM_LINES, ...LOOKUP_LINES, ...HOLD_LINES];
 
