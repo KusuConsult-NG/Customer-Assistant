@@ -34,7 +34,20 @@ dc exec -T postgres pg_restore --list < "$dir/database.dump" > /dev/null \
   || die "the database dump in $dir could not be read back"
 
 say "Uploaded files"
-dc exec -T api tar czf - -C /data files > "$dir/files.tar.gz"
+# Not the voice cache (files/tts-cache): it is rebuilt by itself (the deploy renders the fixed lines, the rest on
+# demand), and a live call writes to it several times a second, so a backup taken during a call failed on 1 Dec 2026
+# ("file changed as we read it") and stopped the deploy. Recordings and uploads are all kept.
+tar_err="$(mktemp)"
+tar_st=0
+dc exec -T api tar czf - -C /data --exclude=files/tts-cache files > "$dir/files.tar.gz" 2> "$tar_err" || tar_st=$?
+if ! files_tar_ok "$tar_st" "$tar_err"; then
+  cat "$tar_err" >&2
+  rm -f "$tar_err"
+  die "the files archive in $dir failed (tar exit $tar_st)"
+fi
+# A recording still being written mid-call: kept as it stood, and said so.
+[ -s "$tar_err" ] && sed 's/^/  note: /' "$tar_err"
+rm -f "$tar_err"
 tar tzf "$dir/files.tar.gz" > /dev/null || die "the files archive in $dir could not be read back"
 
 say "Knowledge base vectors (Qdrant, one snapshot per collection)"
