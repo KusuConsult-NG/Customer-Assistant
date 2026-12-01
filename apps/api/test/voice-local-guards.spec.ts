@@ -189,7 +189,8 @@ describe('helpers', () => {
     expect(knowledgeGuidance({ ok: true, speak: 'Five events…', data: { found: true } })).toMatch(/more than three.*first three.*whether to continue/);
     // The owner's rule of 29 Nov 2026: the index only; nothing found -> say so and offer the callback, in the same reply.
     expect(knowledgeGuidance({ ok: true, speak: 'Five events…', data: { found: true } })).toMatch(/Answer ONLY from this result; add nothing from your own knowledge/);
-    expect(knowledgeGuidance({ ok: true, speak: 'The Commissioner for Health…', data: { found: true } })).toMatch(/different office or topic, do NOT read it aloud/);
+    expect(knowledgeGuidance({ ok: true, speak: 'The Commissioner for Health…', data: { found: true } })).toMatch(/different office or topic, do NOT read it aloud — say plainly/);
+    expect(knowledgeGuidance({ ok: true, speak: 'The Commissioner for Health…', data: { found: true } }, { prefetched: true })).toMatch(/different office or topic, do NOT read it aloud — call search-knowledge with your own clear English query/);
     const none = knowledgeGuidance({ ok: true, speak: '', data: { found: false } });
     expect(none).toMatch(/Do NOT answer from your own knowledge/);
     expect(none).toMatch(/you do not have that information and, in the SAME reply, offer to book a desk-officer callback/);
