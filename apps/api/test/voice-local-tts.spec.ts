@@ -325,11 +325,24 @@ describe('voice-local TTS providers & PCM downsampling', () => {
     expect(femaleEngine.voice).toBe('lucy');
 
     const malePersona = pickPlateauPersona('male');
+    expect(PLATEAU_MALE_NAMES).toHaveLength(100);
+    expect(new Set(PLATEAU_MALE_NAMES).size).toBe(100);
     expect(malePersona.gender).toBe('male');
     expect(PLATEAU_MALE_NAMES).toContain(malePersona.name);
     const maleEngine = assistantTtsFromEnv(malePersona.gender) as SpitchTts;
     expect(maleEngine).toBeInstanceOf(SpitchTts);
     expect(maleEngine.voice).toBe('jude');
+
+    // Only indigenous Plateau names (no non-native Hausa/Arabic/Biblical names)
+    for (const nonNative of ['Amina', 'Zainab', 'Khadija', 'Hauwa', 'Tabitha', 'Bature', 'Kyauta']) {
+      expect(PLATEAU_FEMALE_NAMES).not.toContain(nonNative);
+      expect(PLATEAU_MALE_NAMES).not.toContain(nonNative);
+    }
+
+    // Em-dashes and en-dashes are stripped before Spitch while ASCII hyphens (Jihar-Filato) are kept
+    expect(femaleEngine.spitchText('Eh, tana aiki da kyau—ni Nandam ne a Jihar-Filato.')).toBe(
+      'Eh tana aiki da kyau ni Nandam ne a Jihar-Filato',
+    );
   });
 
   it('reads LOCAL_VOICE_ASSISTANT_GENDER: female, male, or either when unset or unknown', () => {

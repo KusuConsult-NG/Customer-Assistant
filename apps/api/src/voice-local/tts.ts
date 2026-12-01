@@ -476,7 +476,10 @@ export class SpitchTts implements SpeechEngine {
   spitchText(text: string): string {
     const noTags = text.replace(/<\/?[a-z][^>]*>/gi, ' ').replace(/\s+/g, ' ').trim();
     const keepCommas = this.keepCommas && noTags.length <= KEEP_COMMAS_MAX_CHARS;
-    let clean = noTags.replace(/:\s*$/g, '').replace(/(?<!\d)\.(?=\s|$)/g, '');
+    let clean = noTags
+      .replace(/[—–]/g, ' ')
+      .replace(/:\s*$/g, '')
+      .replace(/(?<!\d)\.(?=\s|$)/g, '');
     if (!keepCommas) clean = clean.replace(/,(?=\s|$)/g, '');
     return clean.replace(/\s+/g, ' ').trim();
   }
