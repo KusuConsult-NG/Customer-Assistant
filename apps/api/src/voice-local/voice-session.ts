@@ -1263,9 +1263,13 @@ export class VoiceSession {
   followUpAfterAnswer(told: string): string | null {
     if (!told.trim() || /\?/.test(told)) return null;
     const lang = this.activeLanguage;
+    return this.nameStillNeeded() ? FOLLOW_UP_LINES.name[lang] : FOLLOW_UP_LINES.more[lang];
+  }
+
+  /** No name on file, none saved on this call, and the caller has not declined to give one. */
+  private nameStillNeeded(): boolean {
     const declined = /\b(rather not|don'?t want to (?:give|say)|no name|prefer not|i no (?:wan|go) (?:give|talk))\b/i.test(callerWordsInCall(this.messages));
-    const askName = !this.setup.nameOnFile && !this.nameSaved && !declined;
-    return askName ? FOLLOW_UP_LINES.name[lang] : FOLLOW_UP_LINES.more[lang];
+    return !this.setup.nameOnFile && !this.nameSaved && !declined;
   }
 
   /** A fixed line in the call's language, recorded in the history and the call record; `thenEnd` ends the call after it. */
@@ -1312,6 +1316,14 @@ export class VoiceSession {
     let factCorrected = false;
     let purposeCorrected = false;
     let refCorrected = false;
+    // Everything said in this reply, across its rounds: "Thank you for your question." before a search and nothing after
+    // it is a reply that asked nothing (conversation check, 1 Dec 2026).
+    const saidThisReply: string[] = [];
+    // A new caller whose name is still needed: a generic "anything else?" after an answer is held, and the approved
+    // name question asked instead (C8, 1 Dec 2026: "Is there anything else I can help you with today?" and the
+    // name was never asked). Always one question, never two.
+    const nameNeeded = this.nameStillNeeded();
+    let swappedForName = false;
     // A reply restarted because the caller carried on keeps what this turn's searches returned (30 Nov 2026: after a
     // restart, the right Commissioner was held as "not searched" though two searches had run, and the caller waited 24 s).
     const earlier = searchesSince(this.messages, this.turnUserMessage);
@@ -1363,6 +1375,7 @@ export class VoiceSession {
         const heldPurpose: string[] = [];
         const heldRef: string[] = [];
         const callerWords = callerWordsInCall(this.messages);
+        const nameNeededNow = nameNeeded && !this.nameSaved;
         // Once an answer naming an office-holder is held (said before searching), the rest of the response is not spoken either: on 30 Nov
         // 2026 the answer was held (named before the search) while what came after it ("She also
         // oversees Tourism…", "Is there anything else…?") was spoken, BEFORE the answer.
@@ -1385,6 +1398,11 @@ export class VoiceSession {
           }
           const extra = searched ? unbackedHolder(sentence, searchText) ?? unbackedFacts(sentence, searchText, earlier) : null;
           const invented = presumedPurpose(sentence, callerWords);
+          if (nameNeededNow && searched && isGenericMoreQuestion(sentence)) {
+            swappedForName = true;
+            this.deps.log('voice_local_name_question_swapped');
+            return;
+          }
           const fakeRef = unissuedReference(sentence, issuedText(this.messages), `${callerWords} ${sys.includes('## This call') ? sys.slice(sys.indexOf('## This call')) : ''}`);
           if (fakeRef) {
             heldRef.push(sentence);
@@ -1442,6 +1460,7 @@ export class VoiceSession {
         // a held claim is not in either unless it is spoken below.
         const told = () => [...spokenParts].join(' ').trim();
         this.messages.push({ role: 'assistant', content: told() || null, ...(calls.length ? { tool_calls: calls } : {}) });
+        saidThisReply.push(told());
         const record = this.transcript.length;
         if (told() || calls.length) {
           this.transcript.push({
@@ -1521,7 +1540,12 @@ export class VoiceSession {
         if (!calls.length) {
           // An answer from the records that ends with no question leaves the caller in silence (conversation
           // check, 1 Dec 2026), and a new caller was never asked their name: the line adds one approved line.
-          const follow = !abort.signal.aborted && !this.hangupRequested && searched ? this.followUpAfterAnswer(told()) : null;
+          const follow =
+            !abort.signal.aborted && !this.hangupRequested && searched
+              ? swappedForName && !this.nameSaved
+                ? FOLLOW_UP_LINES.name[this.activeLanguage]
+                : this.followUpAfterAnswer(saidThisReply.join(' '))
+              : null;
           if (follow) {
             this.turnStreamDone = false;
             spokenParts.push(follow);
@@ -2159,6 +2183,8 @@ const PURPOSE_STOP = new Set(
     'plateau state government centre center contact citizen tambaya game kana kina kuna kake kike kuke neman just clarify mean something else sorry ' +
     'bukatar sani wannan jihar filato gwamnatin dey wetin abeg make know').split(' '),
 );
+const PURPOSE_TOPIC =
+  /^(office|offices|official|officials|person|people|commissioner|commissioners|ministry|ministries|agency|department|governor|deputy|chairman|secretary|director|project|projects|programme|programmes|program|scheme|schemes|kwamishin\w*|ma'aikata\w*|ofishi\w*|gwamna\w*)$/;
 export function presumedPurpose(sentence: string, callerWords: string): string[] | null {
   const t = sentence.trim();
   if (!t || !PURPOSE.test(t)) return null;
@@ -2170,6 +2196,10 @@ export function presumedPurpose(sentence: string, callerWords: string): string[]
   // Nothing named ("I understand you want to report something"): nothing invented.
   if (!content.length) return null;
   const missing = content.filter((w) => !heard.has(w) && !heard.has(w.replace(/s$/, '')));
+  // An office, a person or a topic the caller never named: invented, even if the sentence also repeats their words
+  // (conversation check, 1 Dec 2026: "…in Jos South, or do you need information about a particular person or office?").
+  const topics = missing.filter((w) => PURPOSE_TOPIC.test(w));
+  if (topics.length) return topics;
   // Something the caller said is in it: it restates them. Invented only when none of it was theirs.
   return missing.length === content.length ? missing : null;
 }
@@ -2210,6 +2240,15 @@ export const UNISSUED_REFERENCE_NOTE =
   '[Note from the system, not the caller: your reply gave a reference number that the system did not issue, so it was not heard. ' +
   'A report is registered, and has a reference, only when create-ticket (or request-callback) has run and returned one. ' +
   'If the caller has confirmed the summary, call the tool now; otherwise read the summary back and ask them to confirm. Never make up a reference.]';
+
+/**
+ * A generic closing question after an answer ("Is there anything else I can help you with today?", "Za ka so wani
+ * abu dabam?", "You need any other thing?"): swapped for the name question while a new caller's name is needed.
+ */
+const GENERIC_MORE = /\b(anything else|any other (?:thing|question|information|way)|something else|wani abu(?: kuma| dabam| daban)?|karin bayani|ƙarin bayani|other thing)\b[^?]*\?\s*$/i;
+export function isGenericMoreQuestion(sentence: string): boolean {
+  return GENERIC_MORE.test(sentence.trim());
+}
 
 /** Told to the model when its reply said what the caller wants although they never said it (never heard by the caller). */
 export const PRESUMED_PURPOSE_NOTE =
@@ -2706,9 +2745,16 @@ export function nameReadBack(name: string, agentSaid: string): boolean {
  */
 const ABOUT_ASSISTANT =
   /\b(are you|am i (talking|speaking) (to|with)|is this|is that)\s+(a |an )?(real |live )?(human( being)?|person|robot|machine|computer|bot|ai|artificial intelligence)\b|\bor (a |an )?(robot|machine|bot|ai)\s*\??\s*$/i;
+/** Words that carry no topic: a query made only of these ("What's she?", "Who is it?") is a garbled fragment. */
+const FRAGMENT_WORDS = new Set(
+  "what what's whats who who's whos where where's is it it's this that she he her him they them i i'm im am are you er uh um eh hmm the a".split(' '),
+);
 export function notForTheRecords(query: string): boolean {
   const q = query.trim();
   if (!q) return true;
+  // Recognition's garbled fragment (C9, 1 Dec 2026: "What's she?" was looked up): nothing in it to search for.
+  const words = q.toLowerCase().replace(/[^a-z' ]+/g, ' ').split(/\s+/).filter(Boolean);
+  if (words.length <= 3 && words.every((w) => FRAGMENT_WORDS.has(w))) return true;
   return repeatOrCheckIn(q, '') === 'repeat' || /^(hello|hi|hey|good (morning|afternoon|evening))\b[^?]*\b(hear me|hear you|you (still )?there)\b/i.test(q) || ABOUT_ASSISTANT.test(q);
 }
 export const NOT_FOR_RECORDS_RESULT = {
