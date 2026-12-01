@@ -733,6 +733,6 @@ describe('Spitch Hausa STT integration in VoiceSession', () => {
     // New callers who ask a quick factual question first get answered and asked ONLY for their full name (consistent with DO NOT SKIP PHASE 2)
     const newPrompt = callSystemPrompt(org, persona, { sip_callerstatus: 'new', sip_callername: 'not on file', sip_callermissing: 'full name, LGA, ward, community' }, NOW);
     expect(newPrompt).toContain('for a quick factual question asked first, answer it immediately and in the SAME reply ask ONLY for their full name — never ask for name and LGA together');
-    expect(newPrompt).toContain('except for a quick factual question (answer it first, then ask ONLY for their full name and continue PHASE 2 one question at a time)');
+    expect(newPrompt).toContain('For a quick factual question asked first, answer it immediately and in the SAME reply ask ONLY for their full name, then continue PHASE 2 one question at a time.');
   });
 });
