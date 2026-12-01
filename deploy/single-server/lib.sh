@@ -4,6 +4,17 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 cd "$HERE"
 
 die() { echo "ERROR: $*" >&2; exit 1; }
+
+# Whether tar's exit status $1, with its messages in file $2, leaves a good archive: exit 0, or exit 1 when every
+# message is "file changed as we read it" (a file written while it was read: a recording mid-call). Anything else
+# is a failure.
+files_tar_ok() {
+  local st="$1" err="$2"
+  [ "$st" = 0 ] && return 0
+  [ "$st" = 1 ] || return 1
+  grep -q . "$err" || return 1
+  ! grep -v 'file changed as we read it' "$err" | grep -q .
+}
 say() { echo "==> $*"; }
 
 [ -f server.env ] || die "server.env is missing. cp server.env.example server.env, fill it in, chmod 600."

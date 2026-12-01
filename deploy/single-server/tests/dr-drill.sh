@@ -75,7 +75,8 @@ counts() {
   echo "  citizens: $(docker exec drill-postgres psql -U ace -d ace -tAc 'select count(*) from citizens' 2>/dev/null || echo none)"
   echo "  tickets:  $(docker exec drill-postgres psql -U ace -d ace -tAc "select count(*)||' (refs '||min(ref)||'..'||max(ref)||')' from tickets" 2>/dev/null || echo none)"
   for c in org_plateau org_demo; do echo "  qdrant $c: $(Q -X POST http://qdrant:6333/collections/$c/points/count -d '{}' 2>/dev/null | sed -n 's/.*"count":\([0-9]*\).*/\1/p') points"; done
-  echo "  files:    $(docker exec drill-api sh -c 'ls /data/files | wc -l') ($(docker exec drill-api sh -c 'cat /data/files/recording-7.wav 2>/dev/null | md5sum | cut -c1-12'))"
+  # The voice cache is not backed up (it rebuilds itself): counted apart, so the comparison is of what must survive.
+  echo "  files:    $(docker exec drill-api sh -c 'ls /data/files | grep -v "^tts-cache$" | wc -l') ($(docker exec drill-api sh -c 'cat /data/files/recording-7.wav 2>/dev/null | md5sum | cut -c1-12'))"
 }
 
 echo "=== 1. The production stand-in, with synthetic data"
@@ -92,11 +93,19 @@ for c in org_plateau org_demo; do
   echo "$pts" | Q -X PUT "http://qdrant:6333/collections/$c/points?wait=true" -d @- >/dev/null
 done
 docker exec drill-api sh -c 'for i in $(seq 1 10); do head -c 20000 /dev/urandom > /data/files/recording-$i.wav; done'
+# The voice cache, as a live call leaves it (1 Dec 2026: written mid-backup, it failed the backup and the deploy).
+docker exec drill-api sh -c 'mkdir -p /data/files/tts-cache && for i in $(seq 1 5); do head -c 3000 /dev/urandom > /data/files/tts-cache/clip-$i.raw; done'
 counts | tee "$W/before.txt"
 
 echo "=== 2. backup.sh (encrypted, copied off the server with rclone)"
 ./backup.sh
 echo "  off-site copy holds: $(cd "$W/remote" && find . -type f | sort | tr '\n' ' ')"
+latest="$(ls -d backups/*/ | sort | tail -n1)"
+# Listed first, then searched: under pipefail, `tar | grep -q` fails when grep stops at its first match.
+listing="$(tar tzf "${latest}files.tar.gz")"
+if grep -q '^files/tts-cache' <<< "$listing"; then echo "FAIL: the voice cache was backed up"; exit 1; fi
+grep -q '^files/recording-7.wav$' <<< "$listing" || { echo "FAIL: a recording is missing from the backup"; exit 1; }
+echo "  the files archive holds the recordings and not the voice cache"
 echo "  reported to the system health page: $(cat "$DRILL_REPORTS")"
 grep -q '^backup ok {"stamp":"[0-9TZ]*","offsite":true,"exit":0' "$DRILL_REPORTS" || { echo "FAIL: the backup did not report ok with offsite:true"; exit 1; }
 [ -z "$(cd "$W/remote" && find . -name database.dump)" ] || { echo "FAIL: the unencrypted dump left the server"; exit 1; }
@@ -111,6 +120,7 @@ mkdir -p "$W/site/backups/from-remote"; cp -r "$W/remote/$stamp/." "$W/site/back
 ./restore.sh backups/from-remote --replace-everything
 docker start drill-api >/dev/null
 counts | tee "$W/after.txt"
+if docker exec drill-api sh -c 'ls /data/files/tts-cache' >/dev/null 2>&1; then echo "FAIL: the voice cache came back from a backup that should not hold it"; exit 1; fi
 
 echo "=== 5. A backup that cannot reach its off-site copy reports a failure"
 sed -i "s#^BACKUP_REMOTE=.*#BACKUP_REMOTE=nosuchremote:drill#" server.env
