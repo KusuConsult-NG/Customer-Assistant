@@ -161,6 +161,28 @@ export function modelWords(text: string): string {
   return LINE_OWN.reduce((t, line) => t.split(line).join(' '), text).trim();
 }
 
+/** As the live line decides it (local-voice.service): a returning or partly known caller has a name on file. */
+export function nameOnFileFor(vars: Record<string, any>): boolean {
+  return vars.sip_callerstatus === 'returning' || vars.sip_callerstatus === 'partial';
+}
+
+/**
+ * A scenario's own problems, and what holds for every scenario: a caller whose name is on file is never asked for
+ * it (1 Dec 2026: the check did not pass the name-on-file setting, and a returning caller was asked for their name).
+ */
+export function allProblems(sc: Scenario, turns: Turn[]): string[] {
+  const p = sc.check(turns);
+  if (nameOnFileFor(sc.vars)) {
+    turns.forEach((t, i) => {
+      const text = t.replies.join(' ');
+      if (asksInSentence(text, /\byour (?:full |first and last )?name\b|\bsunan(?:ka|ki|ku)\b|\bwetin be your\b.*\bname\b/i)) {
+        p.push(`turn ${i + 1}: asked for the name of a caller whose name is on file: "${text}"`);
+      }
+    });
+  }
+  return p;
+}
+
 export const PLACE_REMARK = /\b(home of|land of|i know (that|the|this) (area|place)( well)?|heart of the state)\b/i;
 function commonProblems(turns: Turn[]): string[] {
   const out: string[] = [];
@@ -853,7 +875,7 @@ export async function runScenario(
         if (event === 'voice_local_language_switched') switched = String((data as any)?.language ?? '');
       },
     },
-    { systemPrompt: callSystemPrompt(org, persona, sc.vars, now), opening: callOpening(org, persona, sc.vars, now, undefined, { askLanguage: askLanguageEnabled() }), personal: [], askLanguage: askLanguageEnabled(), welcome: callWelcome(org, persona, sc.vars, now) },
+    { systemPrompt: callSystemPrompt(org, persona, sc.vars, now), opening: callOpening(org, persona, sc.vars, now, undefined, { askLanguage: askLanguageEnabled() }), personal: [], askLanguage: askLanguageEnabled(), welcome: callWelcome(org, persona, sc.vars, now), nameOnFile: nameOnFileFor(sc.vars) },
   );
   const settleMs = opts.settleMs ?? 600;
   await session.start();
@@ -917,7 +939,7 @@ async function main() {
       const turns = await runScenario(org, persona, sc);
       const failure = turns.find((t) => t.failed)?.failed;
       // A call that broke says nothing about the agent: reported as such, never as a verdict.
-      const problems = failure ? [`THE CALL FAILED, not judged: ${failure}`] : refusalsOnly ? [] : sc.check(turns);
+      const problems = failure ? [`THE CALL FAILED, not judged: ${failure}`] : refusalsOnly ? [] : allProblems(sc, turns);
       if (failure) broken++;
       if (!problems.length) passes++;
       console.log(`\n── ${sc.name} — run ${r}: ${problems.length ? 'FAIL' : 'PASS'}`);

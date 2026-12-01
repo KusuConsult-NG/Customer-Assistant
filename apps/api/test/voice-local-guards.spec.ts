@@ -78,7 +78,9 @@ async function session(
       },
       log: (e) => logs.push(e),
     },
-    { systemPrompt: 'test', opening: 'Hello.', personal: [] },
+    // A caller whose name is on file: these tests are about the guards, not about asking a new caller's name
+    // (for a new caller, a generic "anything else?" is swapped for the name question, 1 Dec 2026).
+    { systemPrompt: 'test', opening: 'Hello.', personal: [], nameOnFile: true },
   );
   await s.start();
   await new Promise((r) => setTimeout(r, 300));
