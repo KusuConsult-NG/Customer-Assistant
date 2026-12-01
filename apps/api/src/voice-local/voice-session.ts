@@ -1281,7 +1281,7 @@ export class VoiceSession {
           const found = !!result && result.ok !== false && result?.data?.found !== false && String(result?.speak ?? '').trim() !== '';
           this.deps.log('voice_local_prefetched_search', { ms: this.now() - started, found });
           if (found) {
-            const content = JSON.stringify({ ...result, howToSpeakIt: knowledgeGuidance(result) }).slice(0, 12_000);
+            const content = JSON.stringify({ ...result, howToSpeakIt: knowledgeGuidance(result, { prefetched: true }) }).slice(0, 12_000);
             this.messages.push({ role: 'user', content: `${PREFETCHED_SEARCH_NOTE}\n${content}` });
             searched = true;
             searchText += ` ${content}`;
@@ -2014,7 +2014,7 @@ export const UNBACKED_FACT_NOTE =
 export const PREFETCHED_SEARCH_NOTE =
   '[Note from the system, not the caller: the line has already searched the State\'s records (search-knowledge) for the caller\'s words; the result is below. ' +
   'If it answers what the caller asked, answer from it now, following its howToSpeakIt, and do not call search-knowledge again for this question. ' +
-  'If the caller asked for something else, or for more than it holds, search with your own query.]';
+  'If the caller asked for something else, or for more than it holds, search with your own English query.]';
 
 /** Told to the model when it claimed a save it did not make (never heard by the caller). */
 export const UNBACKED_CLAIM_NOTE =
@@ -2433,12 +2433,19 @@ export function readBackGuard(
 }
 
 /** What the model is told with every knowledge answer on the phone line: lists three at a time, and no answer means a callback offer. */
-export function knowledgeGuidance(result: any): string {
+export function knowledgeGuidance(result: any, opts?: { prefetched?: boolean }): string {
   const found = result?.data?.found !== false && String(result?.speak ?? '').trim() !== '';
   // The owner's rule of 29 Nov 2026 (call-setup KNOWLEDGE_RULE): the index only.
-  return found
-    ? 'First verify that this result actually answers the exact office or question the caller asked; if it only mentions a different office or topic, do NOT read it aloud — say plainly that you do not have that information and, in the SAME reply, offer to book a desk-officer callback (request-callback). Answer ONLY from this result; add nothing from your own knowledge. Speak it on the phone: if it lists more than three items (events, offices, programmes, steps), first say how many there are, give the first three, and ask whether to continue; give the rest only if they say yes.'
-    : 'Nothing was found in the State\'s records. Do NOT answer from your own knowledge. Say plainly, in one sentence, that you do not have that information and, in the SAME reply, offer to book a desk-officer callback (request-callback). Do not suggest other places to ask.';
+  if (!found) {
+    return 'Nothing was found in the State\'s records. Do NOT answer from your own knowledge. Say plainly, in one sentence, that you do not have that information and, in the SAME reply, offer to book a desk-officer callback (request-callback). Do not suggest other places to ask.';
+  }
+  const mismatch = opts?.prefetched
+    ? 'First verify that this result actually answers the exact office or question the caller asked; if it only mentions a different office or topic, do NOT read it aloud — call search-knowledge with your own clear English query instead.'
+    : 'First verify that this result actually answers the exact office or question the caller asked; if it only mentions a different office or topic, do NOT read it aloud — say plainly that you do not have that information and, in the SAME reply, offer to book a desk-officer callback (request-callback).';
+  return (
+    `${mismatch} Answer ONLY from this result; add nothing from your own knowledge. ` +
+    'Speak it on the phone: if it lists more than three items (events, offices, programmes, steps), first say how many there are, give the first three, and ask whether to continue; give the rest only if they say yes.'
+  );
 }
 
 /** The one Plateau LGA the caller's words name, if exactly one. */
