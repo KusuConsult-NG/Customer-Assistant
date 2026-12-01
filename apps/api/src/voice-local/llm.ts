@@ -17,6 +17,26 @@ export interface ToolCall {
 export type LlmEvent = { type: 'text'; delta: string } | { type: 'tool_calls'; calls: ToolCall[] };
 
 /**
+ * Tokens one model request used, as the provider reports them: `cached` is the
+ * part of `prompt` served from the provider's prompt cache (billed at a
+ * discount). Measured since 1 Dec 2026, when the account's credit ran out
+ * faster than expected and nothing on the line said where the tokens went.
+ */
+export interface LlmUsage {
+  prompt: number;
+  cached: number;
+  output: number;
+}
+export type OnUsage = (usage: LlmUsage) => void;
+
+/** The provider's usage object, in OpenAI's shape (Gemini's compatible endpoint uses the same names). */
+export function readUsage(u: any): LlmUsage | null {
+  if (!u || typeof u !== 'object') return null;
+  const n = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) && v >= 0 ? v : 0);
+  return { prompt: n(u.prompt_tokens), cached: n(u.prompt_tokens_details?.cached_tokens), output: n(u.completion_tokens) };
+}
+
+/**
  * The model the phone line uses: gpt-4.1 by default, chosen by the owner on
  * 28 Nov 2026 after the latency probe on the server measured its first words
  * at 0.86–0.90 s with the real script, against gpt-4o's 1.03 s cached and 1.45 s
@@ -145,6 +165,7 @@ export async function* streamChat(
   tools: OpenAiTool[],
   signal: AbortSignal,
   fetchImpl: typeof fetch = fetch,
+  onUsage?: OnUsage,
 ): AsyncGenerator<LlmEvent> {
   const { apiKey } = llmConfig();
   if (!apiKey) throw new Error('No language model key is configured');
@@ -158,7 +179,9 @@ export async function* streamChat(
     stream: true,
     temperature: 0.4,
     max_tokens: 600,
-    ...(isGemini ? { reasoning_effort: 'none' } : {}),
+    // The token counts arrive in a last chunk with no choices (OpenAI). Not sent to Gemini: its
+    // endpoint's acceptance of it has not been checked against the real model (AGENTS.md).
+    ...(isGemini ? { reasoning_effort: 'none' } : { stream_options: { include_usage: true } }),
   });
   const doFetch = () =>
     fetchImpl(chatCompletionsUrl(), {
@@ -212,6 +235,10 @@ export async function* streamChat(
       } catch {
         continue;
       }
+      if (chunk?.usage && onUsage) {
+        const u = readUsage(chunk.usage);
+        if (u) onUsage(u);
+      }
       const delta = chunk?.choices?.[0]?.delta ?? {};
       if (typeof delta.content === 'string' && delta.content) yield { type: 'text', delta: delta.content };
       for (const tc of delta.tool_calls ?? []) {
@@ -245,7 +272,7 @@ export async function* streamChat(
  * tokens) before the caller's first question. Best effort: a failure only
  * means the first reply reads the prompt uncached, as it did before.
  */
-export async function warmPromptCache(messages: ChatMessage[], tools: OpenAiTool[], fetchImpl: typeof fetch = fetch): Promise<void> {
+export async function warmPromptCache(messages: ChatMessage[], tools: OpenAiTool[], fetchImpl: typeof fetch = fetch, onUsage?: OnUsage): Promise<void> {
   const { apiKey } = llmConfig();
   if (!apiKey) return;
   const model = voiceModel();
@@ -262,7 +289,11 @@ export async function warmPromptCache(messages: ChatMessage[], tools: OpenAiTool
     }),
     signal: AbortSignal.timeout(10_000),
   })
-    .then((r) => r.arrayBuffer())
+    .then(async (r) => {
+      const json: any = await r.json().catch(() => null);
+      const u = readUsage(json?.usage);
+      if (u && onUsage) onUsage(u);
+    })
     .catch(() => undefined);
 }
 

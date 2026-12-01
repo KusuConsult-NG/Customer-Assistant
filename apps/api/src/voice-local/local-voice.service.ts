@@ -27,7 +27,7 @@ import { FRAME_BYTES, FrameReader, KIND, encodeFrame, uuidFromPayload } from './
 import { mulawBufferToSlin, warmResampler } from './pcm';
 import { askLanguageEnabled, callOpening, callSystemPrompt, callWelcome } from './call-setup';
 import { genderFrom } from './voice-gender';
-import { streamChat, warmPromptCache } from './llm';
+import { streamChat, warmPromptCache, type OnUsage } from './llm';
 import { createSpitchHausaTranscriber, deepgramStt, spitchHausaSttEnabled, type SttFactory } from './stt';
 import {
   assistantGenderFromEnv,
@@ -118,7 +118,7 @@ export class LocalVoiceService implements OnModuleInit, OnModuleDestroy {
   /** Replaceable in tests: the provider each part talks to. */
   stt: SttFactory = deepgramStt;
   llm = streamChat;
-  warmLlm: ((m: any[], t: any[]) => Promise<void>) | undefined = (m, t) => warmPromptCache(m, t);
+  warmLlm: ((m: any[], t: any[], u?: OnUsage) => Promise<void>) | undefined = (m, t, u) => warmPromptCache(m, t, fetch, u);
   assistantEngine: (gender?: 'male' | 'female') => SpeechEngine | null = (gender) => assistantTtsFromEnv(gender);
   /** A marker only: the live line plays the approved recordings (governorVoice); tests replace it with a stand-in. */
   private static readonly defaultGovernorEngine = (_key: string): SpeechEngine => {
@@ -441,7 +441,7 @@ export class LocalVoiceService implements OnModuleInit, OnModuleDestroy {
         hausaVoice,
         hausaWelcome: hausaVoice ? this.hausaWelcome() : null,
         governorVoice,
-        llm: (m, t, s) => this.llm(m, t, s),
+        llm: (m, t, s, u) => this.llm(m, t, s, fetch, u),
         warm: this.warmLlm,
         tools: localToolDefinitions({ contactCentre: isPlateauStateOrg(agentOrg) }),
         runTool: (name, args) => runLocalTool(this.tools, name, args, { organizationId: reg.organizationId, callerNumber, conversationId }),
@@ -528,6 +528,10 @@ export class LocalVoiceService implements OnModuleInit, OnModuleDestroy {
       `voice_local_call_ended uuid=${reg.uuid} outcome=${outcome} secs=${Math.round((Date.now() - session.startedAt) / 1000)}` +
         ` caller_audio_secs=${h.audioSecs} caller_voice_secs=${h.voiceSecs} caller_peak=${h.peak} heard_interim=${h.interims} heard_final=${h.finals}` +
         ` talked_over_agent=${h.bargeIns} carried_on=${h.continuations}` +
+        // What the model cost on this call: requests (and the warm-up), tokens sent, the part of them served
+        // from the provider's cache (billed at a discount), tokens written.
+        ` llm_requests=${session.llmUsage.requests} llm_warmups=${session.llmUsage.warmups} llm_prompt_tokens=${session.llmUsage.prompt}` +
+        ` llm_cached_tokens=${session.llmUsage.cached} llm_output_tokens=${session.llmUsage.output}` +
         (session.failure ? ` failure=${JSON.stringify(session.failure)}` : ''),
     );
     try {

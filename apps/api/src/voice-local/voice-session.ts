@@ -1,7 +1,7 @@
 import { FRAME_BYTES, FRAME_MS } from './audiosocket';
 import { CallRecorder, forPlayback, rms, silence, toFrames } from './pcm';
 import { ALL_FILLERS, ALL_HAUSA_FILLERS, ALL_PIDGIN_FILLERS, ackPool, holdPool, isDistress, lookupPool, pickFiller, withoutEchoedAck } from './fillers';
-import { SentenceSplitter, type ChatMessage, type LlmEvent, type ToolCall } from './llm';
+import { SentenceSplitter, type ChatMessage, type LlmEvent, type LlmUsage, type OnUsage, type ToolCall } from './llm';
 import type { CachedSpeech } from './tts';
 import type { HausaTurnTranscriber, SttEvents, SttFactory, SttLanguage, SttStream } from './stt';
 import type { OpenAiTool } from './voice-tools';
@@ -55,10 +55,10 @@ export interface SessionDeps {
   hausaWelcome?: Buffer | null;
   /** The Governor's voice for `<governor>` in the opening; null speaks it in the assistant's voice. */
   governorVoice: CachedSpeech | null;
-  llm(messages: ChatMessage[], tools: OpenAiTool[], signal: AbortSignal): AsyncIterable<LlmEvent>;
+  llm(messages: ChatMessage[], tools: OpenAiTool[], signal: AbortSignal, onUsage?: OnUsage): AsyncIterable<LlmEvent>;
   tools: OpenAiTool[];
   /** Optional: prime the model provider's prompt cache while the opening plays. */
-  warm?(messages: ChatMessage[], tools: OpenAiTool[]): Promise<void>;
+  warm?(messages: ChatMessage[], tools: OpenAiTool[], onUsage?: OnUsage): Promise<void>;
   runTool(name: string, args: Record<string, any>): Promise<unknown>;
   log(event: string, detail?: Record<string, unknown>): void;
   now?: () => number;
@@ -613,7 +613,7 @@ export class VoiceSession {
       return this.fail(`speech recognition: ${err?.message ?? err}`);
     }
     this.startPump();
-    void this.deps.warm?.(this.messages, this.deps.tools).catch(() => undefined);
+    void this.deps.warm?.(this.messages, this.deps.tools, (u) => this.addUsage(u, true)).catch(() => undefined);
     this.watchdog = setInterval(() => this.checkSilence(), 1_000);
     this.watchdog.unref?.();
 
@@ -663,6 +663,16 @@ export class VoiceSession {
   }
 
   /** What reached the call from the caller (see CallerHearing). */
+  /** The model's token use on this call (every request, the warm-up included). */
+  readonly llmUsage = { requests: 0, warmups: 0, prompt: 0, cached: 0, output: 0 };
+  private addUsage(u: LlmUsage, warmup = false): void {
+    if (warmup) this.llmUsage.warmups++;
+    else this.llmUsage.requests++;
+    this.llmUsage.prompt += u.prompt;
+    this.llmUsage.cached += u.cached;
+    this.llmUsage.output += u.output;
+  }
+
   get hearing(): CallerHearing {
     const secs = (frames: number) => Math.round((frames * FRAME_MS) / 100) / 10;
     return {
@@ -1336,7 +1346,7 @@ export class VoiceSession {
         this.turnStreamDone = false;
         this.turnPendingSynths = 0;
         this.clearPrebuffer();
-        for await (const ev of this.deps.llm(this.messages, this.deps.tools, abort.signal)) {
+        for await (const ev of this.deps.llm(this.messages, this.deps.tools, abort.signal, (u) => this.addUsage(u))) {
           if (abort.signal.aborted) break;
           if (ev.type === 'text') {
             if (!this.turnFirstText && this.turnStartedAt) this.turnFirstText = this.now();

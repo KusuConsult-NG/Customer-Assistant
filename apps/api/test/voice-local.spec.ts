@@ -392,6 +392,8 @@ describe('voice-local: a whole call over AudioSocket', () => {
       expect(num('caller_peak')).toBeGreaterThan(3_000);
       expect(num('heard_interim')).toBe(1);
       expect(num('heard_final')).toBe(1);
+      // The model's token use is on the same line (1 Dec 2026), whatever the fake model reported.
+      for (const k of ['llm_requests', 'llm_warmups', 'llm_prompt_tokens', 'llm_cached_tokens', 'llm_output_tokens']) expect(line).toMatch(new RegExp(`${k}=\\d+`));
     } finally {
       spy.mockRestore();
       pbx.stop();
