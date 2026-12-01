@@ -187,6 +187,15 @@ export function welcomeBackFor(english: string | undefined, lang: CallLanguage):
     const hello = `Barka da sake dawowa, ${name}.`;
     if (place) return { text: `${hello} Har yanzu daga ${place} kake kira?`, general: false };
     if (noLga) return { text: `${hello} Daga wace Ƙaramar Hukuma ta Jihar Filato kake kira?`, general: false };
+    const missingHa =
+      missing === 'ward and community'
+        ? 'mazabarka da unguwarka'
+        : missing === 'ward'
+          ? 'mazabarka'
+          : missing === 'community'
+            ? 'unguwarka'
+            : null;
+    if (missingHa) return { text: `${hello} Za ka iya faɗa min ${missingHa}?`, general: false };
     return { text: `${hello} Ta yaya zan iya taimaka maka yau?`, general: false };
   }
   const hello = `Welcome back, ${name}.`;

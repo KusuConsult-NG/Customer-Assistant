@@ -59,7 +59,7 @@ const SAMPLE_TIMES = ['2026-01-05T07:00:00Z', '2026-01-05T12:30:00Z', '2026-01-0
 export function governorLines(
   org: AgentOrganization,
   includeFemale = assistantTtsFromEnv()?.name === 'spitch',
-  only: 'male' | 'female' | undefined = includeFemale ? assistantGenderFromEnv() : undefined,
+  only: 'male' | 'female' | 'both' | undefined = includeFemale ? assistantGenderFromEnv() : undefined,
 ): string[] {
   const named = (names: readonly string[], base: TeamPersona) =>
     names.map((name) => ({ ...base, id: name.toLowerCase(), name, greetingPhrase: `my name is ${name}` }));

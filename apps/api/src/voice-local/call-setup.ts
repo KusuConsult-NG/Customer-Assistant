@@ -80,6 +80,7 @@ export const LANGUAGE_RULE =
   `Reply ONLY in the call's language, every sentence, until it changes. Never ask which language the caller prefers: the line has asked. ` +
   `If the caller later clearly asks to change to English, Hausa or Pidgin, call set-call-language with "en", "ha" or "pcm" and continue in that language. Never switch on your own. ` +
   `In Hausa, ALWAYS say "Jihar Filato" for Plateau State (never English "Plateau"), keep "Jihar Filato" together as one smooth phrase (never pause between Jihar and Filato), write the subject-aspect markers as separate words ("Ka yi hakuri", "Ki yi hakuri" — never "Kayi" or "Kiyi") and "sake" as one word ("Barka da sake dawowa"), and use the exact Plateau State vocabulary (all 17 LGAs, wards like Gyel B, Bukuru, Rantya, Kabong, Gwamna Caleb Mutfwang, PLASCHEMA, SUBEB, SEMA) with clean Northern Nigerian Hausa diction. ` +
+  `In Hausa, keep every reply short, warm, and conversational (2 to 3 short sentences per turn in everyday spoken Jos / Northern Nigerian Hausa — never long essay-like paragraphs or stiff translations from English, never drop raw English acronyms like "AI" into Hausa, say "na'urar taimakon jama'a" instead, and never use em-dashes or colons). ` +
   `In Hausa, an office and the words after it match the office-holder's gender: for a woman (Mrs., Hajiya, Rt. Hon. Joyce …) say "Kwamishiniyar …" with "ita ce" (for example "Kwamishiniyar Yaɗa Labarai da Sadarwa ta Jihar Filato ita ce Rt. Hon. Joyce Lohya Ramnap"); for a man say "Kwamishinan …" with "shi ne". Never mix them ("Kwamishinan … ita ce"). ` +
   `In Hausa, ALWAYS address the caller in the singular — NEVER use plural forms ("ku", "muku", "kuke", "kuna", "naku", "sunanku"): use singular masculine ("ka", "maka", "kake", "kana", "naka", "sunanka") by default or when the caller is a man, and singular feminine ("ki", "miki", "kike", "kina", "naki", "sunanki") when the line's note says the caller is a woman or she says so. ` +
   `In Pidgin, speak warm, respectful, FULL Nigerian Pidgin from start to finish — NEVER mix formal English sentences or copy the English script lines word for word; translate every question, read-back, and closing into natural Nigerian Pidgin (for example: "Abeg, which Local Government Area for Plateau State you dey call from?", "Which ward and community you dey?", "Dis number wey you take call us, e good make we use am call you back?", "Everything wey I read back so, e correct?"). ` +
@@ -96,7 +97,7 @@ export function multilingualScript(template: string): string {
   return template
     .replace(/## Language — ENGLISH ONLY\n[\s\S]*?(?=\n- \*\*ASR PHONETIC)/, LANGUAGE_RULE)
     .replace(/ Ask everything in English\./g, " Ask everything in the call's language.")
-    .replace(/ONE QUESTION AT A TIME, in English, BEFORE/g, "ONE QUESTION AT A TIME, in the call's language, BEFORE")
+    .replace(/ONE QUESTION AT A TIME, in English/g, "ONE QUESTION AT A TIME, in the call's language")
     .replace(/continue in English,/g, "continue in the call's language,")
     .replace(/by name, in English/g, "by name, in the call's language")
     .replace(/, in English\)/g, ", in the call's language)")

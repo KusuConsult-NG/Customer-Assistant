@@ -86,7 +86,8 @@ const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
  * `text` with every listed word replaced by its spoken spelling.
  * In Hausa (`lang === 'ha'`):
  * - "Plateau State" and "Jihar Filato" → "Jihar-Filato", and "Plateau" → "Filato" (never English "Platoe")
- * - "taimaka maka" → "tai-ma-ka ma-ka" (the owner's ear check)
+ * - "Kayi" / "Kiyi" → "Ka yi" / "Ki yi" (two separate Hausa words; single words like "taimaka" and "sake"
+ *   stay unsplit — owner feedback 1 Dec 2026: splitting single words caused resting mid-word)
  * - full stops are not changed here: the Spitch voice drops them before speaking (SpitchTts.spitchText)
  * - confirmed diction fixes (PLASCHEMA → Plas-cheh-ma, Gyel → Gyell, etc.) still apply.
  */
@@ -102,12 +103,8 @@ export function pronounced(
       .replace(/(?<![\p{L}\p{N}'])Plateau\s+State(?![\p{L}\p{N}'])/giu, 'Jihar-Filato')
       .replace(/(?<![\p{L}\p{N}'])Jihar\s+Filato(?![\p{L}\p{N}'])/giu, 'Jihar-Filato')
       .replace(/(?<![\p{L}\p{N}'])Plateau(?![\p{L}\p{N}'])/giu, 'Filato')
-      .replace(/(?<![\p{L}\p{N}'])taimaka\s+maka(?![\p{L}\p{N}'])/giu, 'tai-ma-ka ma-ka')
-      // Owner-confirmed Hausa word separation (29 Nov 2026): "Ka yi", "Ki yi", and "sa ke"
-      // must be spaced so Amina pronounces them naturally instead of fusing syllables.
       .replace(/(?<![\p{L}\p{N}'])(K|k)ayi(?![\p{L}\p{N}'])/gu, '$1a yi')
-      .replace(/(?<![\p{L}\p{N}'])(K|k)iyi(?![\p{L}\p{N}'])/gu, '$1i yi')
-      .replace(/(?<![\p{L}\p{N}'])(S|s)ake(?![\p{L}\p{N}'])/gu, '$1a ke');
+      .replace(/(?<![\p{L}\p{N}'])(K|k)iyi(?![\p{L}\p{N}'])/gu, '$1i yi');
   }
   for (const p of table) {
     if (!p.written.trim() || !p.say.trim()) continue;

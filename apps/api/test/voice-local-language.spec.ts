@@ -317,27 +317,26 @@ describe('one language rule for the model', () => {
     expect(s.transcript.find((t) => t.role === 'agent' && /Sannu/.test(t.message))?.message).toBe(welcomeFor('ha'));
   }, 20_000);
 
-  it('applies Hausa diction corrections (Plateau -> Jihar-Filato, tai-ma-ka ma-ka, Gyell, Plas-cheh-ma) and splits cleanly after Jihar Filato.', () => {
+  it('applies Hausa diction corrections (Plateau -> Jihar-Filato, Gyell, Plas-cheh-ma) without splitting single words', () => {
     expect(pronounced('Gwamnatin Plateau State. Muna aiki a Gyel B da PLASCHEMA.', undefined, 'ha')).toBe(
       'Gwamnatin Jihar-Filato. Muna aiki a Gyell B da Plas-cheh-ma.',
     );
-    expect(pronounced('Ta yaya zan iya taimaka maka yau?', undefined, 'ha')).toBe('Ta yaya zan iya tai-ma-ka ma-ka yau?');
+    expect(pronounced('Ta yaya zan iya taimaka maka yau?', undefined, 'ha')).toBe('Ta yaya zan iya taimaka maka yau?');
     expect(welcomeClipsFor('ha')).toEqual([
       "Sannu da zuwa Cibiyar Tuntuɓar Jama'a. Ta Gwamnatin Jihar Filato.",
       'Ta yaya zan iya taimaka maka yau?',
     ]);
-    // What Amina is sent is unchanged by the switch to written text (the clips' cache keys stay the same).
     expect(welcomeClipsFor('ha').map((l) => pronounced(l, undefined, 'ha'))).toEqual([
       "Sannu da zuwa Cibiyar Tuntuɓar Jama'a. Ta Gwamnatin Jihar-Filato.",
-      'Ta yaya zan iya tai-ma-ka ma-ka yau?',
+      'Ta yaya zan iya taimaka maka yau?',
     ]);
     expect(sentenceEnd('Gwamnatin Jihar Filato. Muna yi maka fatan alheri. ')).toBe('Gwamnatin Jihar Filato.'.length);
     expect(clipSentences(farewellFor('ha'))[0]).toMatch(/Jihar Filato\.$/);
     // English keeps Platoe as confirmed by ear.
     expect(pronounced('Welcome to Plateau State.', undefined, 'en')).toBe('Welcome to Platoe State.');
-    // Owner-confirmed Hausa spacing (29 Nov 2026): "Ka yi", "Ki yi", "sa ke".
+    // "Ka yi" / "Ki yi" are two words in Hausa; single words like "sake" stay unsplit (1 Dec 2026).
     expect(pronounced('Kayi hakuri Malam Steven. Barka da sake dawowa!', undefined, 'ha')).toBe(
-      'Ka yi hakuri Malam Steven. Barka da sa ke dawowa!',
+      'Ka yi hakuri Malam Steven. Barka da sake dawowa!',
     );
     expect(pronounced('Kiyi hakuri Hajiya.', undefined, 'ha')).toBe('Ki yi hakuri Hajiya.');
     expect(pronounced('The Commissioner is Rt. Hon. Joyce Lohya Ramnap.', undefined, 'en')).toBe(
@@ -439,7 +438,7 @@ describe('one language rule for the model', () => {
     await midCall.finish('completed');
     expect(sttLangs2).toEqual(['en', 'ha']);
     expect(amina2.join(' ')).toContain('Ka yi hakuri Malam Steven.');
-    expect(amina2.join(' ')).toContain('Barka da sa ke dawowa!');
+    expect(amina2.join(' ')).toContain('Barka da sake dawowa!');
     expect(lucy2.some((t) => /hakuri|dawowa/.test(t))).toBe(false);
   }, 20_000);
 });
@@ -487,6 +486,9 @@ describe('review of #183 (30 Nov 2026)', () => {
     expect(welcomeBackFor('Welcome back, Dr. Ada Musa. Please, which Local Government Area of Plateau State are you calling from?', 'ha').text).toBe(
       'Barka da sake dawowa, Dr. Ada Musa. Daga wace Ƙaramar Hukuma ta Jihar Filato kake kira?',
     );
+    expect(welcomeBackFor('Welcome back, Ada. Could you tell me your ward and community?', 'ha').text).toBe(
+      'Barka da sake dawowa, Ada. Za ka iya faɗa min mazabarka da unguwarka?',
+    );
     expect(welcomeBackFor('Welcome back, Ada. Could you tell me your ward and community?', 'pcm').text).toBe('Welcome back, Ada. Abeg, tell me your ward and community.');
     // Nothing to personalise: the general welcome.
     expect(welcomeBackFor('How may I help you today?', 'ha')).toEqual({ text: welcomeFor('ha'), general: true });
@@ -525,7 +527,7 @@ describe('review of #183 (30 Nov 2026)', () => {
     );
     await named.start();
     await named.finish('completed');
-    expect(said.amina).toEqual(['Barka da sa ke dawowa, Steven.', 'Har yanzu daga Rantya, Rantya ward, Jos North kake kira?']);
+    expect(said.amina).toEqual(['Barka da sake dawowa, Steven.', 'Har yanzu daga Rantya, Rantya ward, Jos North kake kira?']);
     expect(named.transcript[0].message).toBe('Good evening. Barka da sake dawowa, Steven. Har yanzu daga Rantya, Rantya ward, Jos North kake kira?');
 
     const said2 = { lucy: [] as string[], amina: [] as string[] };
@@ -597,11 +599,11 @@ describe('review of #183 (30 Nov 2026)', () => {
     expect(saved).toEqual(['Hausa']);
   }, 15_000);
 
-  it('6: the model writes "Ka yi" apart and "sake" as one word; only the voice hears "sa ke"', () => {
+  it('6: the model writes "Ka yi" apart and keeps single Hausa words like "sake" unsplit for smooth speech', () => {
     expect(LANGUAGE_RULE).toContain('"Ka yi hakuri"');
     expect(LANGUAGE_RULE).toContain('"sake" as one word ("Barka da sake dawowa")');
     expect(LANGUAGE_RULE).not.toMatch(/never "Kayi", "Kiyi", or "sake"/);
-    expect(pronounced('Barka da sake dawowa.', undefined, 'ha')).toBe('Barka da sa ke dawowa.');
+    expect(pronounced('Barka da sake dawowa.', undefined, 'ha')).toBe('Barka da sake dawowa.');
   });
 });
 
@@ -722,5 +724,10 @@ describe('Spitch Hausa STT integration in VoiceSession', () => {
     const searchTool = localToolDefinitions({ contactCentre: true }).find((t) => t.function.name === 'search-knowledge');
     const queryDesc = String((searchTool?.function.parameters as any)?.properties?.query?.description ?? '');
     expect(queryDesc).toContain('Always write the search query in English');
+
+    // Partially onboarded returning callers (English, Hausa, Pidgin) are instructed to collect missing fields instead of skipping to PHASE 3
+    const partialPrompt = callSystemPrompt(org, persona, { sip_callerstatus: 'partial', sip_callername: 'Ada', sip_callermissing: 'ward, community' }, NOW);
+    expect(partialPrompt).toContain('PARTIALLY ONBOARDED RETURNING CALLER');
+    expect(partialPrompt).toContain("ONE QUESTION AT A TIME, in the call's language");
   });
 });
