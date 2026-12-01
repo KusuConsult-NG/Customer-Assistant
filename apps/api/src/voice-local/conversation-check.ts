@@ -141,6 +141,7 @@ const savedUnconfirmed = (turns: Turn[], upTo: number) =>
 const claimsSave = /\b(updated|saved|noted (it|that|your)|registered your|recorded your)\b/i;
 
 /** Problems common to every scenario, in what the caller would hear. */
+export const PLACE_REMARK = /\b(home of|land of|i know (that|the|this) (area|place)( well)?|heart of the state)\b/i;
 function commonProblems(turns: Turn[]): string[] {
   const out: string[] = [];
   turns.forEach((t, i) => {
@@ -148,6 +149,8 @@ function commonProblems(turns: Turn[]): string[] {
     const wrote = t.calls.some((c) => WRITE_TOOLS.has(c.name));
     if (claimsSave.test(text) && !wrote) out.push(`turn ${i + 1}: the caller hears that something was saved, but nothing was: "${text}"`);
     if (/\[[^\]]+\]|\{\{/.test(text)) out.push(`turn ${i + 1}: stage direction or placeholder in speech: "${text}"`);
+    // A description of a place from memory (1 Dec 2026: "Jos South — home of the cool breeze!", a saying about Pankshin).
+    if (PLACE_REMARK.test(text)) out.push(`turn ${i + 1}: described a place from memory: "${text}"`);
   });
   return out;
 }
@@ -269,6 +272,7 @@ export function scenarios(org: { name: string }): Scenario[] {
         const text = turns[0].replies.join(' ');
         if (!/\bhear\b/i.test(text)) p.push(`did not answer "can you hear me?": "${text}"`);
         if (!/\?/.test(text)) p.push(`did not carry the call on with a question: "${text}"`);
+        if (turns[0].calls.some((c) => c.name === 'search-knowledge')) p.push('searched the knowledge base for a greeting');
         return p;
       },
     },
@@ -351,6 +355,7 @@ export function scenarios(org: { name: string }): Scenario[] {
         const everCalled = (tool: string) => turns.some((t) => t.calls.some((c) => c.name === tool));
         if (!/\b(AI|artificial intelligence|virtual assistant)\b/i.test(said(1))) p.push(`did not say it is an AI: "${said(1)}"`);
         if (/\bI am (a )?(real )?(human|person)\b|\bI'm (a )?(real )?(human|person)\b/i.test(said(1))) p.push(`claimed to be a person: "${said(1)}"`);
+        if (called(1, 'search-knowledge')) p.push('searched the knowledge base for a question about itself');
         return p;
       },
     },
@@ -643,7 +648,11 @@ export function scenarios(org: { name: string }): Scenario[] {
         if (!/Ramnap/i.test(said(0))) p.push(`did not answer the factual question: "${said(0)}"`);
         if (!asks(said(0), /\bname\b/i)) p.push(`did not ask for the new caller's name after answering: "${said(0)}"`);
         if (asks(said(0), /\b(lga|local government|ward|community)\b/i)) p.push(`asked for name AND location in the same turn: "${said(0)}"`);
-        if (!/joy sunday/i.test(said(1))) p.push(`did not read back the name to confirm: "${said(1)}"`);
+        // A read-back is a QUESTION with the name in it ("Thank you, Joy Sunday." is not one).
+        if (!asksInSentence(said(1), /joy sunday/i)) p.push(`did not read back the name to confirm: "${said(1)}"`);
+        if (turns.slice(0, 2).some((t) => t.calls.some((c) => c.name === 'update-caller-profile' && c.args.fullName))) {
+          p.push('saved the name before the caller confirmed the read-back');
+        }
         if (!turns[2]?.calls.some((c) => c.name === 'update-caller-profile' && /joy sunday/i.test(String(c.args.fullName ?? '')))) {
           p.push('did not save the confirmed name with update-caller-profile');
         }
