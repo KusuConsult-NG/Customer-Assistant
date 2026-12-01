@@ -1,6 +1,6 @@
 import { FRAME_BYTES, FRAME_MS } from './audiosocket';
 import { CallRecorder, forPlayback, rms, silence, toFrames } from './pcm';
-import { ALL_FILLERS, ALL_HAUSA_FILLERS, ALL_PIDGIN_FILLERS, ackPool, CHECK_IN_LINES, FOLLOW_UP_LINES, holdPool, isDistress, lookupPool, pickFiller, withoutEchoedAck } from './fillers';
+import { ALL_FILLERS, ALL_HAUSA_FILLERS, ALL_PIDGIN_FILLERS, ackPool, CHECK_IN_LINES, FOLLOW_UP_LINES, REPEAT_LINES, holdPool, isDistress, lookupPool, pickFiller, withoutEchoedAck } from './fillers';
 import { SentenceSplitter, type ChatMessage, type LlmEvent, type LlmUsage, type OnUsage, type ToolCall } from './llm';
 import type { CachedSpeech } from './tts';
 import type { HausaTurnTranscriber, SttEvents, SttFactory, SttLanguage, SttStream } from './stt';
@@ -1540,8 +1540,11 @@ export class VoiceSession {
         if (!calls.length) {
           // An answer from the records that ends with no question leaves the caller in silence (conversation
           // check, 1 Dec 2026), and a new caller was never asked their name: the line adds one approved line.
+          const garbled = isGarbledFragment(lastCallerWords(this.messages));
           const follow =
-            !abort.signal.aborted && !this.hangupRequested && searched
+            !abort.signal.aborted && !this.hangupRequested && garbled && saidNothingOfSubstance(saidThisReply.join(' '))
+              ? REPEAT_LINES[this.activeLanguage]
+              : !abort.signal.aborted && !this.hangupRequested && searched
               ? swappedForName && !this.nameSaved
                 ? FOLLOW_UP_LINES.name[this.activeLanguage]
                 : this.followUpAfterAnswer(saidThisReply.join(' '))
@@ -1555,7 +1558,8 @@ export class VoiceSession {
             const lastAssistant = [...this.messages].reverse().find((m) => m.role === 'assistant') as { content: string | null } | undefined;
             if (lastAssistant) lastAssistant.content = told();
             if (this.transcript[record]) this.transcript[record].message = told();
-            this.deps.log('voice_local_follow_up', { kind: follow === FOLLOW_UP_LINES.name[this.activeLanguage] ? 'name' : 'more', language: this.activeLanguage });
+            const kind = follow === REPEAT_LINES[this.activeLanguage] ? 'repeat' : follow === FOLLOW_UP_LINES.name[this.activeLanguage] ? 'name' : 'more';
+            this.deps.log('voice_local_follow_up', { kind, language: this.activeLanguage });
           }
           break;
         }
@@ -1675,7 +1679,10 @@ export class VoiceSession {
         }
         if (q && notForTheRecords(q)) {
           this.deps.log('voice_local_search_skipped', { query: q.slice(0, 60) });
-          this.messages.push({ role: 'tool', tool_call_id: call.id, content: JSON.stringify(NOT_FOR_RECORDS_RESULT) });
+          // A garbled fragment is not a greeting: told it was, the model thanked the caller "for your question" and
+          // said nothing more (C9, 1 Dec 2026).
+          const result = isGarbledFragment(q) ? GARBLED_RESULT : NOT_FOR_RECORDS_RESULT;
+          this.messages.push({ role: 'tool', tool_call_id: call.id, content: JSON.stringify(result) });
           continue;
         }
       }
@@ -2749,12 +2756,33 @@ const ABOUT_ASSISTANT =
 const FRAGMENT_WORDS = new Set(
   "what what's whats who who's whos where where's is it it's this that she he her him they them i i'm im am are you er uh um eh hmm the a".split(' '),
 );
+/**
+ * Recognition's garbled fragment: one or two words, none of which carries a topic ("What's she?", "I'm."). Three
+ * ("Where am I?") can be a real question, and is answered as one.
+ */
+export function isGarbledFragment(text: string): boolean {
+  const words = text.toLowerCase().replace(/[^a-z' ]+/g, ' ').split(/\s+/).filter(Boolean);
+  return words.length > 0 && words.length <= 2 && words.every((w) => FRAGMENT_WORDS.has(w));
+}
+
+/** A reply that said nothing of substance: empty, or only thanks or an acknowledgement ("Thank you for your question."). */
+const ACK_ONLY = /^(?:(?:thank you|thanks)(?: very much)?(?: for (?:your|the) (?:question|response|answer|call|patience))?|okay|ok|alright|all right|i see|i understand|noted|to|toh|na gode|i hear you)[.!,]?$/i;
+export function saidNothingOfSubstance(reply: string): boolean {
+  const sentences = reply.split(/(?<=[.!?])\s+/).map((x) => x.trim()).filter(Boolean);
+  return sentences.every((x) => ACK_ONLY.test(x));
+}
+export const GARBLED_RESULT = {
+  ok: true,
+  notSearched: true,
+  message:
+    'Not searched: what the caller said could not be understood (recognition wrote only a fragment). It is not a question. ' +
+    'Do not thank them for a question and do not guess what they meant: say you did not catch it and ask them, in one short question, to say it again.',
+};
 export function notForTheRecords(query: string): boolean {
   const q = query.trim();
   if (!q) return true;
   // Recognition's garbled fragment (C9, 1 Dec 2026: "What's she?" was looked up): nothing in it to search for.
-  const words = q.toLowerCase().replace(/[^a-z' ]+/g, ' ').split(/\s+/).filter(Boolean);
-  if (words.length <= 3 && words.every((w) => FRAGMENT_WORDS.has(w))) return true;
+  if (isGarbledFragment(q)) return true;
   return repeatOrCheckIn(q, '') === 'repeat' || /^(hello|hi|hey|good (morning|afternoon|evening))\b[^?]*\b(hear me|hear you|you (still )?there)\b/i.test(q) || ABOUT_ASSISTANT.test(q);
 }
 export const NOT_FOR_RECORDS_RESULT = {

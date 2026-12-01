@@ -70,6 +70,16 @@ export const FOLLOW_UP_LINES = {
   more: { en: 'Is there anything else I can assist you with today?', ha: 'Akwai wani abu kuma da zan iya taimaka muku da shi?', pcm: 'Anything else wey I fit help you with today?' },
 } as const;
 
+/**
+ * Added by the line when the caller's words could not be understood (a garbled fragment such as "What's she?")
+ * and the reply asked nothing (owner-approved 1 Dec 2026; C9: "Thank you for your question." and then silence).
+ */
+export const REPEAT_LINES = {
+  en: "Sorry, I didn't catch that. Could you please say it again?",
+  ha: 'Yi hakuri, ban ji sosai ba. Don Allah ku sake faɗa?',
+  pcm: 'Sorry, I no hear am well. Abeg talk am again?',
+} as const;
+
 /** Every English filler: recorded ahead of time, and never mistaken for a reply. */
 export const ALL_FILLERS = [...ACK_LINES, ...WARM_LINES, ...LOOKUP_LINES, ...HOLD_LINES];
 

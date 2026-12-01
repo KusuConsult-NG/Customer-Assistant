@@ -128,8 +128,11 @@ describe('C9 run 3: an office, person or topic the caller never named is held, e
 });
 
 describe('a garbled fragment is not looked up', () => {
-  it.each(["What's she?", 'Who is it?', 'Er what?'])('%s', (q) => expect(notForTheRecords(q)).toBe(true));
-  it.each(['Water Board?', 'PLASCHEMA registration', 'Who is the Governor?', 'What is NIN?'])('searched: %s', (q) => expect(notForTheRecords(q)).toBe(false));
+  it.each(["What's she?", "I'm.", 'Er what?'])('%s', (q) => expect(notForTheRecords(q)).toBe(true));
+  // Three words can be a real question ("Where am I?", "Who is it?"): searched and answered as one.
+  it.each(['Water Board?', 'PLASCHEMA registration', 'Who is the Governor?', 'What is NIN?', 'Who is it?', 'Where am I?'])('searched: %s', (q) =>
+    expect(notForTheRecords(q)).toBe(false),
+  );
 });
 
 describe('the check mirrors the live line', () => {
