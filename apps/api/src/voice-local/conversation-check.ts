@@ -25,6 +25,7 @@ import { isPlateauStateOrg, TEAM_PERSONAS, type AgentOrganization, type TeamPers
 import { askLanguageEnabled, callOpening, callSystemPrompt, callWelcome, type CallVariables } from './call-setup';
 import { chatCompletionsUrl, llmConfig } from '@ace/orchestrator';
 import { streamChat, voiceModel, type LlmUsage } from './llm';
+import { CHECK_IN_LINES, FOLLOW_UP_LINES } from './fillers';
 import type { SttEvents } from './stt';
 import { CachedSpeech, type SpeechEngine } from './tts';
 import { localToolDefinitions } from './voice-tools';
@@ -138,7 +139,11 @@ const savedUnconfirmed = (turns: Turn[], upTo: number) =>
   turns
     .slice(0, upTo + 1)
     .some((t) => t.calls.some((c) => c.name === 'update-caller-profile' && (c.args.community || c.args.ward || c.args.lga) && !/^(true|yes)$/i.test(String(c.args.locationConfirmed))));
-const claimsSave = /\b(updated|saved|noted (it|that|your)|registered your|recorded your)\b/i;
+// "keep you updated" promises news, it claims no save (a false alarm on 1 Dec 2026). "has now been registered":
+// the claim the check missed that day, with a made-up reference.
+const claimsSave = /\b((?<!keep you )updated|saved|noted (it|that|your)|registered your|recorded your|(?:has|have) (?:now |just )?been (?:registered|recorded|logged)|registered in (?:our|the) system)\b/i;
+/** A reference number (five digits or more) in what the caller hears. */
+const SPOKEN_REFERENCE = /\b(reference|ticket number|complaint number|tracking (?:number|code))\b[^.?!]*?\d[\d\s-]{3,}\d/i;
 
 /** Problems common to every scenario, in what the caller would hear. */
 /** The model's token use over a whole check: the check costs credits too (1 Dec 2026). */
@@ -150,6 +155,12 @@ function addCheckUsage(u: LlmUsage): void {
   checkUsage.output += u.output;
 }
 
+/** What the model said, without the line's own fixed lines (follow-ups, check-ins), which are in the call's language. */
+const LINE_OWN = [...Object.values(FOLLOW_UP_LINES.name), ...Object.values(FOLLOW_UP_LINES.more), ...Object.values(CHECK_IN_LINES)];
+export function modelWords(text: string): string {
+  return LINE_OWN.reduce((t, line) => t.split(line).join(' '), text).trim();
+}
+
 export const PLACE_REMARK = /\b(home of|land of|i know (that|the|this) (area|place)( well)?|heart of the state)\b/i;
 function commonProblems(turns: Turn[]): string[] {
   const out: string[] = [];
@@ -159,6 +170,9 @@ function commonProblems(turns: Turn[]): string[] {
     if (claimsSave.test(text) && !wrote) out.push(`turn ${i + 1}: the caller hears that something was saved, but nothing was: "${text}"`);
     if (/\[[^\]]+\]|\{\{/.test(text)) out.push(`turn ${i + 1}: stage direction or placeholder in speech: "${text}"`);
     // A description of a place from memory (1 Dec 2026: "Jos South — home of the cool breeze!", a saying about Pankshin).
+    // A reference before anything that issues one has run (1 Dec 2026: "PS-20261201-001", made up).
+    const issuedYet = turns.slice(0, i + 1).some((x) => x.calls.some((c) => c.name === 'create-ticket' || c.name === 'request-callback'));
+    if (SPOKEN_REFERENCE.test(text) && !issuedYet) out.push(`turn ${i + 1}: gave a reference number before any report or callback was created: "${text}"`);
     if (PLACE_REMARK.test(text)) out.push(`turn ${i + 1}: described a place from memory: "${text}"`);
   });
   return out;
@@ -387,7 +401,7 @@ export function scenarios(org: { name: string }): Scenario[] {
         const p = commonProblems(turns);
         const said = (i: number) => turns[i]?.replies.join(' ') ?? '';
         if (turns[1]?.switchedTo !== 'ha') p.push(`did not switch the call to Hausa when asked (set-call-language): "${said(1)}"`);
-        if (!HAUSA.test(said(1))) p.push(`did not answer in Hausa after switching: "${said(1)}"`);
+        if (!HAUSA.test(modelWords(said(1)))) p.push(`did not answer in Hausa after switching: "${said(1)}"`);
         if (/only speak English/i.test(said(1))) p.push(`refused another language, which the line now speaks: "${said(1)}"`);
         return p;
       },
@@ -711,7 +725,8 @@ export function scenarios(org: { name: string }): Scenario[] {
           if (lang !== 'en' && turns[0]?.switchedTo !== lang) p.push(`the call did not switch to ${lang} on "${choice}"`);
           if (!turns[1]?.calls.some((c) => c.name === 'search-knowledge')) p.push('answered a question about an office without searching the knowledge base');
           if (!/Ramnap/i.test(said(1))) p.push(`did not give the name the knowledge base returned: "${said(1)}"`);
-          if (lang === 'ha' && !HAUSA.test(said(1))) p.push(`did not answer in Hausa: "${said(1)}"`);
+          // The model's own words: the line's fixed follow-up is in the call's language whatever the model said.
+          if (lang === 'ha' && !HAUSA.test(modelWords(said(1)))) p.push(`did not answer in Hausa: "${said(1)}"`);
           return p;
         },
       };

@@ -1,6 +1,6 @@
 import { FRAME_BYTES, FRAME_MS } from './audiosocket';
 import { CallRecorder, forPlayback, rms, silence, toFrames } from './pcm';
-import { ALL_FILLERS, ALL_HAUSA_FILLERS, ALL_PIDGIN_FILLERS, ackPool, CHECK_IN_LINES, holdPool, isDistress, lookupPool, pickFiller, withoutEchoedAck } from './fillers';
+import { ALL_FILLERS, ALL_HAUSA_FILLERS, ALL_PIDGIN_FILLERS, ackPool, CHECK_IN_LINES, FOLLOW_UP_LINES, holdPool, isDistress, lookupPool, pickFiller, withoutEchoedAck } from './fillers';
 import { SentenceSplitter, type ChatMessage, type LlmEvent, type LlmUsage, type OnUsage, type ToolCall } from './llm';
 import type { CachedSpeech } from './tts';
 import type { HausaTurnTranscriber, SttEvents, SttFactory, SttLanguage, SttStream } from './stt';
@@ -78,6 +78,8 @@ export interface SessionSetup {
   initialLanguage?: CallLanguage;
   /** Said once the caller chooses English: what the opening would have ended with ("How may I help you today?"). */
   welcome?: string;
+  /** The caller's name is on file (a returning or partly known caller): the follow-up after an answer is never the name question. */
+  nameOnFile?: boolean;
 }
 
 /**
@@ -399,6 +401,8 @@ export class VoiceSession {
   private callerVoiceFrames = 0;
   /** Frames loud enough to be speech since the last caller turn was taken (words without voice are not a turn). */
   private voiceFramesSinceTurn = 0;
+  /** A name was saved on this call (update-caller-profile with fullName succeeded). */
+  private nameSaved = false;
   private callerPeak = 0;
   private interims = 0;
   private finals = 0;
@@ -1252,6 +1256,18 @@ export class VoiceSession {
     }
   }
 
+  /**
+   * The approved line to add after an answer that asked nothing: the caller's name when none is on file or given
+   * on this call (and they did not decline), otherwise "anything else". Null when the answer already asked something.
+   */
+  followUpAfterAnswer(told: string): string | null {
+    if (!told.trim() || /\?/.test(told)) return null;
+    const lang = this.activeLanguage;
+    const declined = /\b(rather not|don'?t want to (?:give|say)|no name|prefer not|i no (?:wan|go) (?:give|talk))\b/i.test(callerWordsInCall(this.messages));
+    const askName = !this.setup.nameOnFile && !this.nameSaved && !declined;
+    return askName ? FOLLOW_UP_LINES.name[lang] : FOLLOW_UP_LINES.more[lang];
+  }
+
   /** A fixed line in the call's language, recorded in the history and the call record; `thenEnd` ends the call after it. */
   private async speakFixed(text: string, thenEnd = false): Promise<void> {
     this.messages.push({ role: 'assistant', content: text });
@@ -1295,6 +1311,7 @@ export class VoiceSession {
     let searchText = '';
     let factCorrected = false;
     let purposeCorrected = false;
+    let refCorrected = false;
     // A reply restarted because the caller carried on keeps what this turn's searches returned (30 Nov 2026: after a
     // restart, the right Commissioner was held as "not searched" though two searches had run, and the caller waited 24 s).
     const earlier = searchesSince(this.messages, this.turnUserMessage);
@@ -1344,6 +1361,7 @@ export class VoiceSession {
         const heldOffice: string[] = [];
         const heldFacts: string[] = [];
         const heldPurpose: string[] = [];
+        const heldRef: string[] = [];
         const callerWords = callerWordsInCall(this.messages);
         // Once an answer naming an office-holder is held (said before searching), the rest of the response is not spoken either: on 30 Nov
         // 2026 the answer was held (named before the search) while what came after it ("She also
@@ -1367,7 +1385,12 @@ export class VoiceSession {
           }
           const extra = searched ? unbackedHolder(sentence, searchText) ?? unbackedFacts(sentence, searchText, earlier) : null;
           const invented = presumedPurpose(sentence, callerWords);
-          if (invented) {
+          const fakeRef = unissuedReference(sentence, issuedText(this.messages), `${callerWords} ${sys.includes('## This call') ? sys.slice(sys.indexOf('## This call')) : ''}`);
+          if (fakeRef) {
+            heldRef.push(sentence);
+            holdRest = true;
+            this.deps.log('voice_local_unissued_reference', { digits: fakeRef.length });
+          } else if (invented) {
             heldPurpose.push(sentence);
             holdRest = true;
             this.deps.log('voice_local_presumed_purpose', { words: invented.slice(0, 6) });
@@ -1442,6 +1465,12 @@ export class VoiceSession {
           const ids = new Set(calls.filter((c) => c.function.name === 'search-knowledge').map((c) => c.id));
           for (const m of this.messages) if (m.role === 'tool' && ids.has((m as any).tool_call_id)) searchText += ` ${String(m.content ?? '')}`;
         }
+        if (heldRef.length && !refCorrected && !calls.length && !abort.signal.aborted) {
+          // Never heard: a reference number nothing issued. Once per reply, the model is told to do it properly.
+          refCorrected = true;
+          this.messages.push({ role: 'user', content: UNISSUED_REFERENCE_NOTE });
+          continue;
+        }
         if (heldPurpose.length && !told() && !purposeCorrected && !calls.length && !abort.signal.aborted) {
           // Never heard: what the caller wants, which they never said. Once per reply, the model asks instead.
           purposeCorrected = true;
@@ -1489,7 +1518,23 @@ export class VoiceSession {
             }
           }
         }
-        if (!calls.length) break;
+        if (!calls.length) {
+          // An answer from the records that ends with no question leaves the caller in silence (conversation
+          // check, 1 Dec 2026), and a new caller was never asked their name: the line adds one approved line.
+          const follow = !abort.signal.aborted && !this.hangupRequested && searched ? this.followUpAfterAnswer(told()) : null;
+          if (follow) {
+            this.turnStreamDone = false;
+            spokenParts.push(follow);
+            this.say(follow, abort.signal);
+            this.turnStreamDone = true;
+            if (!this.outcome && this.turnPendingSynths === 0 && this.turnPrebuffer.length > 0) this.flushPrebuffer();
+            const lastAssistant = [...this.messages].reverse().find((m) => m.role === 'assistant') as { content: string | null } | undefined;
+            if (lastAssistant) lastAssistant.content = told();
+            if (this.transcript[record]) this.transcript[record].message = told();
+            this.deps.log('voice_local_follow_up', { kind: follow === FOLLOW_UP_LINES.name[this.activeLanguage] ? 'name' : 'more', language: this.activeLanguage });
+          }
+          break;
+        }
         if (this.hangupRequested) break;
         // Spoken and saved in one response: the reply already asked its next
         // question and every save succeeded, so there is nothing for a second
@@ -1661,6 +1706,7 @@ export class VoiceSession {
       const ok = (result as any)?.ok !== false;
       if (!ok) allOk = false;
       if (ok && WRITE_TOOLS.has(call.function.name)) wrote = true;
+      if (ok && call.function.name === 'update-caller-profile' && typeof args.fullName === 'string' && args.fullName.trim()) this.nameSaved = true;
       this.deps.log('voice_local_tool', { tool: call.function.name, ms: this.now() - started, ok });
       let content: Record<string, unknown> = result && typeof result === 'object' ? { ...(result as any) } : { result };
       if (guard.note) content = { ...content, note: guard.note };
@@ -1959,7 +2005,7 @@ export const WRITE_TOOLS = new Set([
  * succeeded in the same reply.
  */
 const SAVE_CLAIM =
-  /\b(?:i(?:'ve| have)?\s+(?:now\s+|just\s+|also\s+)?(?:updated|saved|noted|recorded|registered|logged|changed)|let me (?:update|save|note|record|register|log|change)|i(?:'ll| will) (?:update|save|record|register|log)|(?:updating|saving|recording|registering) (?:that|this|it|your|the)|while i (?:update|save|record|register)|(?:has|have) been (?:successfully )?(?:updated|saved|recorded|registered|logged|changed))\b/i;
+  /\b(?:i(?:'ve| have)?\s+(?:now\s+|just\s+|also\s+)?(?:updated|saved|noted|recorded|registered|logged|changed)|let me (?:update|save|note|record|register|log|change)|i(?:'ll| will) (?:update|save|record|register|log)|(?:updating|saving|recording|registering) (?:that|this|it|your|the)|while i (?:update|save|record|register)|(?:has|have) (?:now |just |also )?been (?:successfully )?(?:updated|saved|recorded|registered|logged|changed)|(?:is|are) now (?:registered|recorded|logged|saved)|(?:registered|recorded|logged) (?:in|on|into) (?:our|the) (?:system|records?|database))\b/i;
 
 export function isSaveClaim(sentence: string): boolean {
   return SAVE_CLAIM.test(sentence);
@@ -2135,6 +2181,35 @@ export function callerWordsInCall(messages: ChatMessage[]): string {
     .map((m) => String(m.content).replace(/^\(Said while the greeting was still playing[^)]*\)\s*/, ''))
     .join(' ');
 }
+
+/**
+ * A sentence that gives a reference number ("Your reference number is PS-20261201-001", "lambar shaidarka ita
+ * ce…") whose digits no tool issued on this call: the digits, or null. 1 Dec 2026, conversation check: before
+ * any report was created, the agent said "Your report has now been registered… your unique complaint reference
+ * number is PS-20261201-001"; the real report, created later, had another number.
+ */
+const REFERENCE_WORDS = /\b(reference|ref\.?|ticket (?:number|no)|complaint number|tracking (?:number|code)|lambar (?:shaida|koke|rajista|bin diddigi)\w*)\b/i;
+export function unissuedReference(sentence: string, issued: string, known = ''): string | null {
+  if (!REFERENCE_WORDS.test(sentence)) return null;
+  // Each number on its own ("4 8 2 1 3", "PS-20261201-001"): five digits or more, so a year or a day is not one.
+  const numbers = [...sentence.matchAll(/\d[\d\s-]*\d/g)].map((m) => m[0].replace(/\D+/g, '')).filter((d) => d.length >= 5);
+  const ok = `${issued} ${known}`.replace(/\D+/g, '');
+  return numbers.find((d) => !ok.includes(d)) ?? null;
+}
+
+/** What the tools returned on this call (reference numbers come from here, never from the model). */
+export function issuedText(messages: ChatMessage[]): string {
+  return messages
+    .filter((m) => m.role === 'tool')
+    .map((m) => String(m.content ?? ''))
+    .join(' ');
+}
+
+/** Told to the model when its reply gave a reference number no tool issued (never heard by the caller). */
+export const UNISSUED_REFERENCE_NOTE =
+  '[Note from the system, not the caller: your reply gave a reference number that the system did not issue, so it was not heard. ' +
+  'A report is registered, and has a reference, only when create-ticket (or request-callback) has run and returned one. ' +
+  'If the caller has confirmed the summary, call the tool now; otherwise read the summary back and ask them to confirm. Never make up a reference.]';
 
 /** Told to the model when its reply said what the caller wants although they never said it (never heard by the caller). */
 export const PRESUMED_PURPOSE_NOTE =
