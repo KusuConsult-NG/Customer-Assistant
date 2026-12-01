@@ -52,6 +52,13 @@ export const HOLD_LINES = [
   'Still here with you, just a few seconds.',
 ];
 
+/**
+ * Said when the caller has been silent for 12 s, twice; the third time the call
+ * says goodbye (owner-approved 1 Dec 2026). Fixed lines, never the model: on
+ * 1 Dec 2026 a caller who had said nothing was told what they were calling for.
+ */
+export const CHECK_IN_LINES = { en: 'Hello, are you still there? Please go ahead, I am listening.', ha: 'Sannu, kuna nan? Ina sauraro, ku ci gaba.', pcm: 'Hello, you still dey there? Abeg talk, I dey hear you.' } as const;
+
 /** Every English filler: recorded ahead of time, and never mistaken for a reply. */
 export const ALL_FILLERS = [...ACK_LINES, ...WARM_LINES, ...LOOKUP_LINES, ...HOLD_LINES];
 

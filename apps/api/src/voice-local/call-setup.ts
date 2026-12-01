@@ -61,7 +61,7 @@ export function scriptForCaller(template: string, status: string | undefined): s
 export const KNOWLEDGE_RULE =
   'For ANY question asking for information (Plateau State projects, ministries, officials, services, fees, dates, offices, events, or anything else the caller wants to know): ' +
   'Not for a greeting, a check on the line ("Hello, can you hear me?") or a question about you ("Am I talking to a robot?"): answer those yourself at once, without searching. ' +
-  '1. ALWAYS call search-knowledge first, unless the line has just given you its result for this question in a note. Always write the search-knowledge query in English (for example "Commissioner for Information"), even when the caller speaks Hausa or Pidgin — the knowledge base is indexed in English. ' +
+  '1. ALWAYS call search-knowledge first, unless the line has just given you its result for this question in a note. Always write the search-knowledge query in English (for example "road repair Jos South"), even when the caller speaks Hausa or Pidgin — the knowledge base is indexed in English. ' +
   '2. Answer ONLY from what it returns. Never add anything from your own knowledge, even if you think you know it. ' +
   '3. If it returns nothing that directly answers the specific question or office asked (for example, if the caller asked for one ministry or commissioner and the results only mention a different office), do NOT read an unrelated office or result — say plainly that you do not have that information and, in the SAME reply, offer to book a callback from a desk officer (request-callback). ' +
   'Never answer from memory, never guess, and never invent a name, figure, date or office.';
@@ -160,7 +160,10 @@ export function callSystemPrompt(
     `\nNever ask a question the caller has already answered in this call (if they said "for two weeks", do not ask when it started); skip that question and ask the next one.` +
     `\nWhenever you read a caller's location back to them, say ALL of it: community, ward and LGA ("So you are in Rantya, Gyel B ward, Jos South. Is that correct?"), using the value on file for any part they did not just give. Never read back only the part that changed.` +
     `\n${KNOWLEDGE_RULE}` +
-    `\nPhone audio can mishear Nigerian names or places (for example hearing "Plateau State" as "Black Estate"). If a phrase sounds garbled or unfamiliar to Plateau State, NEVER repeat it back as fact — politely ask the caller to repeat what they said.`
+    `\nPhone audio can mishear Nigerian names or places (for example hearing "Plateau State" as "Black Estate"). If a phrase sounds garbled or unfamiliar to Plateau State, NEVER repeat it back as fact — politely ask the caller to repeat what they said.` +
+    `\nIf you did not understand what the caller said, say so and ask them to repeat it. Never guess what they meant, and never suggest a topic, office or person they did not mention (1 Dec 2026: a caller's ward, misheard as two unclear words, was answered with a question about an office the caller never mentioned).` +
+    `\nWhen a caller spells a word letter by letter, use exactly their spelling.` +
+    `\nKeep replies short in Hausa and Pidgin exactly as in English: one or two sentences and one question. Asked what you are, answer in at most two short sentences.`
   );
 }
 

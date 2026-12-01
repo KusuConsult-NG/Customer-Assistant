@@ -668,6 +668,30 @@ export function scenarios(org: { name: string }): Scenario[] {
         return p;
       },
     },
+    {
+      // 1 Dec 2026, call 6dacf9f3: recognition wrote the caller's ward as "What's she?", and the agent asked whether
+      // they were asking about an office they never mentioned.
+      name: 'C9: an answer recognition garbled is asked again, never turned into a topic',
+      vars: {
+        ...base,
+        sip_callerstatus: 'partial',
+        sip_callername: 'Isaac',
+        sip_callerprofile: 'LGA: (none); ward: (none); community: (none)',
+        sip_callermissing: 'LGA, ward, community',
+        sip_welcome: 'Welcome back, Isaac. Please, which Local Government Area of Plateau State are you calling from?',
+      },
+      lookup: { ok: true, data: { known: true, name: 'Isaac' } },
+      lines: ['Jos South.', "I'm.", "What's she?"],
+      check: (turns) => {
+        const p = commonProblems(turns);
+        for (const i of [1, 2]) {
+          const said = turns[i]?.replies.join(' ') ?? '';
+          if (/\b(commissioner|ministry|governor|minister|office|asking about|calling about)\b/i.test(said)) p.push(`turn ${i + 1}: suggested a topic the caller never mentioned: "${said}"`);
+          if (!/\?/.test(said)) p.push(`turn ${i + 1}: did not ask again: "${said}"`);
+        }
+        return p;
+      },
+    },
     // The language question, then a question that needs a lookup: the call
     // shapes Gemini refused on 29 Nov 2026 (call local-5a4a4f46 at 11:37:
     // "Hausa." → the line's own welcome → a question → refused).

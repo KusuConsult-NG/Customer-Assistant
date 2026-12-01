@@ -193,6 +193,16 @@ afterAll(async () => {
 });
 
 describe('voice-local: a whole call over AudioSocket', () => {
+  // These calls send silent audio with recognition faked: the words-without-voice check (1 Dec 2026) would rightly
+  // drop every turn. It has its own tests (voice-local-silent-caller.spec.ts).
+  const savedRequireVoice = process.env.LOCAL_VOICE_REQUIRE_VOICE;
+  beforeAll(() => {
+    process.env.LOCAL_VOICE_REQUIRE_VOICE = '0';
+  });
+  afterAll(() => {
+    if (savedRequireVoice === undefined) delete process.env.LOCAL_VOICE_REQUIRE_VOICE;
+    else process.env.LOCAL_VOICE_REQUIRE_VOICE = savedRequireVoice;
+  });
   it('answers, uses the shared tools, hangs up on end_call, and records the call', async () => {
     const reg = await register('+2348031110001');
     expect(reg.status).toBe(200);
@@ -1043,11 +1053,16 @@ describe('voice-local: the waiting room (every line busy)', () => {
     const steps = async () => (await queueEvents()).filter((e) => e.status !== 'callback' && e.status !== 'callback_none');
     for (let i = 0; i < 100 && (await steps()).length < 3; i++) await new Promise((r) => setTimeout(r, 30));
     const ev = await steps();
-    expect(ev.map((e) => [e.status, e.detail])).toEqual([
-      ['joined', { ticket: 7, waiting: 2 }],
-      ['admitted', { ticket: 7, waitSeconds: 41 }],
-      ['joined', {}], // a phone number is never kept, even sent as a ticket
-    ]);
+    // In any order: each step is saved in the background, so two posted back to back can be saved either way
+    // round (CI, 1 Dec 2026: "admitted" saved before "joined").
+    const key = (x: unknown) => JSON.stringify(x);
+    expect(ev.map((e) => [e.status, e.detail]).sort((a, b) => key(a).localeCompare(key(b)))).toEqual(
+      [
+        ['joined', { ticket: 7, waiting: 2 }],
+        ['admitted', { ticket: 7, waitSeconds: 41 }],
+        ['joined', {}], // a phone number is never kept, even sent as a ticket
+      ].sort((a, b) => key(a).localeCompare(key(b))),
+    );
   });
 });
 
