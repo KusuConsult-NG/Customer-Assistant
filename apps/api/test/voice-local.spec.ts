@@ -193,6 +193,16 @@ afterAll(async () => {
 });
 
 describe('voice-local: a whole call over AudioSocket', () => {
+  // These calls send silent audio with recognition faked: the words-without-voice check (1 Dec 2026) would rightly
+  // drop every turn. It has its own tests (voice-local-silent-caller.spec.ts).
+  const savedRequireVoice = process.env.LOCAL_VOICE_REQUIRE_VOICE;
+  beforeAll(() => {
+    process.env.LOCAL_VOICE_REQUIRE_VOICE = '0';
+  });
+  afterAll(() => {
+    if (savedRequireVoice === undefined) delete process.env.LOCAL_VOICE_REQUIRE_VOICE;
+    else process.env.LOCAL_VOICE_REQUIRE_VOICE = savedRequireVoice;
+  });
   it('answers, uses the shared tools, hangs up on end_call, and records the call', async () => {
     const reg = await register('+2348031110001');
     expect(reg.status).toBe(200);

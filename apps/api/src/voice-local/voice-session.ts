@@ -1,6 +1,6 @@
 import { FRAME_BYTES, FRAME_MS } from './audiosocket';
 import { CallRecorder, forPlayback, rms, silence, toFrames } from './pcm';
-import { ALL_FILLERS, ALL_HAUSA_FILLERS, ALL_PIDGIN_FILLERS, ackPool, holdPool, isDistress, lookupPool, pickFiller, withoutEchoedAck } from './fillers';
+import { ALL_FILLERS, ALL_HAUSA_FILLERS, ALL_PIDGIN_FILLERS, ackPool, CHECK_IN_LINES, holdPool, isDistress, lookupPool, pickFiller, withoutEchoedAck } from './fillers';
 import { SentenceSplitter, type ChatMessage, type LlmEvent, type LlmUsage, type OnUsage, type ToolCall } from './llm';
 import type { CachedSpeech } from './tts';
 import type { HausaTurnTranscriber, SttEvents, SttFactory, SttLanguage, SttStream } from './stt';
@@ -397,6 +397,8 @@ export class VoiceSession {
   readonly transcript: TranscriptTurn[] = [];
   private callerFrames = 0;
   private callerVoiceFrames = 0;
+  /** Frames loud enough to be speech since the last caller turn was taken (words without voice are not a turn). */
+  private voiceFramesSinceTurn = 0;
   private callerPeak = 0;
   private interims = 0;
   private finals = 0;
@@ -693,7 +695,10 @@ export class VoiceSession {
     this.recorder.add('caller', this.callerIndex, frame);
     const level = rms(frame);
     this.callerFrames++;
-    if (level > CALLER_VOICE_RMS) this.callerVoiceFrames++;
+    if (level > CALLER_VOICE_RMS) {
+      this.callerVoiceFrames++;
+      this.voiceFramesSinceTurn++;
+    }
     if (level > this.callerPeak) this.callerPeak = level;
     this.recentLevel = this.recentLevel * 0.7 + level * 0.3;
     if (level > BARGE_IN_RMS) {
@@ -882,6 +887,16 @@ export class VoiceSession {
     const signal = this.endSignal;
     this.endSignal = null;
     if (!said || this.outcome) return;
+    // Words, but no voice behind them: the line's audio arrived and none of it since the last turn was
+    // loud enough to be speech. Recognition wrote them from noise or silence; they are not the caller's.
+    const voiced = this.voiceFramesSinceTurn;
+    this.voiceFramesSinceTurn = 0;
+    if (requireVoiceForWords() && this.callerFrames >= MIN_AUDIO_FRAMES_TO_JUDGE && voiced < MIN_VOICE_FRAMES) {
+      this.heard = [];
+      this.turnAudio = [];
+      this.deps.log('voice_local_words_without_voice', { words: said.split(/\s+/).length, voiced_ms: voiced * FRAME_MS });
+      return;
+    }
     this.committedBy = signal;
     this.heard = [];
     this.nudges = 0;
@@ -1227,15 +1242,35 @@ export class VoiceSession {
     if (this.now() - this.lastActivity >= SILENCE_NUDGE_MS && this.nudges < 3) {
       this.nudges++;
       this.lastActivity = this.now();
-      // Told as a note, not as words the caller said, so the model asks
-      // whether they are still there (twice) and then says goodbye.
-      this.messages.push({
-        role: 'user',
-        content: `[No reply from the caller for ${Math.round(SILENCE_NUDGE_MS / 1000)} seconds (check ${this.nudges}). They have not spoken.]`,
-      });
-      this.turnUserMessage = -1; // a note, not the caller's words: nothing to join a continuation to
-      this.turnUserTranscript = -1;
-      void this.respond();
+      // Fixed, approved lines, never the model (1 Dec 2026: asked to reply to a
+      // silent caller, the model told one what they were calling for). Twice
+      // "are you still there?", then goodbye.
+      const lang = this.activeLanguage;
+      const line = this.nudges < 3 ? CHECK_IN_LINES[lang] : farewellFor(lang);
+      this.deps.log('voice_local_silence_check', { check: this.nudges, language: lang });
+      void this.speakFixed(line, this.nudges >= 3);
+    }
+  }
+
+  /** A fixed line in the call's language, recorded in the history and the call record; `thenEnd` ends the call after it. */
+  private async speakFixed(text: string, thenEnd = false): Promise<void> {
+    this.messages.push({ role: 'assistant', content: text });
+    this.transcript.push({ role: 'agent', message: text, atSecs: this.secs() });
+    try {
+      const parts = clipSentences(text);
+      for (let i = 0; i < parts.length; i++) {
+        const r = await this.activeVoice().speak(pronounced(parts[i], undefined, this.activeLanguage), { personal: this.setup.personal });
+        if (this.outcome) return;
+        if (i > 0) this.enqueue(silence(this.sentenceGapMs()));
+        this.enqueue(forPlayback(r.audio));
+      }
+    } catch (err: any) {
+      if (!thenEnd) return this.fail(`speech: ${err?.message ?? err}`);
+    }
+    this.lastActivity = this.now();
+    if (thenEnd && !this.outcome) {
+      await this.drain();
+      void this.finish('completed');
     }
   }
 
@@ -1259,6 +1294,7 @@ export class VoiceSession {
     // What this reply's searches returned: the only facts its answer may state.
     let searchText = '';
     let factCorrected = false;
+    let purposeCorrected = false;
     // A reply restarted because the caller carried on keeps what this turn's searches returned (30 Nov 2026: after a
     // restart, the right Commissioner was held as "not searched" though two searches had run, and the caller waited 24 s).
     const earlier = searchesSince(this.messages, this.turnUserMessage);
@@ -1307,6 +1343,8 @@ export class VoiceSession {
         const held: string[] = [];
         const heldOffice: string[] = [];
         const heldFacts: string[] = [];
+        const heldPurpose: string[] = [];
+        const callerWords = callerWordsInCall(this.messages);
         // Once an answer naming an office-holder is held (said before searching), the rest of the response is not spoken either: on 30 Nov
         // 2026 the answer was held (named before the search) while what came after it ("She also
         // oversees Tourism…", "Is there anything else…?") was spoken, BEFORE the answer.
@@ -1328,7 +1366,12 @@ export class VoiceSession {
             return;
           }
           const extra = searched ? unbackedHolder(sentence, searchText) ?? unbackedFacts(sentence, searchText, earlier) : null;
-          if (!searched && isOfficeClaim(sentence)) {
+          const invented = presumedPurpose(sentence, callerWords);
+          if (invented) {
+            heldPurpose.push(sentence);
+            holdRest = true;
+            this.deps.log('voice_local_presumed_purpose', { words: invented.slice(0, 6) });
+          } else if (!searched && isOfficeClaim(sentence)) {
             heldOffice.push(sentence);
             holdRest = true;
           } else if (extra) {
@@ -1398,6 +1441,12 @@ export class VoiceSession {
           searched = true;
           const ids = new Set(calls.filter((c) => c.function.name === 'search-knowledge').map((c) => c.id));
           for (const m of this.messages) if (m.role === 'tool' && ids.has((m as any).tool_call_id)) searchText += ` ${String(m.content ?? '')}`;
+        }
+        if (heldPurpose.length && !told() && !purposeCorrected && !calls.length && !abort.signal.aborted) {
+          // Never heard: what the caller wants, which they never said. Once per reply, the model asks instead.
+          purposeCorrected = true;
+          this.messages.push({ role: 'user', content: PRESUMED_PURPOSE_NOTE });
+          continue;
         }
         if (heldFacts.length && !told() && !factCorrected && !calls.length && !abort.signal.aborted) {
           // Nothing of the answer was said: once per reply, the model answers again from the result.
@@ -1582,7 +1631,7 @@ export class VoiceSession {
         allOk = false;
         continue;
       }
-      const guard = readBackGuard(call.function.name, args, agentWordsBeforeCaller(this.messages), lastCallerWords(this.messages));
+      const guard = readBackGuard(call.function.name, args, agentWordsBeforeCaller(this.messages), lastCallerWords(this.messages), callerWordsInCall(this.messages));
       if (guard.note) {
         this.deps.log('voice_local_readback_required', { tool: call.function.name });
         allOk = false;
@@ -2027,6 +2076,71 @@ export function unbackedHolder(sentence: string, result: string): string[] | nul
   return missing.length ? missing : null;
 }
 
+/** Since the last caller turn, at least this much speech-level sound (5 frames, 100 ms) for words to count. */
+export const MIN_VOICE_FRAMES = 5;
+/** Judged only once the line's audio is arriving (1 s): no audio at all is a different fault, logged elsewhere. */
+const MIN_AUDIO_FRAMES_TO_JUDGE = 50;
+/** LOCAL_VOICE_REQUIRE_VOICE=0 turns the words-without-voice check off. */
+export function requireVoiceForWords(): boolean {
+  return !/^(0|off|false|no)$/i.test(process.env.LOCAL_VOICE_REQUIRE_VOICE?.trim() ?? '');
+}
+
+/**
+ * A sentence that tells the caller, or asks them, what they want or are calling
+ * about ("You are asking about…", "Are you asking about…?", "Kana tambaya game
+ * da…", "You dey ask about…"), naming things the caller never said: the words
+ * the caller never said, or null. 1 Dec 2026, call 6dacf9f3: recognition wrote
+ * a caller's ward as "What's she?", and the agent asked "are you asking about
+ * the current Commissioner for Information…?". Offers ("Do you want me to
+ * arrange a callback?", "If you want to report…") are not claims.
+ */
+const PURPOSE = new RegExp(
+  [
+    "\\byou(?:'re| are)? (?:asking|calling (?:about|for|to ask|to report|regarding)|enquiring|inquiring|requesting|looking for|trying to find)\\b",
+    "\\b(?:did|do) you mean (?:the|a|an)\\b",
+    "(?<!\\b(?:if|when|whenever|whether|let me know if) )\\byou (?:want|wanted|would like) to (?:know|ask|find out|report|enquire|inquire)\\b",
+    "\\byour (?:question|enquiry|inquiry|request|complaint|report|call) (?:is |was )?(?:about|regarding|concerning|on)\\b",
+    "\\b(?:kana|kina|kuna|kake|kike|kuke) (?:tambaya|son sani|neman|kira game|bukatar)\\b",
+    "\\btambayar(?:ka|ki|ku) (?:ta|game)\\b",
+    "\\byou (?:dey|don) (?:ask|call|find|look for|report)\\b",
+    "\\byou wan know\\b",
+  ].join('|'),
+  'i',
+);
+const PURPOSE_STOP = new Set(
+  ('about regarding concerning asking calling enquiring inquiring requesting reporting looking trying want wanted would like know find ' +
+    'question enquiry inquiry request complaint report call that this what which with from your their there here today please thank thanks ' +
+    'plateau state government centre center contact citizen tambaya game kana kina kuna kake kike kuke neman just clarify mean something else sorry ' +
+    'bukatar sani wannan jihar filato gwamnatin dey wetin abeg make know').split(' '),
+);
+export function presumedPurpose(sentence: string, callerWords: string): string[] | null {
+  const t = sentence.trim();
+  if (!t || !PURPOSE.test(t)) return null;
+  const heard = new Set(callerWords.toLowerCase().split(/[^\p{L}\p{N}']+/u).filter(Boolean));
+  const content = t
+    .toLowerCase()
+    .split(/[^\p{L}\p{N}']+/u)
+    .filter((w) => w.length >= 4 && !PURPOSE_STOP.has(w));
+  // Nothing named ("I understand you want to report something"): nothing invented.
+  if (!content.length) return null;
+  const missing = content.filter((w) => !heard.has(w) && !heard.has(w.replace(/s$/, '')));
+  // Something the caller said is in it: it restates them. Invented only when none of it was theirs.
+  return missing.length === content.length ? missing : null;
+}
+
+/** Everything the caller has said on this call (their own words, not the line's notes). */
+export function callerWordsInCall(messages: ChatMessage[]): string {
+  return messages
+    .filter((m) => m.role === 'user' && typeof m.content === 'string' && !m.content.trim().startsWith('['))
+    .map((m) => String(m.content).replace(/^\(Said while the greeting was still playing[^)]*\)\s*/, ''))
+    .join(' ');
+}
+
+/** Told to the model when its reply said what the caller wants although they never said it (never heard by the caller). */
+export const PRESUMED_PURPOSE_NOTE =
+  '[Note from the system, not the caller: your reply said what the caller wants or is calling about, but the caller has not said that, so it was not heard. ' +
+  'Never guess why someone is calling. Ask them, in one short question, how you can help.]';
+
 /** Told to the model when every sentence of its answer added facts the search did not return (never heard by the caller). */
 export const UNBACKED_FACT_NOTE =
   '[Note from the system, not the caller: your last reply added facts that the search result does not contain, so the caller did not hear it. ' +
@@ -2407,6 +2521,7 @@ export function readBackGuard(
   args: Record<string, any>,
   agentSaid: string,
   callerSaid: string,
+  callerEarlier = '',
 ): { args: Record<string, any>; note?: string } {
   const yes = (v: unknown) => /^(true|yes)$/i.test(String(v ?? ''));
   const saidNo = isCallerRefusal(callerSaid);
@@ -2436,6 +2551,15 @@ export function readBackGuard(
   // A name is saved only once the caller has heard it read back (conversation check, 1 Dec 2026: gpt-4.1
   // saved "Joy Sunday" straight from the caller's words in 3 of 3 runs of C8; phone recognition turns
   // "Joy Sunday" into "Jos Andy"). The reply the caller answered must contain the whole name.
+  // A name the caller spelled is saved as spelled (1 Dec 2026, call 1c7b269a: "d a t o n g" saved as "Dattong").
+  const spelled = typeof out.fullName === 'string' ? lastSpelledWord(callerEarlier) : null;
+  // Only a spelling of THIS name (within two letters of one of its words): a community spelled earlier is not it.
+  const words = typeof out.fullName === 'string' ? nameWords(out.fullName) : [];
+  if (tool === 'update-caller-profile' && spelled && !words.includes(spelled) && words.some((w) => editDistance(w, spelled) <= 2)) {
+    const { fullName: n, ...rest } = out;
+    out = rest;
+    notes.push(`The name was NOT saved: the caller spelled it "${spelled.split('').join(' ')}", and "${String(n).trim()}" is not spelled that way. Use their spelling ("${spelled[0].toUpperCase()}${spelled.slice(1)}"), read the name back, wait for a yes, then save it.`);
+  }
   if (tool === 'update-caller-profile' && typeof out.fullName === 'string' && out.fullName.trim()) {
     if (!nameReadBack(out.fullName, agentSaid) || saidNo) {
       const { fullName: n, ...rest } = out;
@@ -2463,6 +2587,32 @@ export function readBackGuard(
     }
   }
   return notes.length ? { args, note: notes.join(' ') } : { args };
+}
+
+/** Letters to add, drop or change to turn `a` into `b`. */
+export function editDistance(a: string, b: string): number {
+  const d = Array.from({ length: a.length + 1 }, (_, i) => [i, ...Array(b.length).fill(0)]);
+  for (let j = 1; j <= b.length; j++) d[0][j] = j;
+  for (let i = 1; i <= a.length; i++)
+    for (let j = 1; j <= b.length; j++) d[i][j] = Math.min(d[i - 1][j] + 1, d[i][j - 1] + 1, d[i - 1][j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+  return d[a.length][b.length];
+}
+
+/** The words of a name, lower case. */
+export function nameWords(name: string): string[] {
+  return name.toLowerCase().replace(/[^\p{L}\p{N}' -]+/gu, ' ').split(/[\s-]+/).filter((w) => w.length >= 2);
+}
+
+/**
+ * The last word the caller spelled letter by letter in `said` ("That's d a t o n g", "D-A-T-O-N-G",
+ * "d. a. t. o. n. g."), lower case: three letters or more. Null when they spelled none.
+ */
+export function lastSpelledWord(said: string): string | null {
+  const runs = [...said.matchAll(/(?:^|[\s,:])((?:\p{L}[\s.,-]+){2,}\p{L})(?=$|[\s.,!?])/gu)]
+    .map((m) => m[1])
+    .filter((r) => r.split(/[\s.,-]+/).every((x) => x.length === 1));
+  if (!runs.length) return null;
+  return runs[runs.length - 1].replace(/[\s.,-]+/g, '').toLowerCase();
 }
 
 /** Every word of `name` is in what the agent said (any case, punctuation and titles aside). */

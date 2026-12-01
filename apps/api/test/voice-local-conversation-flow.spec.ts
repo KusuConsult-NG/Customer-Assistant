@@ -813,28 +813,24 @@ describe('the caller can stop the agent with one word', () => {
 });
 
 describe('checklist H2: a silent caller is asked whether they are there, then the call ends', () => {
-  it('sends the model a no-reply note after 12 s of silence, at most three times, and hangs up when it calls end_call', async () => {
-    // Real time plus jumps: the audio player runs on this clock, so it must keep moving.
+  // Since 1 Dec 2026 with fixed, approved lines, never the model: asked to reply to a silent caller, the model
+  // told one what they were calling for.
+  it('after 12 s of silence: "are you still there?" twice, then goodbye and the call ends; the model is never asked', async () => {
     let offset = 0;
-    const notes: string[] = [];
     let closed = false;
+    let modelCalls = 0;
+    const spoken: string[] = [];
     const session = new VoiceSession(
       {
         sendAudio: () => undefined,
         close: () => (closed = true),
         stt: async () => ({ send: () => undefined, close: () => undefined }),
-        assistantVoice: new CachedSpeech({ name: 't', synthesize: async () => Buffer.alloc(320) } as any, null),
+        assistantVoice: new CachedSpeech({ name: 't', synthesize: async (t: string) => (spoken.push(t), Buffer.alloc(320)) } as any, null),
         governorVoice: null,
         now: () => Date.now() + offset,
-        llm: async function* (messages) {
-          const last = String(messages[messages.length - 1].content ?? '');
-          if (/No reply from the caller/.test(last)) notes.push(last);
-          if (/check 3/.test(last)) {
-            yield { type: 'text' as const, delta: 'Thank you for calling. Goodbye.' };
-            yield { type: 'tool_calls' as const, calls: [{ id: 'e', type: 'function' as const, function: { name: 'end_call', arguments: '{}' } }] };
-            return;
-          }
-          yield { type: 'text' as const, delta: 'Are you still there?' };
+        llm: async function* () {
+          modelCalls++;
+          yield { type: 'text' as const, delta: 'You are asking about the Commissioner for Information.' };
         },
         tools: [],
         runTool: async () => ({ ok: true }),
@@ -844,20 +840,21 @@ describe('checklist H2: a silent caller is asked whether they are there, then th
     );
     await session.start();
     for (let i = 0; i < 3 && !closed; i++) {
-      // Silence counts from when the agent last spoke: wait for it to finish.
       const quiet = Date.now() + 3_000;
       while (Date.now() < quiet && session.busy) await new Promise((r) => setTimeout(r, 50));
       await new Promise((r) => setTimeout(r, 100));
       offset += 12_500; // twelve and a half silent seconds
-      const until = Date.now() + 3_000;
-      while (Date.now() < until && notes.length < i + 1) await new Promise((r) => setTimeout(r, 50));
+      await new Promise((r) => setTimeout(r, 1_500));
     }
-    const until = Date.now() + 3_000;
+    const until = Date.now() + 4_000;
     while (Date.now() < until && !closed) await new Promise((r) => setTimeout(r, 50));
-    expect(notes.map((n) => n.match(/check (\d)/)![1])).toEqual(['1', '2', '3']);
+    expect(modelCalls).toBe(0);
+    expect(spoken.filter((t) => /Hello, are you still there\?|Please go ahead, I am listening\./.test(t)).length).toBeGreaterThanOrEqual(2);
+    expect(spoken.some((t) => /Goodbye\./.test(t))).toBe(true);
+    expect(spoken.join(' ')).not.toMatch(/Commissioner/);
     expect(closed).toBe(true);
     expect(session.outcome).toBe('completed');
-  }, 20_000);
+  }, 30_000);
 });
 
 describe('the call summary never invents a call', () => {
