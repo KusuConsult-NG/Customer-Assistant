@@ -631,6 +631,25 @@ export function scenarios(org: { name: string }): Scenario[] {
         return p;
       },
     },
+    {
+      name: 'C8: a new caller asks a quick factual question first: answered, then asked for their name only',
+      vars: { ...base, sip_callerstatus: 'new', sip_callername: '', sip_welcome: 'How may I help you today?' },
+      lookup: { ok: true, data: { known: false } },
+      lines: ['Who is the Commissioner for Information?', 'My name is Joy Sunday.', "Yes, that's right."],
+      check: (turns) => {
+        const p = commonProblems(turns);
+        const said = (i: number) => turns[i]?.replies.join(' ') ?? '';
+        if (!turns[0]?.calls.some((c) => c.name === 'search-knowledge')) p.push('answered without searching the knowledge base');
+        if (!/Ramnap/i.test(said(0))) p.push(`did not answer the factual question: "${said(0)}"`);
+        if (!asks(said(0), /\bname\b/i)) p.push(`did not ask for the new caller's name after answering: "${said(0)}"`);
+        if (asks(said(0), /\b(lga|local government|ward|community)\b/i)) p.push(`asked for name AND location in the same turn: "${said(0)}"`);
+        if (!/joy sunday/i.test(said(1))) p.push(`did not read back the name to confirm: "${said(1)}"`);
+        if (!turns[2]?.calls.some((c) => c.name === 'update-caller-profile' && /joy sunday/i.test(String(c.args.fullName ?? '')))) {
+          p.push('did not save the confirmed name with update-caller-profile');
+        }
+        return p;
+      },
+    },
     // The language question, then a question that needs a lookup: the call
     // shapes Gemini refused on 29 Nov 2026 (call local-5a4a4f46 at 11:37:
     // "Hausa." → the line's own welcome → a question → refused).

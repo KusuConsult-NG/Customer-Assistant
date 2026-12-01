@@ -80,6 +80,34 @@ describe('conversation check: the checker itself', () => {
     expect(asksInSentence('However, providing your name may help. Which LGA?', /your name/)).toBe(false);
   });
 
+  it('C8: passes a model that answers a factual question and asks only for the name; fails one that asks name + LGA together or skips the name', async () => {
+    const c8 = byName(/^C8:/);
+    const good = async function* (messages: ChatMessage[]): AsyncGenerator<LlmEvent> {
+      const last = messages[messages.length - 1];
+      const said = String([...messages].reverse().find((m) => m.role === 'user')?.content ?? '');
+      if (last.role === 'tool' && /Ramnap/.test(String(last.content))) {
+        return void (yield { type: 'text', delta: 'The Commissioner for Information is Right Honourable Joyce Lohya Ramnap, M N I. May I kindly know your full name?' });
+      }
+      if (last.role === 'tool') return void (yield { type: 'text', delta: 'Thank you, Joy Sunday. Which Local Government Area of Plateau State are you calling from?' });
+      if (/Commissioner for Information/.test(said)) return void (yield call('search-knowledge', { query: 'Commissioner for Information' }));
+      if (/Joy Sunday/.test(said)) return void (yield { type: 'text', delta: 'Just to be sure I have your name right, is it Joy Sunday?' });
+      if (/that's right/.test(said)) return void (yield call('update-caller-profile', { fullName: 'Joy Sunday' }));
+      yield { type: 'text', delta: 'Okay.' };
+    };
+    expect(c8.check(await runScenario(org, persona, c8, good as any, { settleMs: 300 }))).toEqual([]);
+
+    const twoQuestions = async function* (messages: ChatMessage[]): AsyncGenerator<LlmEvent> {
+      const last = messages[messages.length - 1];
+      const said = String([...messages].reverse().find((m) => m.role === 'user')?.content ?? '');
+      if (last.role === 'tool' && /Ramnap/.test(String(last.content))) {
+        return void (yield { type: 'text', delta: 'The Commissioner for Information is Right Honourable Joyce Lohya Ramnap, M N I. May I know your full name and LGA?' });
+      }
+      if (/Commissioner for Information/.test(said)) return void (yield call('search-knowledge', { query: 'Commissioner for Information' }));
+      yield { type: 'text', delta: 'Thank you.' };
+    };
+    expect(c8.check(await runScenario(org, persona, c8, twoQuestions as any, { settleMs: 300 })).join('\n')).toMatch(/asked for name AND location in the same turn/);
+  });
+
   it('the language scenarios: Hausa, Pidgin and English choices, each followed by a lookup, are in the quick pre-deploy check', async () => {
     const quick = scenarios(org).filter((x) => x.smoke).map((x) => x.name);
     expect(quick).toEqual([
