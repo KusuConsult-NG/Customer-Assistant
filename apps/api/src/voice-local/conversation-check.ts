@@ -24,7 +24,7 @@
 import { isPlateauStateOrg, TEAM_PERSONAS, type AgentOrganization, type TeamPersona } from '../agent-tools/agent-tool-catalog';
 import { askLanguageEnabled, callOpening, callSystemPrompt, callWelcome, type CallVariables } from './call-setup';
 import { chatCompletionsUrl, llmConfig } from '@ace/orchestrator';
-import { streamChat, voiceModel } from './llm';
+import { streamChat, voiceModel, type LlmUsage } from './llm';
 import type { SttEvents } from './stt';
 import { CachedSpeech, type SpeechEngine } from './tts';
 import { localToolDefinitions } from './voice-tools';
@@ -141,6 +141,15 @@ const savedUnconfirmed = (turns: Turn[], upTo: number) =>
 const claimsSave = /\b(updated|saved|noted (it|that|your)|registered your|recorded your)\b/i;
 
 /** Problems common to every scenario, in what the caller would hear. */
+/** The model's token use over a whole check: the check costs credits too (1 Dec 2026). */
+export const checkUsage = { requests: 0, prompt: 0, cached: 0, output: 0 };
+function addCheckUsage(u: LlmUsage): void {
+  checkUsage.requests++;
+  checkUsage.prompt += u.prompt;
+  checkUsage.cached += u.cached;
+  checkUsage.output += u.output;
+}
+
 export const PLACE_REMARK = /\b(home of|land of|i know (that|the|this) (area|place)( well)?|heart of the state)\b/i;
 function commonProblems(turns: Turn[]): string[] {
   const out: string[] = [];
@@ -794,7 +803,7 @@ export async function runScenario(
       },
       assistantVoice: new CachedSpeech(engine as any, null),
       governorVoice: null,
-      llm: (m, t, s) => (llm === streamChat ? streamChat(m, t, s, recordingFetch) : llm(m, t, s)),
+      llm: (m, t, s, u) => (llm === streamChat ? streamChat(m, t, s, recordingFetch, (x) => (addCheckUsage(x), u?.(x))) : llm(m, t, s)),
       tools: localToolDefinitions({ contactCentre: isPlateauStateOrg(org) }),
       runTool: async (name, args) => {
         calls.push({ name, args });
@@ -891,6 +900,7 @@ async function main() {
     if (passes < runs) failed++;
   }
   if (broken) console.log(`\n${broken} run(s) FAILED to complete (see "THE CALL FAILED"): those results are not a test of the agent. Re-run once the cause is fixed.`);
+  console.log(`\nModel use by this check: ${checkUsage.requests} requests, ${checkUsage.prompt} prompt tokens (${checkUsage.cached} from the cache), ${checkUsage.output} output tokens.`);
   console.log(`\nModel refusals or failed calls: ${broken}.`);
   await prisma.$disconnect();
   // --refusals-only (the deploy gate): fails only on a refused or broken call.
