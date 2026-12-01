@@ -471,6 +471,19 @@ describe('review of #183 (30 Nov 2026)', () => {
       ['Ina son in yi magana da Turanci', 'ha', 'en'],
       ['Turanci don Allah', 'ha', 'en'],
       ['Ka yi magana da Hausa', 'en', 'ha'],
+      // 1 Dec 2026: the caller said "PICTDA"; recognition heard "Pidgin. Pidgin. Pigga. Plateau
+      // said ICT Development Agency." The first clause is only a language name, so the call switched
+      // to Pidgin mid-answer. A bare name is a request only when the WHOLE utterance is one.
+      ['Pidgin. Pidgin. Pigga. Plateau said ICT Development Agency.', 'en', null],
+      ['Pidgin. Plateau ICT agency.', 'en', null],
+      ['Where is the DG of Pidgin?', 'en', null],
+      ['Hausa. The road in Bokkos is bad.', 'en', null],
+      // ...while a bare choice, said alone or with only small words, still counts.
+      ['Pidgin. Pidgin.', 'en', 'pcm'],
+      ['English. Okay.', 'pcm', 'en'],
+      ['Yes, Hausa please.', 'en', 'ha'],
+      // A request with a verb counts whatever else is said.
+      ['Switch to Pidgin, I want to ask about PICTDA.', 'en', 'pcm'],
     ];
     for (const [said, current, want] of cases) expect({ said, got: midCallLanguageSwitch(said, current) }).toEqual({ said, got: want });
   });
