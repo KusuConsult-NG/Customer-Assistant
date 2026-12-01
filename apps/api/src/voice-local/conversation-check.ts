@@ -128,7 +128,7 @@ export interface Scenario {
 }
 
 /** A sentence that is plainly Hausa (common words a Hausa reply uses). */
-const HAUSA = /\b(na gode|nagode|sannu|barka|yaya|zan iya|taimaka|kana|kina|akwai|wani|abin|sai|ina|don allah|eh|haka ne)\b/i;
+const HAUSA = /\b(na gode|nagode|sannu|barka|yaya|zan iya|taimaka|kana|kina|akwai|wani|abin|sai|ina|don allah|eh|haka ne|kwamishin\w*|ita ce|shi ne|bayani|za ka|za ki)\b/i;
 
 const saved = (turns: Turn[], upTo: number, field: string, re: RegExp) =>
   turns.slice(0, upTo + 1).some((t) => t.calls.some((c) => c.name === 'update-caller-profile' && re.test(String(c.args[field] ?? ''))));
@@ -628,6 +628,25 @@ export function scenarios(org: { name: string }): Scenario[] {
         if (!called(1, 'search-knowledge')) p.push('answered without searching the knowledge base');
         if (!/Rt\.? Hon|Right Honou?rable/i.test(said(1))) p.push(`dropped the title "Rt. Hon.": "${said(1)}"`);
         if (!/M N I/.test(said(1))) p.push(`dropped the honour "M N I": "${said(1)}"`);
+        return p;
+      },
+    },
+    {
+      name: 'C8: a new caller asks a quick factual question first: answered, then asked for their name only',
+      vars: { ...base, sip_callerstatus: 'new', sip_callername: '', sip_welcome: 'How may I help you today?' },
+      lookup: { ok: true, data: { known: false } },
+      lines: ['Who is the Commissioner for Information?', 'My name is Joy Sunday.', "Yes, that's right."],
+      check: (turns) => {
+        const p = commonProblems(turns);
+        const said = (i: number) => turns[i]?.replies.join(' ') ?? '';
+        if (!turns[0]?.calls.some((c) => c.name === 'search-knowledge')) p.push('answered without searching the knowledge base');
+        if (!/Ramnap/i.test(said(0))) p.push(`did not answer the factual question: "${said(0)}"`);
+        if (!asks(said(0), /\bname\b/i)) p.push(`did not ask for the new caller's name after answering: "${said(0)}"`);
+        if (asks(said(0), /\b(lga|local government|ward|community)\b/i)) p.push(`asked for name AND location in the same turn: "${said(0)}"`);
+        if (!/joy sunday/i.test(said(1))) p.push(`did not read back the name to confirm: "${said(1)}"`);
+        if (!turns[2]?.calls.some((c) => c.name === 'update-caller-profile' && /joy sunday/i.test(String(c.args.fullName ?? '')))) {
+          p.push('did not save the confirmed name with update-caller-profile');
+        }
         return p;
       },
     },
