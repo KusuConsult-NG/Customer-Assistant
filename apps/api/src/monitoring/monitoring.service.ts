@@ -5,6 +5,8 @@ import { ProviderHealthService, type ProviderCheck } from '../diagnostics/provid
 import { LocalVoiceService } from '../voice-local/local-voice.service';
 import { spitchCircuitState, spitchUsage, type SpitchUsage } from '../voice-local/tts';
 import { storageRoot } from '../common/object-storage';
+import { voiceModel } from '../voice-local/llm';
+import { localSttModel } from '../voice-local/stt';
 
 /**
  * The system health page: one answer to "is the contact centre working, and
@@ -126,7 +128,19 @@ export interface HealthSnapshot {
   now: Date;
   external: { last: { at: Date; status: string; detail: any } | null; checks24h: number; failed24h: number };
   providers: ProviderCheck[];
-  voice: { enabled: boolean; ready: boolean; missing: string[]; spitchCircuitOpen: boolean; spitch?: SpitchUsage };
+  voice: {
+    enabled: boolean;
+    ready: boolean;
+    missing: string[];
+    spitchCircuitOpen: boolean;
+    spitch?: SpitchUsage;
+    /**
+     * What the line actually runs with, read from this server's settings. On
+     * 2 Dec 2026 production held 20 calls and gpt-4.1 while AGENTS.md said 30
+     * and gpt-4o: shown here so the difference is visible, not found by an audit.
+     */
+    config?: { maxCalls: number; model: string; recognition: string };
+  };
   phone: { callsToday: number; failoversLastHour: number; failovers24h: Array<{ reason: string; count: number }>; lastFailover: { at: Date; reason: string } | null };
   queue: QueueSummary;
   backup: { last: { at: Date; status: string; detail: any } | null };
@@ -179,6 +193,16 @@ export function alertsFor(s: HealthSnapshot): Alert[] {
     out.push({ id: `provider-${p.id}`, severity: ['openai', 'spitch', 'deepgram'].includes(p.id) ? 'critical' : 'warning', title: `${p.label}: not working`, detail: `${p.detail} ${p.consequence}`.trim() });
   }
 
+  // The model's credit ran out (1 Dec 2026: calls went to the backup line, and nobody was told).
+  const noCredit = s.phone.failovers24h.find((f) => f.reason === 'openai_no_credit');
+  if (noCredit) {
+    out.push({
+      id: 'model-credit',
+      severity: 'critical',
+      title: `The language model's credit ran out (${noCredit.count} call${noCredit.count === 1 ? '' : 's'} sent to the backup line in 24 h)`,
+      detail: 'Top up the model account (or raise its spending limit) now: every call fails over until it has credit. Then set a billing alert at the provider (USER_ACTIONS_REQUIRED.md, Action 8).',
+    });
+  }
   if (s.phone.failoversLastHour >= ALERTS.failoversPerHour) {
     const top = s.phone.failovers24h[0];
     out.push({ id: 'failovers', severity: 'critical', title: `${s.phone.failoversLastHour} calls went to the backup line in the last hour`, detail: top ? `Most common reason today: ${top.reason} (${top.count}).` : '' });
@@ -269,7 +293,14 @@ export class MonitoringService {
       now,
       external: { last: lastExternal ? { at: lastExternal.createdAt, status: lastExternal.status, detail: lastExternal.detail } : null, checks24h, failed24h },
       providers: providerReport.providers,
-      voice: { enabled: r.enabled, ready: r.ready, missing: r.missing, spitchCircuitOpen: spitchCircuitState().open, spitch: spitchUsage(now.getTime()) },
+      voice: {
+        enabled: r.enabled,
+        ready: r.ready,
+        missing: r.missing,
+        spitchCircuitOpen: spitchCircuitState().open,
+        spitch: spitchUsage(now.getTime()),
+        config: { maxCalls: Number(process.env.LOCAL_VOICE_MAX_CALLS || 30), model: voiceModel(), recognition: localSttModel() },
+      },
       phone: {
         callsToday,
         failoversLastHour,
@@ -293,6 +324,26 @@ export class MonitoringService {
       ...s,
       external: { ...s.external, uptime24hPercent: s.external.checks24h ? Math.round(((s.external.checks24h - s.external.failed24h) / s.external.checks24h) * 1000) / 10 : null },
     };
+  }
+
+  /**
+   * This server's own alerts, for the monitor OUTSIDE it (MONITOR_TOKEN): the
+   * same list as the System Health page (alertsFor), so disk, backups, model
+   * credit, fail-overs and call quality reach the GitHub alert issue from one
+   * definition. Ids, severities and titles only (titles carry counts, never a
+   * caller). The monitor's own "external-*" alerts are left out: it cannot
+   * usefully report its own silence to itself.
+   */
+  async monitorAlerts(): Promise<{ overall: 'ok' | 'warning' | 'critical'; alerts: Array<{ id: string; severity: Alert['severity']; title: string }> }> {
+    const slug = process.env.LOCAL_VOICE_ORGANIZATION_SLUG?.trim();
+    const org = slug ? await prisma.organization.findUnique({ where: { slug }, select: { id: true } }) : null;
+    if (!org) {
+      return { overall: 'warning', alerts: [{ id: 'monitor-no-agency', severity: 'warning', title: 'LOCAL_VOICE_ORGANIZATION_SLUG does not name an agency, so the server cannot check itself for the monitor' }] };
+    }
+    const alerts = alertsFor(await this.snapshot(org.id))
+      .filter((a) => !a.id.startsWith('external-'))
+      .map(({ id, severity, title }) => ({ id, severity, title }));
+    return { overall: alerts.some((a) => a.severity === 'critical') ? 'critical' : alerts.length ? 'warning' : 'ok', alerts };
   }
 
   /**

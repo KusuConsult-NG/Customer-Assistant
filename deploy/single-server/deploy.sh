@@ -155,6 +155,7 @@ if [ -n "$TUNNEL" ]; then
   fi
   dc ps
   record_release deployed
+  prune_old_builds
   say "Deployed: https://$DOMAIN (through the Cloudflare Tunnel)"
   exit 0
 fi
@@ -175,4 +176,5 @@ if [ -z "$ok" ]; then
 fi
 dc ps
 record_release deployed
+prune_old_builds
 say "Deployed: https://$DOMAIN"

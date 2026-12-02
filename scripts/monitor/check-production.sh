@@ -36,6 +36,23 @@ else
   result[voice]="HTTP $code"; problems+=("the phone line status does not answer (HTTP $code)")
 fi
 
+# This server's own alerts (disk, backups, model credit, fail-overs, call
+# quality), read with MONITOR_TOKEN: the same list as its System Health page,
+# so one definition decides what is wrong. Without the token it is not checked.
+if [ -n "${MONITOR_TOKEN:-}" ]; then
+  acode="$(curl -s $CURL_EXTRA -H "x-monitor-token: $MONITOR_TOKEN" --max-time 20 -o /tmp/monitor-alerts -w '%{http_code}' "$BASE/api/monitoring/alerts" 2>/dev/null || echo 000)"
+  if [ "$acode" = 200 ]; then
+    alerts="$(python3 -I -c 'import json,sys; d=json.load(open(sys.argv[1])); [print(a.get("severity","warning")+": "+str(a.get("title",""))[:160]) for a in d.get("alerts",[])]' /tmp/monitor-alerts 2>/dev/null || echo "warning: the server's alert list could not be read")"
+    n=0
+    while IFS= read -r line; do [ -n "$line" ] || continue; problems+=("$line"); n=$((n + 1)); done <<< "$alerts"
+    result[server_alerts]="$n"
+  else
+    result[server_alerts]="HTTP $acode"; problems+=("the server's own alerts could not be read (HTTP $acode)")
+  fi
+else
+  result[server_alerts]="not checked (MONITOR_TOKEN unset)"
+fi
+
 host="$(printf '%s' "$BASE" | sed -E 's#^https?://([^/:]+).*#\1#')"
 port="$(printf '%s' "$BASE" | sed -nE 's#^https?://[^/:]+:([0-9]+).*#\1#p')"; port="${port:-443}"
 end="$(echo | timeout 20 openssl s_client -connect "$host:$port" -servername "$host" 2>/dev/null | openssl x509 -noout -enddate 2>/dev/null | cut -d= -f2)"

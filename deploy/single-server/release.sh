@@ -125,6 +125,17 @@ model_check() {
   dc run --rm --no-deps -T api sh -c 'node apps/api/dist/voice-local/conversation-check.js "$LOCAL_VOICE_ORGANIZATION_SLUG" --refusals-only'
 }
 
+# After a deploy that SUCCEEDED: free what old builds left behind. On 2 Dec
+# 2026 the disk was 86% full; nameless old images held 13.85 GB and the build
+# cache 48 GB, and nothing ever removed them. The running images and the
+# :previous ones rollback.sh uses are named, and `prune` never touches a named
+# image; the last DEPLOY_CACHE_KEEP_HOURS (168, a week) of build cache stay, so
+# the next build is still fast. A failure here never fails the deploy.
+prune_old_builds() {
+  docker image prune -f > /dev/null 2>&1 || true
+  docker builder prune -f --filter "until=${DEPLOY_CACHE_KEEP_HOURS:-168}h" 2>/dev/null | tail -1 || true
+}
+
 # The call-replay gate (owner-approved, 2 Dec 2026): recorded calls listed in
 # data/voice-replay-cases.json, their caller side streamed through the NEW
 # image's live recognition settings and the real model (stand-in tools, nothing

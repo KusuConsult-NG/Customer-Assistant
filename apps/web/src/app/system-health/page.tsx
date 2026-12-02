@@ -14,6 +14,7 @@ interface HealthStatus {
   providers: Array<{ id: string; label: string; state: 'ok' | 'failed' | 'not_configured'; detail: string; consequence: string }>;
   voice: {
     enabled: boolean; ready: boolean; missing: string[]; spitchCircuitOpen: boolean;
+    config?: { maxCalls: number; model: string; recognition: string };
     spitch?: { atOnceLimit: number; atOnceNow: number; atOncePeakLastHour: number; busiestMinuteSpeechSeconds: number; speechAllowancePerMinute: number; waitsLastHour: number; longestWaitMsLastHour: number };
   };
   phone: { callsToday: number; failoversLastHour: number; failovers24h: Array<{ reason: string; count: number }>; lastFailover: { at: string; reason: string } | null };
@@ -189,6 +190,13 @@ export default function SystemHealthPage() {
             <Card icon={<PhoneCall className="w-4 h-4" />} title="Phone line">
               <Row label="Answering calls itself" value={!status.voice.enabled ? 'Off (backup line answers)' : status.voice.ready ? 'Yes' : 'NO'} bad={status.voice.enabled && !status.voice.ready} />
               <Row label="Voice (Spitch)" value={status.voice.spitchCircuitOpen ? 'FAILING' : 'OK'} bad={status.voice.spitchCircuitOpen} />
+              {status.voice.config && (
+                <>
+                  <Row label="Calls at once (this server's setting)" value={status.voice.config.maxCalls} />
+                  <Row label="Language model in use" value={status.voice.config.model} />
+                  <Row label="Speech recognition in use" value={status.voice.config.recognition} />
+                </>
+              )}
               {status.voice.spitch && (
                 <>
                   <Row

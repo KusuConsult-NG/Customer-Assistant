@@ -112,6 +112,11 @@ before 'save_container_logs' 'dc up -d --remove-orphans'
 before 'model_check ||' 'prerender_clips ||'
 before 'model_check ||' 'replay_check ||'
 before 'replay_check ||' 'dc up -d --remove-orphans'
+# Old builds are pruned only after a deploy succeeded, and never the named images rollback.sh needs.
+[ "$(grep -c '^ *prune_old_builds$' deploy.sh)" = 2 ] || fail "both success paths must prune old builds"
+before 'record_release deployed' 'prune_old_builds'
+grep -q 'docker image prune -f >' release.sh && ! grep -qE 'image prune (-a|--all)' release.sh || fail "only nameless images may be pruned (rollback needs :previous)"
+grep -q 'builder prune -f --filter "until=' release.sh || fail "the build cache must keep recent layers"
 grep -q 'DEPLOY_SKIP_REPLAY=1 needs DEPLOY_SKIP_REASON' deploy.sh || fail "skipping the call replay must need a reason"
 grep -q 'replay gate SKIPPED commit=' deploy.sh || fail "a skipped call replay must be recorded in the release log"
 before 'prerender_clips ||' 'dc up -d --remove-orphans'
