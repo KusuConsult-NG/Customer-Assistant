@@ -43,7 +43,8 @@ export interface Thresholds {
 export const DEFAULTS: Thresholds = {
   soundRms: 400,
   openingSoundMs: 2_000,
-  pauseMs: 1_500,
+  // Longer than the opening's own 1 s break, so the test caller speaks after its question, not into the pause.
+  pauseMs: 2_000,
   openingTimeoutMs: 60_000,
   replyTimeoutMs: 25_000,
   replySoundMs: 600,

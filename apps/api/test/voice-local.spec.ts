@@ -62,9 +62,17 @@ let modelCalls: ChatMessage[][];
 /** What the session asked the provider to cache, per call. */
 let warmed: ChatMessage[][] = [];
 
+/**
+ * Set during the deploy's test call (post-deploy-call.ts): every turn gets text of its own. A shared sentence
+ * ("Sorry, could you say that again?") would be cached by that call and play instantly in a later test that needs
+ * it slow to synthesise (the acknowledgement test).
+ */
+let testCallTurns = 0;
+
 function scriptedModel(messages: ChatMessage[]): LlmEvent[] {
   modelCalls.push(messages.map((m) => ({ ...m })) as ChatMessage[]);
   const last = messages[messages.length - 1];
+  if (testCallTurns) return [{ type: 'text', delta: `Test call reply number ${testCallTurns++}.` }];
   if (last.role === 'user' && /December/i.test(last.content)) {
     return [{ type: 'tool_calls', calls: [{ id: 't1', type: 'function', function: { name: 'search-knowledge', arguments: '{"query":"December events"}' } }] }];
   }
@@ -78,10 +86,6 @@ function scriptedModel(messages: ChatMessage[]): LlmEvent[] {
       { type: 'tool_calls', calls: [{ id: 't2', type: 'function', function: { name: 'end_call', arguments: '{}' } }] },
     ];
   }
-  // The deploy's test call (post-deploy-call.ts) gets replies of its own: a shared sentence would be cached by it and
-  // play instantly in a later test that needs it slow to synthesise.
-  if (last.role === 'user' && /^English\.?$/.test(String(last.content).trim())) return [{ type: 'text', delta: 'Test call language reply.' }];
-  if (last.role === 'user' && /Commissioner for Information/.test(String(last.content))) return [{ type: 'text', delta: 'Test call answer about the commissioner.' }];
   return [{ type: 'text', delta: 'Sorry, could you say that again?' }];
 }
 
@@ -304,6 +308,7 @@ describe('voice-local: a whole call over AudioSocket', () => {
     let uuid = '';
     const since = new Date();
     const contactsBefore = await prisma.contact.count({ where: { organizationId: tenant.orgId } });
+    testCallTurns = 1;
     const stages = await testCall(
       {
         register: async () => {
@@ -321,8 +326,9 @@ describe('voice-local: a whole call over AudioSocket', () => {
         },
       },
       // The fake voices speak 40 ms a word, so the thresholds are scaled down; the stages are the real ones.
-      { soundRms: 400, openingSoundMs: 300, pauseMs: 400, openingTimeoutMs: 10_000, replyTimeoutMs: 8_000, replySoundMs: 100, answerSoundMs: 100 },
-    );
+      // pauseMs past the opening's own 1 s break, as in production, so the caller speaks after its question.
+      { soundRms: 400, openingSoundMs: 300, pauseMs: 1_500, openingTimeoutMs: 10_000, replyTimeoutMs: 8_000, replySoundMs: 100, answerSoundMs: 100 },
+    ).finally(() => void (testCallTurns = 0));
     expect(stages.map((s) => [s.stage, s.ok])).toEqual([
       ['register', true],
       ['opening', true],
@@ -333,6 +339,8 @@ describe('voice-local: a whole call over AudioSocket', () => {
     expect(uuid).toMatch(/^[0-9a-f-]{36}$/);
     // The model heard both of the test caller's turns: the call really went through recognition and the model.
     expect(modelCalls.some((m) => m.some((x) => x.role === 'user' && /Commissioner for Information/.test(String(x.content))))).toBe(true);
+    // And the caller spoke after the opening, not into its pause.
+    expect(modelCalls.some((m) => m.some((x) => x.role === 'user' && /while the greeting was still playing/.test(String(x.content))))).toBe(false);
     // Nothing kept: wait past the moment a citizen's call is recorded (the whole-call test sees it within a second).
     await new Promise((r) => setTimeout(r, 2_000));
     expect(await prisma.callLog.findUnique({ where: { callSid: `local-${uuid}` } })).toBeNull();
