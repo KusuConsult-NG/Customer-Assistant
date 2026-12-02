@@ -31,7 +31,53 @@ export const ALERTS = {
   spitchNearLimit: 0.8,
   /** A sentence that waited this long for a free Spitch slot is a warning. */
   spitchLongWaitMs: 1_000,
+  /** Calls in 24 h that broke a rule a caller hears as wrong (SERIOUS_CALL_FLAGS) before it is a warning. */
+  seriousFlaggedCallsPerDay: 1,
 };
+
+/**
+ * Rules whose break a caller hears as the line getting it wrong (call-quality.ts):
+ * any one in a day is a warning. The rest (a caller saying they were not heard,
+ * a question asked twice) are listed for review without an alert.
+ */
+export const SERIOUS_CALL_FLAGS = new Set([
+  'call_failed',
+  'unrequested_language_switch',
+  'wrong_language',
+  'declined_misheard_words',
+  'unbacked_save',
+  'invented_reference',
+  'no_reply',
+]);
+
+/** The check on every finished call, over the last 24 h: codes and turns only, never what was said. */
+export interface CallQualitySummary {
+  checked24h: number;
+  flagged24h: number;
+  /** How many calls broke each rule. */
+  byCode: Array<{ code: string; calls: number }>;
+  /** The flagged calls, newest first (at most 30), for an officer to open. */
+  recent: Array<{ callSid: string; at: Date; flags: Array<{ turn: number; code: string }> }>;
+}
+
+/** Pure: from the last 24 h of call_quality events (any order). */
+export function summarizeCallQuality(events: Array<{ status: string; createdAt: Date; detail: any }>): CallQualitySummary {
+  const flagged = events
+    .filter((e) => e.status === 'flagged' && Array.isArray(e.detail?.flags) && e.detail.flags.length)
+    .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
+  const byCode = new Map<string, number>();
+  for (const e of flagged) for (const code of new Set<string>(e.detail.flags.map((f: any) => String(f.code)))) byCode.set(code, (byCode.get(code) ?? 0) + 1);
+  return {
+    checked24h: events.length,
+    flagged24h: flagged.length,
+    byCode: [...byCode].map(([code, calls]) => ({ code, calls })).sort((a, b) => b.calls - a.calls),
+    recent: flagged.slice(0, 30).map((e) => ({
+      callSid: String(e.detail.callSid ?? ''),
+      at: e.createdAt,
+      flags: e.detail.flags.map((f: any) => ({ turn: Number(f.turn) || 0, code: String(f.code) })),
+    })),
+  };
+}
 
 /** The waiting room in numbers: who waited, for how long, and who could not be answered. */
 export interface QueueSummary {
@@ -85,6 +131,7 @@ export interface HealthSnapshot {
   queue: QueueSummary;
   backup: { last: { at: Date; status: string; detail: any } | null };
   disk: { freePercent: number; freeGb: number } | null;
+  callQuality: CallQualitySummary;
 }
 
 export interface Alert {
@@ -163,6 +210,18 @@ export function alertsFor(s: HealthSnapshot): Alert[] {
   if (s.disk && s.disk.freePercent < ALERTS.diskMinFreePercent) {
     out.push({ id: 'disk', severity: s.disk.freePercent < 5 ? 'critical' : 'warning', title: `Disk ${s.disk.freePercent}% free`, detail: `${s.disk.freeGb} GB left on the data volume. Recordings and backups stop when it is full.` });
   }
+
+  // Calls that broke a rule a caller hears as the line getting it wrong (the check on every finished call).
+  const serious = (s.callQuality?.recent ?? []).filter((c) => c.flags.some((f) => SERIOUS_CALL_FLAGS.has(f.code)));
+  if (serious.length >= ALERTS.seriousFlaggedCallsPerDay) {
+    const codes = [...new Set(serious.flatMap((c) => c.flags.map((f) => f.code).filter((code) => SERIOUS_CALL_FLAGS.has(code))))];
+    out.push({
+      id: 'call-quality',
+      severity: 'warning',
+      title: `${serious.length} call(s) in the last 24 h broke a rule a caller would notice`,
+      detail: `${codes.join(', ')}. Open each call in the call log (times and ids are listed under "Call quality"), and add it to data/voice-replay-cases.json so every release is tested against it.`,
+    });
+  }
   return out.sort((a, b) => (a.severity === b.severity ? 0 : a.severity === 'critical' ? -1 : 1));
 }
 
@@ -192,7 +251,7 @@ export class MonitoringService {
     const startOfDay = new Date(now);
     startOfDay.setUTCHours(0, 0, 0, 0);
 
-    const [lastExternal, checks24h, failed24h, failoversLastHour, failoverGroups, lastFailover, lastBackup, callsToday, providerReport, queueEvents] = await Promise.all([
+    const [lastExternal, checks24h, failed24h, failoversLastHour, failoverGroups, lastFailover, lastBackup, callsToday, providerReport, queueEvents, qualityEvents] = await Promise.all([
       prisma.systemEvent.findFirst({ where: { kind: 'external_check' }, orderBy: { createdAt: 'desc' } }),
       prisma.systemEvent.count({ where: { kind: 'external_check', createdAt: { gte: dayAgo } } }),
       prisma.systemEvent.count({ where: { kind: 'external_check', createdAt: { gte: dayAgo }, NOT: { status: 'ok' } } }),
@@ -203,6 +262,7 @@ export class MonitoringService {
       prisma.callLog.count({ where: { organizationId, startedAt: { gte: startOfDay } } }),
       this.providers.check(organizationId),
       prisma.systemEvent.findMany({ where: { kind: 'voice_queue', createdAt: { gte: dayAgo } }, select: { status: true, createdAt: true, detail: true }, orderBy: { createdAt: 'desc' }, take: 20_000 }),
+      prisma.systemEvent.findMany({ where: { kind: 'call_quality', createdAt: { gte: dayAgo } }, select: { status: true, createdAt: true, detail: true }, orderBy: { createdAt: 'desc' }, take: 5_000 }),
     ]);
     const r = this.voice.readiness();
     return {
@@ -219,6 +279,7 @@ export class MonitoringService {
       queue: summarizeQueue(queueEvents, now),
       backup: { last: lastBackup ? { at: lastBackup.createdAt, status: lastBackup.status, detail: lastBackup.detail } : null },
       disk: diskFree(storageRoot()),
+      callQuality: summarizeCallQuality(qualityEvents),
     };
   }
 

@@ -12,7 +12,7 @@ import { randomBytes } from 'crypto';
 import { prisma } from '@ace/database';
 import { createTestApp } from './support/create-test-app';
 import { createTenant, dropTenant, type TestTenant } from './support/tenant';
-import { alertsFor, ALERTS, diskFree, summarizeQueue, type HealthSnapshot } from '../src/monitoring/monitoring.service';
+import { alertsFor, ALERTS, diskFree, summarizeCallQuality, summarizeQueue, type HealthSnapshot } from '../src/monitoring/monitoring.service';
 import { failoverReason, recordSystemEvent } from '../src/monitoring/system-events';
 import { monitorTokenMatches } from '../src/monitoring/monitoring.controller';
 import { clearProviderCheckCache, modelProviderName, modelRefusal, ProviderHealthService } from '../src/diagnostics/provider-health.service';
@@ -28,6 +28,7 @@ const healthy = (): HealthSnapshot => ({
   queue: summarizeQueue([], NOW),
   backup: { last: { at: minsAgo(8 * 60), status: 'ok', detail: { offsite: true } } },
   disk: { freePercent: 60, freeGb: 120 },
+  callQuality: summarizeCallQuality([]),
 });
 const ids = (s: HealthSnapshot) => alertsFor(s).map((a) => a.id);
 

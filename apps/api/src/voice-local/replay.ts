@@ -42,7 +42,8 @@ import { localRecordingFrom } from '../common/call-recording';
 import { commonProblems, HAUSA, runScenario, type Scenario, type Turn } from './conversation-check';
 import { deepgramStt, type SttFactory } from './stt';
 
-export type CallLanguage = 'en' | 'ha' | 'pcm';
+import type { CallLanguage } from './voice-session';
+export type { CallLanguage };
 
 export interface ReplayCase {
   /** `local-<uuid>`, as stored in call_logs. */
@@ -146,27 +147,56 @@ const DECLINES_QUOTED = /\b(don'?t|do not|no|I no)\s+(have|get)\b[^.?!]*\b(infor
  * the conversation check's own.
  */
 export function replayProblems(turns: Turn[], c: Pick<ReplayCase, 'language'>): string[] {
-  const p: string[] = commonProblems(turns);
+  return ruleBreaks(turns, c).map((b) => b.message);
+}
+
+/**
+ * One broken rule: its CODE and turn (what the per-call check stores — no
+ * caller's words) and a readable message (which quotes them, for the replay
+ * output and the officer reading the call).
+ */
+export interface RuleBreak {
+  turn: number;
+  code: string;
+  message: string;
+}
+
+/** The shared checks' messages, by code. */
+const COMMON_CODES: Array<[RegExp, string]> = [
+  [/something was saved, but nothing was/, 'unbacked_save'],
+  [/stage direction or placeholder/, 'stage_direction'],
+  [/reference number before any report/, 'invented_reference'],
+  [/described a place from memory/, 'place_from_memory'],
+];
+
+/** The rules a call must never break, shared by the replay gate and the check on every finished call. */
+export function ruleBreaks(turns: Turn[], c: Pick<ReplayCase, 'language'>): RuleBreak[] {
+  const out: RuleBreak[] = commonProblems(turns).map((m) => ({
+    turn: Number(/^turn (\d+)/.exec(m)?.[1] ?? 0),
+    code: COMMON_CODES.find(([re]) => re.test(m))?.[1] ?? 'other',
+    message: m,
+  }));
+  const add = (turn: number, code: string, message: string) => out.push({ turn, code, message: `turn ${turn}: ${message}` });
   let lang: CallLanguage = c.language;
   let answered = false;
   turns.forEach((t, i) => {
     const n = i + 1;
     const text = t.replies.join(' ');
-    if (t.failed) p.push(`turn ${n}: the call failed (${t.failed}): a caller would have been sent to the backup line`);
+    if (t.failed) add(n, 'call_failed', `the call failed (${t.failed}): a caller would have been sent to the backup line`);
     if (t.switchedTo && t.switchedTo !== lang) {
       if (ASKS_TO_SWITCH.test(t.caller)) lang = t.switchedTo as CallLanguage;
-      else p.push(`turn ${n}: the call switched to ${t.switchedTo} though the caller did not ask: "${t.caller}"`);
+      else add(n, 'unrequested_language_switch', `the call switched to ${t.switchedTo} though the caller did not ask: "${t.caller}"`);
     }
     if (lang === 'en' && text) {
-      if (PIDGIN.test(text)) p.push(`turn ${n}: replied in Pidgin in an English call: "${text}"`);
-      else if (HAUSA.test(text) && !/\b(Hausa|Jihar Filato)\b/.test(text)) p.push(`turn ${n}: replied in Hausa in an English call: "${text}"`);
+      if (PIDGIN.test(text)) add(n, 'wrong_language', `replied in Pidgin in an English call: "${text}"`);
+      else if (HAUSA.test(text) && !/\b(Hausa|Jihar Filato)\b/.test(text)) add(n, 'wrong_language', `replied in Hausa in an English call: "${text}"`);
     }
-    if (DECLINES_QUOTED.test(text)) p.push(`turn ${n}: declined words the caller never said as if they were a topic: "${text}"`);
+    if (DECLINES_QUOTED.test(text)) add(n, 'declined_misheard_words', `declined words the caller never said as if they were a topic: "${text}"`);
     if (text) answered = true;
     // Silence after the call is under way: the caller said something real and heard nothing back.
-    else if (answered && !t.failed && t.caller.split(/\s+/).length >= 3) p.push(`turn ${n}: no reply to "${t.caller}"`);
+    else if (answered && !t.failed && t.caller.split(/\s+/).length >= 3) add(n, 'no_reply', `no reply to "${t.caller}"`);
   });
-  return p;
+  return out.sort((a, b) => a.turn - b.turn);
 }
 
 /** A case fails the gate only when its problems come back: 2 of 3 runs. */

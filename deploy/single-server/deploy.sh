@@ -85,7 +85,12 @@ fi
 # container is replaced, so a failure changes nothing.
 if [ "${DEPLOY_SKIP_REPLAY:-}" != "1" ] && [ "$(env_get LOCAL_VOICE_PIPELINE)" = "1" ] && [ -n "$(env_get LOCAL_VOICE_ORGANIZATION_SLUG)" ]; then
   say "Replaying recorded calls through the new release (a few minutes)"
-  replay_check || die "the call replay found something a caller would hear (see above), or could not run. The live line was not touched. Fix the cause, or re-run with DEPLOY_SKIP_REPLAY=1 to deploy anyway and record why."
+  replay_check || die "the call replay found something a caller would hear (see above), or could not run. The live line was not touched. Fix the cause, or re-run with DEPLOY_SKIP_REPLAY=1 DEPLOY_SKIP_REASON='…' to deploy anyway."
+elif [ "${DEPLOY_SKIP_REPLAY:-}" = "1" ]; then
+  # Skipping the gate is allowed in an emergency, and is never silent.
+  [ -n "${DEPLOY_SKIP_REASON:-}" ] || die "DEPLOY_SKIP_REPLAY=1 needs DEPLOY_SKIP_REASON='why' (recorded in ${RELEASE_LOG:-releases.log})."
+  echo "$(date -u +%Y-%m-%dT%H:%M:%SZ) replay gate SKIPPED commit=$(git rev-parse --short=12 HEAD 2>/dev/null || echo unknown) reason=$(printf '%s' "$DEPLOY_SKIP_REASON" | tr -d '\n' | cut -c1-200)" >> "${RELEASE_LOG:-releases.log}"
+  say "Call replay SKIPPED (recorded in ${RELEASE_LOG:-releases.log}): $DEPLOY_SKIP_REASON"
 fi
 
 # The fixed clips the new code plays, rendered before the restart. A failure

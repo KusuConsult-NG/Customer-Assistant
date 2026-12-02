@@ -112,6 +112,8 @@ before 'save_container_logs' 'dc up -d --remove-orphans'
 before 'model_check ||' 'prerender_clips ||'
 before 'model_check ||' 'replay_check ||'
 before 'replay_check ||' 'dc up -d --remove-orphans'
+grep -q 'DEPLOY_SKIP_REPLAY=1 needs DEPLOY_SKIP_REASON' deploy.sh || fail "skipping the call replay must need a reason"
+grep -q 'replay gate SKIPPED commit=' deploy.sh || fail "a skipped call replay must be recorded in the release log"
 before 'prerender_clips ||' 'dc up -d --remove-orphans'
 grep -q 'save_container_logs' rollback.sh || fail "rollback.sh does not keep the logs"
 grep -q 'require_green_ci' rollback.sh && fail "a rollback (the emergency path) must not wait for CI"

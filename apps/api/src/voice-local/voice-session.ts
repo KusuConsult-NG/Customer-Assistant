@@ -409,6 +409,16 @@ export interface CallerHearing {
 
 export class VoiceSession {
   readonly transcript: TranscriptTurn[] = [];
+  /**
+   * Each change of the call's language, and where in the transcript it
+   * happened (the per-call quality check, call-quality.ts, tells a switch the
+   * caller asked for from one they did not).
+   */
+  readonly languageSwitches: Array<{ atTranscript: number; language: CallLanguage }> = [];
+  /** The call's language before any switch: the caller's saved one, else English. */
+  get startLanguage(): CallLanguage {
+    return this.setup.initialLanguage ?? 'en';
+  }
   private callerFrames = 0;
   private callerVoiceFrames = 0;
   /** Frames loud enough to be speech since the last caller turn was taken (words without voice are not a turn). */
@@ -608,6 +618,7 @@ export class VoiceSession {
       const label = lang === 'ha' ? 'Hausa' : lang === 'pcm' ? 'Pidgin' : 'English';
       void this.deps.runTool('update-caller-profile', { preferredLanguage: label }).catch(() => undefined);
     }
+    this.languageSwitches.push({ atTranscript: this.transcript.length, language: lang });
     this.deps.log('voice_local_language_switched', { language: lang, stt: this.activeSttLanguage, voice: lang === 'ha' && this.deps.hausaVoice ? 'hausa' : 'assistant' });
     return {
       ok: true,

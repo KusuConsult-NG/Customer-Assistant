@@ -55,10 +55,14 @@ Treat this codebase as **critical government production infrastructure**, not an
 1. **Branching & Parallel Agents:**
    - Never allow two coding agents to modify the same production server or branch simultaneously.
    - Perform all stabilisation and feature work on dedicated branches (e.g. `stabilisation/*`, `fix/*`) and merge via reviewed pull requests.
+   - **The voice line has ONE merge queue (owner-approved, 2 Dec 2026).** A pull request that touches `apps/api/src/voice-local/`, `apps/api/src/agent-tools/agent-tool-catalog.ts`, `apps/api/src/agent-tools/plateau-vocabulary.ts`, `infra/sip-bridge/` or `data/voice-replay-cases.json` is merged only when no other such pull request is open: one session at a time. Before merging, bring it up to date with `main` and run the call replay on top of it (`replay.js <slug>`, see §2). In the week to 1 Dec 2026 there were 208 commits and 68 merges into `main`, `voice-session.ts` changed 64 times in 14 days, and the defects callers met came from changes that each passed their own tests and broke each other (1 Dec: a recognition boost and a language rule turned "PICTDA" into a switch to Pidgin).
+   - **Every defect found on a live call adds that call to `data/voice-replay-cases.json`** (call id, language, and why) in the pull request that fixes it, so it is replayed on every release after.
 2. **Mandatory Pre-Deploy Verification:**
    - Every change MUST pass `npm --workspace=@ace/api run build`, all relevant Jest unit/regression suites, and **100% green GitHub Actions CI** before any production deployment or live call recommendation.
    - Never disable or skip failing tests merely to achieve a green CI build.
    - Never replace real integration checks with mocks and claim live production verification.
+   - **The call replay is a release gate.** `deploy.sh` replays the calls in `data/voice-replay-cases.json` through the new release's recognition and real model (`apps/api/src/voice-local/replay.ts`) before any container is replaced, and stops on a rule a caller would hear broken. CI cannot see these failures: it uses a fake model and clean text. `DEPLOY_SKIP_REPLAY=1` is for emergencies only, and the reason is recorded in the release log.
+   - **Every finished call is checked** against the same rules (`voice-local/call-quality.ts`); flagged calls are listed on System Health by rule code and turn, never by what was said. A flagged call is a candidate replay case.
 3. **Production Deployment Safety:**
    - Do **not** restart production containers (`ace-api-1`, `ace-bridge-1`, `ace-postgres-1`) indiscriminately during active citizen call hours.
    - Check active calls (`asterisk -rx "core show channels count"`) before restarting `bridge` or `api`.
