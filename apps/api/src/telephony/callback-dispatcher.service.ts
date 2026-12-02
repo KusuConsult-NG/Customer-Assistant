@@ -369,7 +369,7 @@ export class CallbackDispatcherService implements OnModuleInit, OnModuleDestroy 
       agencyName: org?.name ?? 'the State Government Contact Centre',
       reference: callbackReference(row),
       reason: row.reason,
-      update: update?.trim() || 'We are following up on your request, as we promised.',
+      update: update?.trim() || undefined,
     });
   }
 
