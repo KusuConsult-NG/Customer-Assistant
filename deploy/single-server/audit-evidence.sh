@@ -4,7 +4,8 @@
 # secret's value and never a log line (log lines can hold citizens' numbers).
 #   sudo ./audit-evidence.sh > ~/audit-evidence.txt 2>&1
 set -u
-cd "$(dirname "$0")"
+cd "${AUDIT_DIR:-$(dirname "$0")}" || exit 1
+[ -f server.env ] || { echo "Run from deploy/single-server, or set AUDIT_DIR to it."; exit 1; }
 dc() { docker compose --env-file server.env -f docker-compose.yml "$@"; }
 h() { printf '\n===== %s =====\n' "$*"; }
 
