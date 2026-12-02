@@ -23,7 +23,7 @@ import { hausaStaticLines } from '../src/voice-local/prerender';
 import { pronounced } from '../src/voice-local/pronounce';
 import { hausaWelcomeRecording } from '../src/voice-local/hausa-welcome';
 import { CachedSpeech } from '../src/voice-local/tts';
-import { ALL_HAUSA_FILLERS, clipSentences, farewellFor, languageChoice, midCallLanguageSwitch, onlyAChoice, VoiceSession, welcomeBackFor, welcomeClipsFor, welcomeFor } from '../src/voice-local/voice-session';
+import { ALL_HAUSA_FILLERS, clipSentences, confirmLanguageSwitchPrompt, confirmsLanguageSwitch, farewellFor, languageChoice, midCallLanguageSwitch, midCallLanguageSwitchDetail, onlyAChoice, VoiceSession, welcomeBackFor, welcomeClipsFor, welcomeFor } from '../src/voice-local/voice-session';
 import { localDescription, localToolDefinitions } from '../src/voice-local/voice-tools';
 
 const org = {
@@ -748,4 +748,72 @@ describe('Spitch Hausa STT integration in VoiceSession', () => {
     expect(newPrompt).toContain('for a quick factual question asked first, answer it immediately and in the SAME reply ask ONLY for their full name — never ask for name and LGA together');
     expect(newPrompt).toContain('For a quick factual question asked first, answer it immediately and in the SAME reply ask ONLY for their full name, then continue PHASE 2 one question at a time.');
   });
+
+  it('asks to confirm a bare mid-call language word before switching, and stays in current language if caller clarifies', async () => {
+    expect(midCallLanguageSwitchDetail('Switch to Pidgin please.', 'en')).toEqual({ language: 'pcm', explicit: true });
+    expect(midCallLanguageSwitchDetail('Hausa please', 'en')).toEqual({ language: 'ha', explicit: true });
+    expect(midCallLanguageSwitchDetail('Pidgin please.', 'ha')).toEqual({ language: 'pcm', explicit: true });
+    expect(midCallLanguageSwitchDetail('Pidgin. Pidgin.', 'en')).toEqual({ language: 'pcm', explicit: false });
+    expect(confirmsLanguageSwitch('Yes, Pidgin', 'pcm')).toBe(true);
+    expect(confirmsLanguageSwitch('Pidgin', 'pcm')).toBe(true);
+    expect(confirmsLanguageSwitch('No, I said PICTDA', 'pcm')).toBe(false);
+    expect(confirmsLanguageSwitch('PICTDA', 'pcm')).toBe(false);
+
+    const tone = Buffer.alloc(16 * 80);
+    const spoken: string[] = [];
+    const llmSeen: string[] = [];
+    const sttLangs: string[] = [];
+    let sttEv: any = null;
+    const session = new VoiceSession(
+      {
+        sendAudio: () => undefined,
+        close: () => undefined,
+        stt: async (ev, opts) => {
+          sttLangs.push(opts?.language ?? 'en');
+          sttEv = ev;
+          return { send: () => undefined, close: () => undefined };
+        },
+        assistantVoice: new CachedSpeech({ name: 'spitch', voice: 'lucy', synthesize: async (t: string) => (spoken.push(t), tone) } as any, null),
+        hausaVoice: new CachedSpeech({ name: 'spitch', voice: 'amina', synthesize: async (t: string) => (spoken.push(t), tone) } as any, null),
+        governorVoice: null,
+        llm: async function* (messages) {
+          const last = [...messages].reverse().find((m) => m.role === 'user') as any;
+          llmSeen.push(String(last?.content ?? ''));
+          yield { type: 'text' as const, delta: 'Understood.' };
+        },
+        tools: localToolDefinitions({ contactCentre: true }),
+        runTool: async () => ({ ok: true }),
+        log: () => undefined,
+      },
+      { systemPrompt: 'test', opening: `Hello. ${LANGUAGE_QUESTION}`, personal: [], askLanguage: true },
+    );
+
+    await session.start();
+    await new Promise((r) => setTimeout(r, 150));
+    sttEv.onFinal('English', true);
+    await new Promise((r) => setTimeout(r, 150));
+
+    // Bare "Pidgin." mid-call must NOT switch immediately — it asks to confirm what the caller said.
+    sttEv.onFinal('Pidgin.', true);
+    const confirmLine = confirmLanguageSwitchPrompt('pcm', 'en');
+    for (let i = 0; i < 60 && !spoken.includes(confirmLine); i++) await new Promise((r) => setTimeout(r, 20));
+    expect(spoken).toContain(confirmLine);
+    expect(session.languageSwitches).toEqual([]);
+    expect(sttLangs).toEqual(['en']);
+
+    // Caller clarifies what they actually said -> stays in English and answers normally.
+    sttEv.onFinal('No, I said PICTDA.', true);
+    for (let i = 0; i < 60 && llmSeen.length < 1; i++) await new Promise((r) => setTimeout(r, 20));
+    expect(session.languageSwitches).toEqual([]);
+    expect(llmSeen[0]).toBe('No, I said PICTDA.');
+
+    // Now bare "Pidgin." followed by "Yes" -> switches to Pidgin.
+    sttEv.onFinal('Pidgin.', true);
+    for (let i = 0; i < 60 && spoken.filter((s) => s === confirmLine).length < 2; i++) await new Promise((r) => setTimeout(r, 20));
+    sttEv.onFinal('Yes, continue in Pidgin.', true);
+    for (let i = 0; i < 60 && llmSeen.length < 2; i++) await new Promise((r) => setTimeout(r, 20));
+    await session.finish('completed');
+    expect(session.languageSwitches[0]?.language).toBe('pcm');
+    expect(llmSeen[1]).toContain('Nigerian Pidgin');
+  }, 20_000);
 });

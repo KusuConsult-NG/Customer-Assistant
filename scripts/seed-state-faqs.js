@@ -76,6 +76,18 @@ function agencyFaqs(a) {
     if (clean(lead.permanentSecretary)) {
       answer += ` The Permanent Secretary is ${clean(lead.permanentSecretary)}${lead.permanentSecretaryAsOf ? ` (as of ${clean(lead.permanentSecretaryAsOf)})` : ''}.`;
     }
+    const past = (a.pastLeadership || [])
+      .map((p) => {
+        const pWho = clean([p.title, p.name].filter(Boolean).join(' '));
+        if (!pWho) return '';
+        const role = clean(p.role) || clean(lead.position);
+        const period = clean(p.period) ? ` (${clean(p.period)})` : '';
+        return `${role}: ${pWho}${period}`;
+      })
+      .filter(Boolean);
+    if (past.length) {
+      answer += ` Past leadership: ${past.join('; ')}.`;
+    }
     out.push({
       question: `Who is the ${clean(lead.position)} (head) of the ${label}?`,
       answer,

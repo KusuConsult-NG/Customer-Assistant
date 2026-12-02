@@ -11,7 +11,7 @@ Treat this codebase as **critical government production infrastructure**, not an
 1. **Approved Production Stack (Retain Unless Explicitly Authorised):**
    - **Host:** MTN Cloud Nigeria VPS (Docker Compose: Caddy, Next.js `web`, NestJS `api`, Asterisk 20 `bridge`, PostgreSQL 17, Redis 7.4 + BullMQ, Qdrant).
    - **Telephony:** AlphaTech PBX & SIP trunk (`+2348000000456`) → Asterisk 20 → local AudioSocket (`127.0.0.1:9092`).
-   - **Primary Voice AI Pipeline (`LOCAL_VOICE_PIPELINE=1`):** Deepgram Nova-3 (STT) → OpenAI `gpt-4o` (the voice line's model; `LOCAL_VOICE_LLM_MODEL` on the server decides, and a change is compared on the server with `conversation-check.js` first) → Spitch (primary Nigerian TTS, `jude` / `lucy`). The Governor's greeting is only ever the 3 approved recordings; `SPITCH_GOVERNOR_VOICE` is no longer used for calls (29 Nov 2026).
+   - **Primary Voice AI Pipeline (`LOCAL_VOICE_PIPELINE=1`):** Deepgram Nova-3 (STT) → OpenAI `gpt-4.1` (the voice line's model; `LOCAL_VOICE_LLM_MODEL` on the server decides, and a change is compared on the server with `conversation-check.js` first) → Spitch (primary Nigerian TTS, `jude` / `lucy`). The Governor's greeting is only ever the 3 approved recordings; `SPITCH_GOVERNOR_VOICE` is no longer used for calls (29 Nov 2026).
    - **Warm Voice Backup:** ElevenLabs Conversational AI (automatic failover when local registration returns `fallback <reason>` or an AudioSocket leg fails).
    - **Messaging:** Meta WhatsApp Cloud API.
    - **Networking:** Galaxy Backbone DNS + Caddy TLS + WireGuard administrative VPN.
@@ -19,7 +19,7 @@ Treat this codebase as **critical government production infrastructure**, not an
    - **Do NOT** reintroduce retired hosting providers: **DigitalOcean**, **Render**, or **Supabase**.
    - **Do NOT** introduce **Microsoft Azure** or **Africa's Talking**.
 3. **Hard Capacity Ceiling:**
-   - Asterisk enforces `GROUP_COUNT(inbound) > 30` and `LocalVoiceService` enforces `LOCAL_VOICE_MAX_CALLS=30`. Do not remove or bypass this ceiling without verified load-test evidence and upgraded upstream concurrency limits.
+   - Production enforces a 20-call ceiling (Asterisk `GROUP_COUNT(inbound) > ${MAX_CONCURRENT_CALLS}` with `MAX_CONCURRENT_CALLS=20` in `bridge.env`, and `LocalVoiceService` `LOCAL_VOICE_MAX_CALLS=20` in `server.env`; code default is `30` when unset). Do not raise or bypass this ceiling without verified load-test evidence and upgraded upstream concurrency limits.
 4. **Asset Preservation:**
    - Do **not** silently delete, truncate, or replace citizen records, call recordings (`/data/files`), transcripts, tickets, the 200 configured Plateau State caller personas (100 male, 100 female), the 82 indexed official documents (369 Qdrant vector chunks), or the 545 tracked government projects.
    - Never run destructive database migrations (`DROP TABLE`, `TRUNCATE`, irreversible column drops) without a verified backup and rollback plan.

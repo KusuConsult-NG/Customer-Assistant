@@ -2,6 +2,16 @@
   "about": "Recorded calls replayed through every release by apps/api/src/voice-local/replay.ts (owner-approved release gate, 2 Dec 2026). Call ids only: the audio stays on the server. Each production defect adds its call here.",
   "cases": [
     {
+      "callSid": "local-c6e45f64-8e11-40f2-adc5-f7241d072ca0",
+      "language": "en",
+      "why": "2 Dec 2026: heldFacts/heldOffice pushed { role: 'assistant', content: null } without tool_calls, causing OpenAI HTTP 400 and mid-call failover to ElevenLabs."
+    },
+    {
+      "callSid": "local-e53f8b1f-427f-405e-8fd5-a00477338e27",
+      "language": "en",
+      "why": "2 Dec 2026: 'PICTDA' heard as 'Victor'; wrong former DG (Hon. Gabriel Bako) read from adjacent agency chunk instead of Mr. Daser David."
+    },
+    {
       "callSid": "local-95994c45-1e18-4bef-b47c-51bb0c7a2dfe",
       "language": "en",
       "why": "1 Dec 2026: 'PICTDA' heard as 'Pidgin. Pidgin. Pigga.' switched an English call to Pidgin; 'who eats that tongue' was declined as a topic four times (#211)."
