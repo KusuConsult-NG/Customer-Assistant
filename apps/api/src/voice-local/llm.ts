@@ -160,6 +160,17 @@ function waitAbortable(ms: number, signal: AbortSignal): Promise<void> {
   });
 }
 
+/**
+ * The history as OpenAI accepts it: an assistant message with neither words
+ * nor tool calls is dropped (OpenAI refuses `content: null` without
+ * tool_calls with HTTP 400, and the caller goes to the backup line: replay
+ * baseline, 2 Dec 2026). VoiceSession no longer writes one; this is the last
+ * line of defence for any path that still might. Nothing else is changed.
+ */
+export function withoutEmptyReplies(messages: ChatMessage[]): ChatMessage[] {
+  return messages.filter((m) => !(m.role === 'assistant' && !(typeof m.content === 'string' && m.content.trim()) && !m.tool_calls?.length));
+}
+
 export async function* streamChat(
   messages: ChatMessage[],
   tools: OpenAiTool[],
@@ -173,7 +184,7 @@ export async function* streamChat(
   const isGemini = model.toLowerCase().startsWith('gemini-');
   const body = JSON.stringify({
     model,
-    messages: isGemini ? prepareGeminiMessages(messages) : messages,
+    messages: isGemini ? prepareGeminiMessages(messages) : withoutEmptyReplies(messages),
     tools,
     tool_choice: 'auto',
     stream: true,

@@ -1482,7 +1482,12 @@ export class VoiceSession {
         // The history and the record hold what the caller was actually told:
         // a held claim is not in either unless it is spoken below.
         const told = () => [...spokenParts].join(' ').trim();
-        this.messages.push({ role: 'assistant', content: told() || null, ...(calls.length ? { tool_calls: calls } : {}) });
+        // Nothing told and no tool called (every sentence held, or an empty reply): no message at all. An assistant
+        // message with neither is refused by OpenAI (HTTP 400, "expected a string, got null"), and the caller went to
+        // the backup line (replay baseline, 2 Dec 2026, call 5046b837). The note that follows explains the hold.
+        if (told() || calls.length) {
+          this.messages.push({ role: 'assistant', content: told() || null, ...(calls.length ? { tool_calls: calls } : {}) });
+        }
         saidThisReply.push(told());
         const record = this.transcript.length;
         if (told() || calls.length) {

@@ -5,6 +5,7 @@
  * saved is not sent to the model a second time (conversation check, 28 Nov 2026).
  */
 import type { ChatMessage, LlmEvent, ToolCall } from '../src/voice-local/llm';
+import { streamChat } from '../src/voice-local/llm';
 import { CachedSpeech } from '../src/voice-local/tts';
 import { deepgramUrl, endpointingMs, ENDPOINTING_MS, utteranceEndMs, UTTERANCE_END_MS } from '../src/voice-local/stt';
 import {
@@ -325,6 +326,59 @@ describe('helpers', () => {
     expect(t.messages().some((m) => m.role === 'user' && m.content === UNBACKED_FACT_NOTE)).toBe(true);
     await t.s.finish('completed');
     expect(rounds).toBe(1);
+  });
+
+  it('an answer held back in full never leaves an empty message in the history: OpenAI refuses it and the caller goes to the backup line (2 Dec 2026)', async () => {
+    // The replay gate's baseline on 2 Dec 2026 (call 5046b837, 2 of 3 runs): "Invalid value for 'content': expected a
+    // string, got null" at messages[9]. Every sentence of a reply was held (an added fact), no tool was called, and the
+    // reply was still kept as { role: 'assistant', content: null }, which OpenAI rejects with HTTP 400.
+    const result = { ok: true, speak: "The Commissioner for Health is Dr. Nicholas Ba'amlong.", data: { found: true } };
+    const invalid: string[] = [];
+    const t = await session((m) => {
+      // What OpenAI checks: every message has string content, except an assistant message that calls tools.
+      m.forEach((x: any, i) => {
+        const ok = typeof x.content === 'string' || (x.role === 'assistant' && x.tool_calls?.length);
+        if (!ok) invalid.push(`messages[${i}] ${x.role} content=${JSON.stringify(x.content)}`);
+      });
+      const last = m[m.length - 1];
+      if (last.role === 'tool') return [{ type: 'text', delta: 'He also chairs the Plateau Hospitals Board.' }];
+      if (last.role === 'user' && String(last.content) === UNBACKED_FACT_NOTE) return [{ type: 'text', delta: "The Commissioner for Health is Dr. Nicholas Ba'amlong." }];
+      return [call('search-knowledge', { query: 'Commissioner for Health' })];
+    }, (name) => (name === 'search-knowledge' ? result : { ok: true }));
+    await t.say('Who is the Commissioner for Health?');
+    expect(invalid).toEqual([]);
+    expect(t.messages().filter((x: any) => x.role === 'assistant' && x.content == null && !x.tool_calls?.length)).toEqual([]);
+    expect(t.s.transcript.filter((x: any) => x.role === 'agent').map((x: any) => x.message).join(' | ')).toMatch(/Nicholas Ba'amlong/);
+    await t.s.finish('completed');
+  });
+
+  it('what is sent to OpenAI never holds an assistant message with neither words nor tool calls, whatever the history holds', async () => {
+    const saved = { key: process.env.OPENAI_API_KEY, model: process.env.LOCAL_VOICE_LLM_MODEL };
+    process.env.OPENAI_API_KEY = 'sk-test';
+    process.env.LOCAL_VOICE_LLM_MODEL = 'gpt-4.1';
+    let sent: any = null;
+    const fetchImpl = (async (_url: string, init: any) => {
+      sent = JSON.parse(init.body);
+      return new Response('data: [DONE]\n\n', { status: 200, headers: { 'Content-Type': 'text/event-stream' } });
+    }) as any;
+    const history: ChatMessage[] = [
+      { role: 'system', content: 'test' },
+      { role: 'user', content: 'Who is the Commissioner?' },
+      { role: 'assistant', content: null },
+      { role: 'assistant', content: '   ' },
+      { role: 'assistant', content: null, tool_calls: [{ id: 'a', type: 'function', function: { name: 'search-knowledge', arguments: '{}' } }] },
+      { role: 'tool', tool_call_id: 'a', content: '{}' },
+      { role: 'user', content: 'Note' },
+    ];
+    try {
+      for await (const _ of streamChat(history, [], new AbortController().signal, fetchImpl)) void _;
+    } finally {
+      process.env.OPENAI_API_KEY = saved.key;
+      if (saved.model === undefined) delete process.env.LOCAL_VOICE_LLM_MODEL;
+      else process.env.LOCAL_VOICE_LLM_MODEL = saved.model;
+    }
+    expect(sent.messages.map((m: any) => m.role)).toEqual(['system', 'user', 'assistant', 'tool', 'user']);
+    expect(sent.messages[2].tool_calls).toHaveLength(1);
   });
 
   it('an answer named before the search holds the rest of that response, so nothing is said before the answer (30 Nov 2026)', async () => {

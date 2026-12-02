@@ -191,7 +191,8 @@ export function ruleBreaks(turns: Turn[], c: Pick<ReplayCase, 'language'>): Rule
       if (PIDGIN.test(text)) add(n, 'wrong_language', `replied in Pidgin in an English call: "${text}"`);
       else if (HAUSA.test(text) && !/\b(Hausa|Jihar Filato)\b/.test(text)) add(n, 'wrong_language', `replied in Hausa in an English call: "${text}"`);
     }
-    if (DECLINES_QUOTED.test(text)) add(n, 'declined_misheard_words', `declined words the caller never said as if they were a topic: "${text}"`);
+    // An apostrophe inside a word ("Mutfwang's", "State's") is not a quote mark (replay baseline, 2 Dec 2026).
+    if (DECLINES_QUOTED.test(text.replace(/(\p{L})['’](\p{L})/gu, '$1$2'))) add(n, 'declined_misheard_words', `declined words the caller never said as if they were a topic: "${text}"`);
     if (text) answered = true;
     // Silence after the call is under way: the caller said something real and heard nothing back.
     else if (answered && !t.failed && t.caller.split(/\s+/).length >= 3) add(n, 'no_reply', `no reply to "${t.caller}"`);
