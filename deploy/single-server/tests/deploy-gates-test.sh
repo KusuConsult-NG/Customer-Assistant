@@ -102,6 +102,39 @@ grep -q -- "run --rm --no-deps -T api sh -c node apps/api/dist/voice-local/repla
 prerender_clips
 grep -q -- "run --rm --no-deps -T api sh -c node apps/api/dist/voice-local/prerender.js \"\$LOCAL_VOICE_ORGANIZATION_SLUG\" --apply" "$T/dc" || fail "prerender ran: $(cat "$T/dc")"
 
+# 5c. The test call runs in the NEW, running api (exec, not a fresh container).
+post_deploy_call
+grep -q -- "exec -T api node apps/api/dist/voice-local/post-deploy-call.js" "$T/dc" || fail "test call ran: $(cat "$T/dc")"
+
+# 5d. What a test call's result does (verify_with_test_call), with stand-ins for the call and rollback.sh.
+die() { echo "ERROR: $*" >&2; exit 1; }   # as lib.sh's
+say() { echo "==> $*"; }
+env_get() { [ "$1" = LOCAL_VOICE_PIPELINE ] && echo 1; }
+export RELEASE_LOG="$T/releases.log" RELEASE_IMAGES="" ROLLBACK_SCRIPT="$T/rollback"
+printf '#!/bin/sh\necho "$@" > "%s/rolled"\nexit "$(cat %s/rollback-exit)"\n' "$T" "$T" > "$T/rollback"; chmod +x "$T/rollback"
+post_deploy_call() { return 0; }
+( verify_with_test_call ) > /dev/null 2>&1 || fail "a passing test call failed the deploy"
+[ ! -e "$T/rolled" ] || fail "a passing test call rolled back"
+post_deploy_call() { return 1; }
+echo 0 > "$T/rollback-exit"
+out="$( ( verify_with_test_call ) 2>&1 )" && fail "a failed test call let the deploy succeed"
+[ "$(cat "$T/rolled" 2>/dev/null)" = "--yes" ] || fail "a failed test call did not roll back"
+grep -q ' test-call-failed commit=' "$T/releases.log" || fail "a failed test call was not recorded"
+grep -q 'previous release was put back' <<< "$out" || fail "the rollback was not reported: $out"
+rm -f "$T/rolled"; echo 1 > "$T/rollback-exit"
+out="$( ( verify_with_test_call ) 2>&1 )" && fail "a failed rollback let the deploy succeed"
+grep -q 'AND the rollback failed' <<< "$out" || fail "a failed rollback was not reported: $out"
+rm -f "$T/rolled"
+out="$( ( DEPLOY_SKIP_TEST_CALL=1 verify_with_test_call ) 2>&1 )" && fail "skipping the test call without a reason was allowed"
+( DEPLOY_SKIP_TEST_CALL=1 DEPLOY_SKIP_REASON='bridge down for maintenance' verify_with_test_call ) > /dev/null 2>&1 || fail "a skip with a reason failed"
+grep -q 'test call SKIPPED commit=.* reason=bridge down for maintenance' "$T/releases.log" || fail "a skipped test call was not recorded"
+[ ! -e "$T/rolled" ] || fail "a skipped test call rolled back"
+env_get() { :; }
+post_deploy_call() { return 1; }
+( verify_with_test_call ) > /dev/null 2>&1 || fail "the test call ran without the local voice pipeline"
+unset -f env_get post_deploy_call die say; unset RELEASE_LOG RELEASE_IMAGES ROLLBACK_SCRIPT
+source ./release.sh
+
 # 6. deploy.sh makes these checks before the backup, and the model check before the restart.
 d="$(cat deploy.sh)"
 before() { local a b; a="$(grep -n -m1 -F -- "$1" deploy.sh | cut -d: -f1 || true)"; b="$(grep -n -m1 -F -- "$2" deploy.sh | cut -d: -f1 || true)"; [ -n "$a" ] && [ -n "$b" ] && [ "$a" -lt "$b" ] || fail "deploy.sh: '$1' must come before '$2' (found at lines '${a:-none}' and '${b:-none}')"; }
@@ -120,6 +153,10 @@ grep -q 'builder prune -f --filter "until=' release.sh || fail "the build cache 
 grep -q 'DEPLOY_SKIP_REPLAY=1 needs DEPLOY_SKIP_REASON' deploy.sh || fail "skipping the call replay must need a reason"
 grep -q 'replay gate SKIPPED commit=' deploy.sh || fail "a skipped call replay must be recorded in the release log"
 before 'prerender_clips ||' 'dc up -d --remove-orphans'
+# The test call after the restart, before the release is recorded as deployed, on both paths; a failure rolls back.
+[ "$(grep -c '^ *verify_with_test_call$' deploy.sh)" = 2 ] || fail "both success paths must place the test call"
+before 'dc up -d --remove-orphans' '  verify_with_test_call'
+[ "$(grep -B1 -c '^ *record_release deployed$' deploy.sh)" -ge 2 ] && ! grep -B1 '^ *record_release deployed$' deploy.sh | grep -v -e verify_with_test_call -e '^--$' -e 'record_release deployed' | grep -q . || fail "every 'record_release deployed' must follow the test call"
 grep -q 'save_container_logs' rollback.sh || fail "rollback.sh does not keep the logs"
 grep -q 'require_green_ci' rollback.sh && fail "a rollback (the emergency path) must not wait for CI"
-echo "PASS: CI gate (green/red/running/unknown, override), root-only backups stop the deploy first, logs kept before a restart, model check, the call replay and the fixed clips before the restart"
+echo "PASS: CI gate (green/red/running/unknown, override), root-only backups stop the deploy first, logs kept before a restart, model check, the call replay and the fixed clips before the restart, the test call after it with rollback on failure"

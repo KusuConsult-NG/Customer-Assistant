@@ -156,3 +156,36 @@ replay_check() {
 prerender_clips() {
   dc run --rm --no-deps -T api sh -c 'node apps/api/dist/voice-local/prerender.js "$LOCAL_VOICE_ORGANIZATION_SLUG" --apply'
 }
+
+# The test call after a deploy (owner-approved, 2 Dec 2026): a real call into
+# the NEW running api, as the bridge places one: the opening must play,
+# "English." (synthesised, so it goes through live recognition) must be
+# answered, a real question must get a real answer, and the line must not hand
+# the call to the backup line. Nothing about the call is kept. A minute or so,
+# a few seconds of speech and one model answer.
+post_deploy_call() {
+  dc exec -T api node apps/api/dist/voice-local/post-deploy-call.js
+}
+
+# After the new release is up: one test call into it (post_deploy_call). When
+# it fails, the previous release is put back at once (./rollback.sh --yes), the
+# failure is recorded, and the deploy fails: a release that answers /api/health
+# but not a caller is not deployed. DEPLOY_SKIP_TEST_CALL=1 skips it, and needs
+# DEPLOY_SKIP_REASON, recorded in the release log.
+verify_with_test_call() {
+  [ "$(env_get LOCAL_VOICE_PIPELINE)" = "1" ] || return 0
+  if [ "${DEPLOY_SKIP_TEST_CALL:-}" = "1" ]; then
+    [ -n "${DEPLOY_SKIP_REASON:-}" ] || die "DEPLOY_SKIP_TEST_CALL=1 needs DEPLOY_SKIP_REASON='why' (recorded in ${RELEASE_LOG:-releases.log}). The new release is running and was NOT tested."
+    echo "$(date -u +%Y-%m-%dT%H:%M:%SZ) test call SKIPPED commit=$(git rev-parse --short=12 HEAD 2>/dev/null || echo unknown) reason=$(printf '%s' "$DEPLOY_SKIP_REASON" | tr -d '\n' | cut -c1-200)" >> "${RELEASE_LOG:-releases.log}"
+    say "Test call SKIPPED (recorded in ${RELEASE_LOG:-releases.log}): $DEPLOY_SKIP_REASON"
+    return 0
+  fi
+  say "Placing a test call into the new release"
+  if post_deploy_call; then return 0; fi
+  record_release test-call-failed
+  say "The test call FAILED: putting the previous release back"
+  if "${ROLLBACK_SCRIPT:-./rollback.sh}" --yes; then
+    die "the new release failed its test call (see above), so the previous release was put back and is running. Nothing else was changed; the database keeps the additive schema update."
+  fi
+  die "the new release failed its test call AND the rollback failed. The line may be down: run ./rollback.sh --yes, and see docker compose --env-file server.env logs api"
+}

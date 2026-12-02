@@ -154,6 +154,7 @@ if [ -n "$TUNNEL" ]; then
     docker rm -f ace-tunnel >/dev/null
   fi
   dc ps
+  verify_with_test_call
   record_release deployed
   prune_old_builds
   say "Deployed: https://$DOMAIN (through the Cloudflare Tunnel)"
@@ -175,6 +176,7 @@ if [ -z "$ok" ]; then
   exit 1
 fi
 dc ps
+verify_with_test_call
 record_release deployed
 prune_old_builds
 say "Deployed: https://$DOMAIN"
