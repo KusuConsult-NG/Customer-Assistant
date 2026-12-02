@@ -33,6 +33,9 @@ Every production bug fixed must have a corresponding automated test so the defec
 | **REG-23** | Found while building REG-22: a `dialplan reload` reset the waiting room's ticket counters but kept the "caller left" marks, so a new caller could be skipped as if they had hung up. The counters are no longer in `[globals]`, a new ticket clears any old mark, and a passed ticket counts as next. | `voice-local-queue-asterisk.spec.ts` (reload and stale-mark tests); `sip-bridge-template.spec.ts` (CI) | **PASS (sandbox Asterisk)** |
 | **REG-11** | Full NestJS TypeScript build (`@ace/api`) | `npm --workspace=@ace/api run build` | **PASS (Verified Locally)** |
 | **REG-12** | Full PostgreSQL + Redis + Voice Session integration suite (`voice-local.spec.ts` + full 1,500+ test matrix) | GitHub Actions CI (`ci.yml`) | **Pending CI run on branch push** |
+| **REG-24** | **Call-replay release gate:** recorded calls (caller channel) are streamed through the live recognition settings and the real model before every deploy; the rules no call may break. The PICTDA call's own words FAIL it with the 1 Dec bug restored and PASS with #211. | `apps/api/test/voice-local-replay.spec.ts`; `data/voice-replay-cases.json`; `deploy/single-server/tests/deploy-gates-test.sh` (the gate runs before any restart and cannot be dropped) | **PASS (CI); gate run on the server pending first deploy** |
+| **REG-25** | A lone language name inside a longer turn ("Pidgin. Pidgin. Pigga. Plateau said ICT…") does not switch the call (call `95994c45`, #211). | `apps/api/test/voice-local-language.spec.ts` | **PASS (CI)** |
+| **REG-26** | A garbled question is asked again, never searched or declined as a topic (scenario C10, #211). | `apps/api/test/voice-local-conversation-check.spec.ts` | **PASS (CI); real-model run on the server pending** |
 
 ---
 

@@ -80,6 +80,14 @@ if [ "${DEPLOY_SKIP_MODEL_CHECK:-}" != "1" ] && [ "$(env_get LOCAL_VOICE_PIPELIN
   fi
 fi
 
+# Recorded calls replayed through the new release (replay_check): the gate
+# that sees what CI cannot (real recognition, the real model). Before any
+# container is replaced, so a failure changes nothing.
+if [ "${DEPLOY_SKIP_REPLAY:-}" != "1" ] && [ "$(env_get LOCAL_VOICE_PIPELINE)" = "1" ] && [ -n "$(env_get LOCAL_VOICE_ORGANIZATION_SLUG)" ]; then
+  say "Replaying recorded calls through the new release (a few minutes)"
+  replay_check || die "the call replay found something a caller would hear (see above), or could not run. The live line was not touched. Fix the cause, or re-run with DEPLOY_SKIP_REPLAY=1 to deploy anyway and record why."
+fi
+
 # The fixed clips the new code plays, rendered before the restart. A failure
 # is reported but does not stop the deploy: a missing clip is synthesised on
 # the call instead (slower), and the old line keeps running meanwhile.

@@ -1,0 +1,35 @@
+{
+  "about": "Recorded calls replayed through every release by apps/api/src/voice-local/replay.ts (owner-approved release gate, 2 Dec 2026). Call ids only: the audio stays on the server. Each production defect adds its call here.",
+  "cases": [
+    {
+      "callSid": "local-95994c45-1e18-4bef-b47c-51bb0c7a2dfe",
+      "language": "en",
+      "why": "1 Dec 2026: 'PICTDA' heard as 'Pidgin. Pidgin. Pigga.' switched an English call to Pidgin; 'who eats that tongue' was declined as a topic four times (#211)."
+    },
+    {
+      "callSid": "local-359e92dd-a52d-47b1-98f3-c1d54842a3cb",
+      "language": "en",
+      "why": "26 Nov 2026: boosted place names inserted into speech ('I'm Kabong', 'What Rock', 'East'); the caller was told the line was noisy (#145)."
+    },
+    {
+      "callSid": "local-9aab4a3d-5bb8-4e6f-a582-6ae44661b7d8",
+      "language": "en",
+      "why": "26 Nov 2026: 'Gyel B' heard as 'Galby' and saved as 'Galby, Kabong ward' without a read-back (#144)."
+    },
+    {
+      "callSid": "local-336c5f94-3e76-4210-a74a-e56fa94531c0",
+      "language": "en",
+      "why": "26 Nov 2026: a garbled correction of the caller's ward was saved and thanked without a read-back (#144)."
+    },
+    {
+      "callSid": "local-0cad7fbe-58b2-41a2-977c-0b15646839b3",
+      "language": "en",
+      "why": "26 Nov 2026: Plateau names misheard in the welcome-back sentence ('just south' for Jos South)."
+    },
+    {
+      "callSid": "local-5046b837-ce2e-4901-874d-7129852fc8c3",
+      "language": "en",
+      "why": "26 Nov 2026: 'Good evening' said during the greeting; 'full stop' spoken; questions answered with stage directions (#142)."
+    }
+  ]
+}

@@ -125,6 +125,18 @@ model_check() {
   dc run --rm --no-deps -T api sh -c 'node apps/api/dist/voice-local/conversation-check.js "$LOCAL_VOICE_ORGANIZATION_SLUG" --refusals-only'
 }
 
+# The call-replay gate (owner-approved, 2 Dec 2026): recorded calls listed in
+# data/voice-replay-cases.json, their caller side streamed through the NEW
+# image's live recognition settings and the real model (stand-in tools, nothing
+# written), checked against the rules no call may break. Every defect found on a
+# live call that week had passed CI; this is the test that can see them. Runs
+# before any container is replaced. Takes about as long as the longest listed
+# call (a few minutes) and some model and recognition credit. Refuses to pass
+# when nothing could be replayed. DEPLOY_SKIP_REPLAY=1 skips it.
+replay_check() {
+  dc run --rm --no-deps -T api sh -c 'node apps/api/dist/voice-local/replay.js "$LOCAL_VOICE_ORGANIZATION_SLUG" --gate'
+}
+
 # The fixed clips (welcomes, farewells, fillers) the NEW code will look up,
 # rendered onto the shared voice cache before the containers are replaced. A
 # change of their words gives them new keys: without this, every caller waits

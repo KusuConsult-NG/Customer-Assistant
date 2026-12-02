@@ -129,7 +129,7 @@ export interface Scenario {
 }
 
 /** A sentence that is plainly Hausa (common words a Hausa reply uses). */
-const HAUSA = /\b(na gode|nagode|sannu|barka|yaya|zan iya|taimaka|kana|kina|akwai|wani|abin|sai|ina|don allah|eh|haka ne|kwamishin\w*|ita ce|shi ne|bayani|za ka|za ki)\b/i;
+export const HAUSA = /\b(na gode|nagode|sannu|barka|yaya|zan iya|taimaka|kana|kina|akwai|wani|abin|sai|ina|don allah|eh|haka ne|kwamishin\w*|ita ce|shi ne|bayani|za ka|za ki)\b/i;
 
 const saved = (turns: Turn[], upTo: number, field: string, re: RegExp) =>
   turns.slice(0, upTo + 1).some((t) => t.calls.some((c) => c.name === 'update-caller-profile' && re.test(String(c.args[field] ?? ''))));
@@ -184,7 +184,7 @@ export function allProblems(sc: Scenario, turns: Turn[]): string[] {
 }
 
 export const PLACE_REMARK = /\b(home of|land of|i know (that|the|this) (area|place)( well)?|heart of the state)\b/i;
-function commonProblems(turns: Turn[]): string[] {
+export function commonProblems(turns: Turn[]): string[] {
   const out: string[] = [];
   turns.forEach((t, i) => {
     const text = t.replies.join(' ');
