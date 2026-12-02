@@ -78,6 +78,10 @@ function scriptedModel(messages: ChatMessage[]): LlmEvent[] {
       { type: 'tool_calls', calls: [{ id: 't2', type: 'function', function: { name: 'end_call', arguments: '{}' } }] },
     ];
   }
+  // The deploy's test call (post-deploy-call.ts) gets replies of its own: a shared sentence would be cached by it and
+  // play instantly in a later test that needs it slow to synthesise.
+  if (last.role === 'user' && /^English\.?$/.test(String(last.content).trim())) return [{ type: 'text', delta: 'Test call language reply.' }];
+  if (last.role === 'user' && /Commissioner for Information/.test(String(last.content))) return [{ type: 'text', delta: 'Test call answer about the commissioner.' }];
   return [{ type: 'text', delta: 'Sorry, could you say that again?' }];
 }
 
