@@ -34,6 +34,9 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Check production
+        env:
+          # Lets the check read the server's own alerts (disk, backups, model credit, call quality).
+          MONITOR_TOKEN: ${{ secrets.MONITOR_TOKEN }}
         run: |
           bash scripts/monitor/check-production.sh "$BASE_URL" | tee result.json
       - name: Report to the System Health page

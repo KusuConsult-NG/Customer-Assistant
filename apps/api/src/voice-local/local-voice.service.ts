@@ -1,5 +1,6 @@
 import { HAUSA_WELCOME_FILE, hausaWelcomeRecording } from './hausa-welcome';
 import { recordFailover, recordSystemEvent } from '../monitoring/system-events';
+import { callFlags } from './call-quality';
 import { Injectable, Logger, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
 import { randomUUID, timingSafeEqual } from 'crypto';
 import * as net from 'net';
@@ -521,6 +522,14 @@ export class LocalVoiceService implements OnModuleInit, OnModuleDestroy {
     const outcome = session.outcome ?? 'completed';
     // Counted for the system health page: why calls reach the backup line.
     if (outcome === 'fallback') void recordFailover('session', session.failure ?? 'unknown');
+    // The check on every finished call (call-quality.ts): the release gate's
+    // rules plus a caller saying they were not heard. Rule codes and turns are
+    // stored, never the caller's words; the call itself holds those.
+    if (session.transcript.some((t) => t.role === 'user')) {
+      const flags = callFlags(session.transcript, session.languageSwitches, session.startLanguage, outcome === 'fallback' ? session.failure ?? 'fallback' : null);
+      void recordSystemEvent('call_quality', flags.length ? 'flagged' : 'ok', { callSid: `local-${reg.uuid}`, flags });
+      if (flags.length) this.log.warn(`voice_local_call_flagged uuid=${reg.uuid} flags=${flags.map((f) => `${f.code}@${f.turn}`).join(',')}`);
+    }
     this.outcomes.set(reg.uuid, { outcome, at: Date.now() });
     // What reached us from the caller: tells "no audio from the line",
     // "audio but silent" and "voice but no words" apart (CallerHearing).

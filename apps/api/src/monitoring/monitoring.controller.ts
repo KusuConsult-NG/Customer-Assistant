@@ -43,6 +43,17 @@ export class MonitoringController {
     await recordSystemEvent('external_check', status, { summary: String(body?.summary ?? '').slice(0, 300), checks: clean, run: String(body?.run ?? '').slice(0, 200) });
   }
 
+  /**
+   * This server's own alerts, for the outside monitor (scripts/monitor/check-production.sh):
+   * disk, backups, model credit, fail-overs, call quality. MONITOR_TOKEN only.
+   */
+  @SkipThrottle()
+  @Get('api/monitoring/alerts')
+  async alerts(@Headers('x-monitor-token') token: string | undefined) {
+    if (!monitorTokenMatches(token)) throw new ForbiddenException();
+    return this.monitoring.monitorAlerts();
+  }
+
   /** The system health page (OWNER / ADMIN). */
   @UseGuards(JwtAuthGuard, RolesGuard)
   @Roles('OWNER', 'ADMIN')

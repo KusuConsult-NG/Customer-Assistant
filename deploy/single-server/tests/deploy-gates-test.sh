@@ -94,6 +94,10 @@ dc() { echo "$*" > "$T/dc"; }
 model_check
 grep -q -- "run --rm --no-deps -T api sh -c node apps/api/dist/voice-local/conversation-check.js \"\$LOCAL_VOICE_ORGANIZATION_SLUG\" --refusals-only" "$T/dc" || fail "model check ran: $(cat "$T/dc")"
 
+# 5a. The call replay runs in the NEW image, as a gate.
+replay_check
+grep -q -- "run --rm --no-deps -T api sh -c node apps/api/dist/voice-local/replay.js \"\$LOCAL_VOICE_ORGANIZATION_SLUG\" --gate" "$T/dc" || fail "replay ran: $(cat "$T/dc")"
+
 # 5b. The fixed clips are rendered in the NEW image, only what is missing.
 prerender_clips
 grep -q -- "run --rm --no-deps -T api sh -c node apps/api/dist/voice-local/prerender.js \"\$LOCAL_VOICE_ORGANIZATION_SLUG\" --apply" "$T/dc" || fail "prerender ran: $(cat "$T/dc")"
@@ -106,7 +110,16 @@ before 'require_green_ci' './backup.sh'
 before 'model_check ||' 'dc up -d --remove-orphans'
 before 'save_container_logs' 'dc up -d --remove-orphans'
 before 'model_check ||' 'prerender_clips ||'
+before 'model_check ||' 'replay_check ||'
+before 'replay_check ||' 'dc up -d --remove-orphans'
+# Old builds are pruned only after a deploy succeeded, and never the named images rollback.sh needs.
+[ "$(grep -c '^ *prune_old_builds$' deploy.sh)" = 2 ] || fail "both success paths must prune old builds"
+before 'record_release deployed' 'prune_old_builds'
+grep -q 'docker image prune -f >' release.sh && ! grep -qE 'image prune (-a|--all)' release.sh || fail "only nameless images may be pruned (rollback needs :previous)"
+grep -q 'builder prune -f --filter "until=' release.sh || fail "the build cache must keep recent layers"
+grep -q 'DEPLOY_SKIP_REPLAY=1 needs DEPLOY_SKIP_REASON' deploy.sh || fail "skipping the call replay must need a reason"
+grep -q 'replay gate SKIPPED commit=' deploy.sh || fail "a skipped call replay must be recorded in the release log"
 before 'prerender_clips ||' 'dc up -d --remove-orphans'
 grep -q 'save_container_logs' rollback.sh || fail "rollback.sh does not keep the logs"
 grep -q 'require_green_ci' rollback.sh && fail "a rollback (the emergency path) must not wait for CI"
-echo "PASS: CI gate (green/red/running/unknown, override), root-only backups stop the deploy first, logs kept before a restart, model check and the fixed clips before the restart"
+echo "PASS: CI gate (green/red/running/unknown, override), root-only backups stop the deploy first, logs kept before a restart, model check, the call replay and the fixed clips before the restart"

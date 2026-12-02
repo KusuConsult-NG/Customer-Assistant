@@ -5,6 +5,8 @@ import { ProviderHealthService, type ProviderCheck } from '../diagnostics/provid
 import { LocalVoiceService } from '../voice-local/local-voice.service';
 import { spitchCircuitState, spitchUsage, type SpitchUsage } from '../voice-local/tts';
 import { storageRoot } from '../common/object-storage';
+import { voiceModel } from '../voice-local/llm';
+import { localSttModel } from '../voice-local/stt';
 
 /**
  * The system health page: one answer to "is the contact centre working, and
@@ -31,7 +33,53 @@ export const ALERTS = {
   spitchNearLimit: 0.8,
   /** A sentence that waited this long for a free Spitch slot is a warning. */
   spitchLongWaitMs: 1_000,
+  /** Calls in 24 h that broke a rule a caller hears as wrong (SERIOUS_CALL_FLAGS) before it is a warning. */
+  seriousFlaggedCallsPerDay: 1,
 };
+
+/**
+ * Rules whose break a caller hears as the line getting it wrong (call-quality.ts):
+ * any one in a day is a warning. The rest (a caller saying they were not heard,
+ * a question asked twice) are listed for review without an alert.
+ */
+export const SERIOUS_CALL_FLAGS = new Set([
+  'call_failed',
+  'unrequested_language_switch',
+  'wrong_language',
+  'declined_misheard_words',
+  'unbacked_save',
+  'invented_reference',
+  'no_reply',
+]);
+
+/** The check on every finished call, over the last 24 h: codes and turns only, never what was said. */
+export interface CallQualitySummary {
+  checked24h: number;
+  flagged24h: number;
+  /** How many calls broke each rule. */
+  byCode: Array<{ code: string; calls: number }>;
+  /** The flagged calls, newest first (at most 30), for an officer to open. */
+  recent: Array<{ callSid: string; at: Date; flags: Array<{ turn: number; code: string }> }>;
+}
+
+/** Pure: from the last 24 h of call_quality events (any order). */
+export function summarizeCallQuality(events: Array<{ status: string; createdAt: Date; detail: any }>): CallQualitySummary {
+  const flagged = events
+    .filter((e) => e.status === 'flagged' && Array.isArray(e.detail?.flags) && e.detail.flags.length)
+    .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
+  const byCode = new Map<string, number>();
+  for (const e of flagged) for (const code of new Set<string>(e.detail.flags.map((f: any) => String(f.code)))) byCode.set(code, (byCode.get(code) ?? 0) + 1);
+  return {
+    checked24h: events.length,
+    flagged24h: flagged.length,
+    byCode: [...byCode].map(([code, calls]) => ({ code, calls })).sort((a, b) => b.calls - a.calls),
+    recent: flagged.slice(0, 30).map((e) => ({
+      callSid: String(e.detail.callSid ?? ''),
+      at: e.createdAt,
+      flags: e.detail.flags.map((f: any) => ({ turn: Number(f.turn) || 0, code: String(f.code) })),
+    })),
+  };
+}
 
 /** The waiting room in numbers: who waited, for how long, and who could not be answered. */
 export interface QueueSummary {
@@ -80,11 +128,24 @@ export interface HealthSnapshot {
   now: Date;
   external: { last: { at: Date; status: string; detail: any } | null; checks24h: number; failed24h: number };
   providers: ProviderCheck[];
-  voice: { enabled: boolean; ready: boolean; missing: string[]; spitchCircuitOpen: boolean; spitch?: SpitchUsage };
+  voice: {
+    enabled: boolean;
+    ready: boolean;
+    missing: string[];
+    spitchCircuitOpen: boolean;
+    spitch?: SpitchUsage;
+    /**
+     * What the line actually runs with, read from this server's settings. On
+     * 2 Dec 2026 production held 20 calls and gpt-4.1 while AGENTS.md said 30
+     * and gpt-4o: shown here so the difference is visible, not found by an audit.
+     */
+    config?: { maxCalls: number; model: string; recognition: string };
+  };
   phone: { callsToday: number; failoversLastHour: number; failovers24h: Array<{ reason: string; count: number }>; lastFailover: { at: Date; reason: string } | null };
   queue: QueueSummary;
   backup: { last: { at: Date; status: string; detail: any } | null };
   disk: { freePercent: number; freeGb: number } | null;
+  callQuality: CallQualitySummary;
 }
 
 export interface Alert {
@@ -132,6 +193,16 @@ export function alertsFor(s: HealthSnapshot): Alert[] {
     out.push({ id: `provider-${p.id}`, severity: ['openai', 'spitch', 'deepgram'].includes(p.id) ? 'critical' : 'warning', title: `${p.label}: not working`, detail: `${p.detail} ${p.consequence}`.trim() });
   }
 
+  // The model's credit ran out (1 Dec 2026: calls went to the backup line, and nobody was told).
+  const noCredit = s.phone.failovers24h.find((f) => f.reason === 'openai_no_credit');
+  if (noCredit) {
+    out.push({
+      id: 'model-credit',
+      severity: 'critical',
+      title: `The language model's credit ran out (${noCredit.count} call${noCredit.count === 1 ? '' : 's'} sent to the backup line in 24 h)`,
+      detail: 'Top up the model account (or raise its spending limit) now: every call fails over until it has credit. Then set a billing alert at the provider (USER_ACTIONS_REQUIRED.md, Action 8).',
+    });
+  }
   if (s.phone.failoversLastHour >= ALERTS.failoversPerHour) {
     const top = s.phone.failovers24h[0];
     out.push({ id: 'failovers', severity: 'critical', title: `${s.phone.failoversLastHour} calls went to the backup line in the last hour`, detail: top ? `Most common reason today: ${top.reason} (${top.count}).` : '' });
@@ -163,6 +234,18 @@ export function alertsFor(s: HealthSnapshot): Alert[] {
   if (s.disk && s.disk.freePercent < ALERTS.diskMinFreePercent) {
     out.push({ id: 'disk', severity: s.disk.freePercent < 5 ? 'critical' : 'warning', title: `Disk ${s.disk.freePercent}% free`, detail: `${s.disk.freeGb} GB left on the data volume. Recordings and backups stop when it is full.` });
   }
+
+  // Calls that broke a rule a caller hears as the line getting it wrong (the check on every finished call).
+  const serious = (s.callQuality?.recent ?? []).filter((c) => c.flags.some((f) => SERIOUS_CALL_FLAGS.has(f.code)));
+  if (serious.length >= ALERTS.seriousFlaggedCallsPerDay) {
+    const codes = [...new Set(serious.flatMap((c) => c.flags.map((f) => f.code).filter((code) => SERIOUS_CALL_FLAGS.has(code))))];
+    out.push({
+      id: 'call-quality',
+      severity: 'warning',
+      title: `${serious.length} call(s) in the last 24 h broke a rule a caller would notice`,
+      detail: `${codes.join(', ')}. Open each call in the call log (times and ids are listed under "Call quality"), and add it to data/voice-replay-cases.json so every release is tested against it.`,
+    });
+  }
   return out.sort((a, b) => (a.severity === b.severity ? 0 : a.severity === 'critical' ? -1 : 1));
 }
 
@@ -192,7 +275,7 @@ export class MonitoringService {
     const startOfDay = new Date(now);
     startOfDay.setUTCHours(0, 0, 0, 0);
 
-    const [lastExternal, checks24h, failed24h, failoversLastHour, failoverGroups, lastFailover, lastBackup, callsToday, providerReport, queueEvents] = await Promise.all([
+    const [lastExternal, checks24h, failed24h, failoversLastHour, failoverGroups, lastFailover, lastBackup, callsToday, providerReport, queueEvents, qualityEvents] = await Promise.all([
       prisma.systemEvent.findFirst({ where: { kind: 'external_check' }, orderBy: { createdAt: 'desc' } }),
       prisma.systemEvent.count({ where: { kind: 'external_check', createdAt: { gte: dayAgo } } }),
       prisma.systemEvent.count({ where: { kind: 'external_check', createdAt: { gte: dayAgo }, NOT: { status: 'ok' } } }),
@@ -203,13 +286,21 @@ export class MonitoringService {
       prisma.callLog.count({ where: { organizationId, startedAt: { gte: startOfDay } } }),
       this.providers.check(organizationId),
       prisma.systemEvent.findMany({ where: { kind: 'voice_queue', createdAt: { gte: dayAgo } }, select: { status: true, createdAt: true, detail: true }, orderBy: { createdAt: 'desc' }, take: 20_000 }),
+      prisma.systemEvent.findMany({ where: { kind: 'call_quality', createdAt: { gte: dayAgo } }, select: { status: true, createdAt: true, detail: true }, orderBy: { createdAt: 'desc' }, take: 5_000 }),
     ]);
     const r = this.voice.readiness();
     return {
       now,
       external: { last: lastExternal ? { at: lastExternal.createdAt, status: lastExternal.status, detail: lastExternal.detail } : null, checks24h, failed24h },
       providers: providerReport.providers,
-      voice: { enabled: r.enabled, ready: r.ready, missing: r.missing, spitchCircuitOpen: spitchCircuitState().open, spitch: spitchUsage(now.getTime()) },
+      voice: {
+        enabled: r.enabled,
+        ready: r.ready,
+        missing: r.missing,
+        spitchCircuitOpen: spitchCircuitState().open,
+        spitch: spitchUsage(now.getTime()),
+        config: { maxCalls: Number(process.env.LOCAL_VOICE_MAX_CALLS || 30), model: voiceModel(), recognition: localSttModel() },
+      },
       phone: {
         callsToday,
         failoversLastHour,
@@ -219,6 +310,7 @@ export class MonitoringService {
       queue: summarizeQueue(queueEvents, now),
       backup: { last: lastBackup ? { at: lastBackup.createdAt, status: lastBackup.status, detail: lastBackup.detail } : null },
       disk: diskFree(storageRoot()),
+      callQuality: summarizeCallQuality(qualityEvents),
     };
   }
 
@@ -232,6 +324,26 @@ export class MonitoringService {
       ...s,
       external: { ...s.external, uptime24hPercent: s.external.checks24h ? Math.round(((s.external.checks24h - s.external.failed24h) / s.external.checks24h) * 1000) / 10 : null },
     };
+  }
+
+  /**
+   * This server's own alerts, for the monitor OUTSIDE it (MONITOR_TOKEN): the
+   * same list as the System Health page (alertsFor), so disk, backups, model
+   * credit, fail-overs and call quality reach the GitHub alert issue from one
+   * definition. Ids, severities and titles only (titles carry counts, never a
+   * caller). The monitor's own "external-*" alerts are left out: it cannot
+   * usefully report its own silence to itself.
+   */
+  async monitorAlerts(): Promise<{ overall: 'ok' | 'warning' | 'critical'; alerts: Array<{ id: string; severity: Alert['severity']; title: string }> }> {
+    const slug = process.env.LOCAL_VOICE_ORGANIZATION_SLUG?.trim();
+    const org = slug ? await prisma.organization.findUnique({ where: { slug }, select: { id: true } }) : null;
+    if (!org) {
+      return { overall: 'warning', alerts: [{ id: 'monitor-no-agency', severity: 'warning', title: 'LOCAL_VOICE_ORGANIZATION_SLUG does not name an agency, so the server cannot check itself for the monitor' }] };
+    }
+    const alerts = alertsFor(await this.snapshot(org.id))
+      .filter((a) => !a.id.startsWith('external-'))
+      .map(({ id, severity, title }) => ({ id, severity, title }));
+    return { overall: alerts.some((a) => a.severity === 'critical') ? 'critical' : alerts.length ? 'warning' : 'ok', alerts };
   }
 
   /**

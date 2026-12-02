@@ -15,8 +15,9 @@ export MONITOR_TRIES=1 MONITOR_RETRY_SECS=0 MONITOR_CURL_EXTRA=-k
 
 for d in 30 5; do openssl req -x509 -newkey rsa:2048 -nodes -keyout "$T/k$d.pem" -out "$T/c$d.pem" -days $d -subj /CN=127.0.0.1 > /dev/null 2>&1; done
 cat > "$T/server.py" <<'PY'
-import http.server, json, ssl, sys
+import http.server, json, os, ssl, sys
 port, cert, key, ready, voice = int(sys.argv[1]), sys.argv[2], sys.argv[3], int(sys.argv[4]), sys.argv[5]
+alerts = json.loads(os.environ.get('SERVER_ALERTS', '[]'))
 class H(http.server.BaseHTTPRequestHandler):
     def log_message(self, *a): pass
     def do_GET(self):
@@ -24,6 +25,9 @@ class H(http.server.BaseHTTPRequestHandler):
         if self.path == '/api/health': code, body = 200, {'status': 'ok'}
         elif self.path == '/api/health/ready': code, body = ready, {'status': 'ready' if ready == 200 else 'not ready'}
         elif self.path == '/api/health/voice': code, body = 200, {'voice': voice}
+        elif self.path == '/api/monitoring/alerts':
+            if self.headers.get('x-monitor-token') == 'test-monitor-token-0123456789': code, body = 200, {'overall': 'critical' if alerts else 'ok', 'alerts': alerts}
+            else: code, body = 403, {'message': 'Forbidden'}
         self.send_response(code); self.send_header('Content-Type', 'application/json'); self.end_headers(); self.wfile.write(json.dumps(body).encode())
 s = http.server.HTTPServer(('127.0.0.1', port), H)
 ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER); ctx.load_cert_chain(cert, key)
@@ -51,6 +55,15 @@ echo "$r" | grep -q 'certificate expires in [45] day' || fail "an expiring certi
 r="$(bash "$HERE/check-production.sh" "https://127.0.0.1:1")"; echo "unreachable:  $r"
 echo "$r" | grep -q '"status":"failed"' && echo "$r" | grep -q 'the site does not answer' || fail "an unreachable site was not reported"
 
+# The server's own alerts (disk, backups, model credit, call quality), read with MONITOR_TOKEN.
+echo "$ok" | grep -q '"server_alerts":"not checked (MONITOR_TOKEN unset)"' || fail "without a token the server's alerts must be reported as not checked"
+r="$(MONITOR_TOKEN=test-monitor-token-0123456789 SERVER_ALERTS='[{"id":"disk","severity":"critical","title":"Disk 3% free"},{"id":"backup-local-only","severity":"warning","title":"The last backup is on this server only"}]' run 30 200 ok)"; echo "server alerts: $r"
+echo "$r" | grep -q '"status":"failed"' && echo "$r" | grep -q 'critical: Disk 3% free' && echo "$r" | grep -q 'warning: The last backup is on this server only' && echo "$r" | grep -q '"server_alerts":"2"' || fail "the server's own alerts were not reported"
+r="$(MONITOR_TOKEN=test-monitor-token-0123456789 run 30 200 ok)"
+echo "$r" | grep -q '"status":"ok"' && echo "$r" | grep -q '"server_alerts":"0"' || fail "a server with no alerts was not ok: $r"
+r="$(MONITOR_TOKEN=wrong-token-0123456789012345 run 30 200 ok)"
+echo "$r" | grep -q '"status":"failed"' && echo "$r" | grep -q "could not be read (HTTP 403)" || fail "an unreadable alert list must be reported, not passed: $r"
+
 # ── alert-issue.sh, with a stand-in gh ──
 mkdir -p "$T/bin"; : > "$T/gh.log"; : > "$T/gh.state"
 cat > "$T/bin/gh" <<'GH'
@@ -77,4 +90,4 @@ grep -q '^issue create --title Production alert: the database is not reachable' 
 [ "$(alert "$fine")" = "closed #7" ] || fail "recovery did not close the issue"
 grep -q '^issue comment 7 --body Recovered at' "$T/gh.log" || fail "no recovery note"
 [ "$(grep -c '^issue create' "$T/gh.log")" = 1 ] || fail "more than one issue was opened"
-echo "PASS: healthy, database down, voice down, voice disabled, expiring certificate and unreachable are judged right; one issue is opened, kept, updated and closed"
+echo "PASS: healthy, database down, voice down, voice disabled, expiring certificate, unreachable, and the server's own alerts (reported, none, unreadable, not checked) are judged right; one issue is opened, kept, updated and closed"

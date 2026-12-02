@@ -203,6 +203,7 @@ const MACHINE_FACING: Array<{ method: string; path: string; calledBy: string }> 
   { method: 'GET', path: '/api/health', calledBy: 'Container liveness probe' },
   { method: 'GET', path: '/api/health/ready', calledBy: 'Load balancer readiness probe' },
   { method: 'GET', path: '/api/health/voice', calledBy: 'Production monitor outside the server (GitHub Actions, production-monitor.yml): ok / degraded / down only' },
+  { method: 'GET', path: '/api/monitoring/alerts', calledBy: 'Production monitor outside the server (GitHub Actions, check-production.sh), with MONITOR_TOKEN: this server\'s own alert ids, severities and titles' },
   { method: 'POST', path: '/api/monitoring/heartbeat', calledBy: 'Production monitor outside the server (GitHub Actions), with MONITOR_TOKEN' },
 ];
 

@@ -269,6 +269,16 @@ describe('voice-local: a whole call over AudioSocket', () => {
     expect(log.transcript).toContain('When is the Jos Carnival in December?');
     expect(log.recordingUrl).toMatch(/^local:/);
 
+    // The check on every finished call ran, and stored codes and turns only: no caller's words.
+    let quality: any = null;
+    for (let i = 0; i < 50 && !quality; i++) {
+      quality = await prisma.systemEvent.findFirst({ where: { kind: 'call_quality', detail: { path: ['callSid'], equals: `local-${uuid}` } } });
+      if (!quality) await new Promise((r) => setTimeout(r, 100));
+    }
+    expect(quality).toBeTruthy();
+    expect(['ok', 'flagged']).toContain(quality.status);
+    expect(JSON.stringify(quality.detail)).not.toMatch(/Carnival|goodbye|December/i);
+
     // An officer can play it back; it is a real WAV of both sides.
     const rec = await request(app.getHttpServer())
       .get(`/api/calls/${log.id}/recording`)

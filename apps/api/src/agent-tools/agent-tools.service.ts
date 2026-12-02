@@ -55,7 +55,7 @@ import {
   type AgentOrganization,
   type TeamPersona,
 } from './agent-tool-catalog';
-import { prisma, normalizePhoneNumber, phoneNumberVariants, ensureContactForPhone, isPlaceholderContactName, loadServiceCatalogue, locationsInLga, resolveLocation, resolveLga, upsertEnrollee, findAvailableSlots, serviceHoursFrom, formatLagos, BUSY_BOOKING_STATUSES, callbackReference, bookingReference, newReference, bestFaqMatch, combineFaqAndKnowledge, stitchChunks, nextServiceTime, outboundContactHoursFrom, OPEN_CALLBACK_STATUSES, wantsAnonymity } from '@ace/database';
+import { prisma, normalizePhoneNumber, phoneNumberVariants, ensureContactForPhone, isPlaceholderContactName, loadServiceCatalogue, locationsInLga, resolveLocation, resolveLga, upsertEnrollee, findAvailableSlots, serviceHoursFrom, formatLagos, BUSY_BOOKING_STATUSES, callbackReference, bookingReference, newReference, bestFaqMatch, combineFaqAndKnowledge, stitchChunks, nextServiceTime, outboundContactHoursFrom, OPEN_CALLBACK_STATUSES, wantsAnonymity, withCitizenCallbackLock } from '@ace/database';
 import { TicketPriority } from '@ace/shared-types';
 import { SchedulingService } from '../scheduling/scheduling.service';
 import { ElevenLabsApi } from './elevenlabs-client';
@@ -1385,91 +1385,95 @@ export class AgentToolsService implements OnModuleInit, OnModuleDestroy {
 
       const contact = await this.contactFor(organizationId, input.phoneNumber, input.fullName);
 
-      // An open promise is not duplicated: two officers ringing the same
-      // citizen about the same thing is worse than one. If the caller supplied
-      // a newly confirmed callbackNumber, update the existing promise to use it.
-      const existing = await prisma.callbackRequest.findFirst({
-        where: {
-          organizationId,
-          phoneNumber: { in: phoneNumberVariants(input.phoneNumber) },
-          status: { in: [...OPEN_CALLBACK_STATUSES] },
-        },
-        orderBy: { dueAt: 'asc' },
-      });
-      const spokenNumber = targetNumber.replace(/\D/g, '').split('').join(' ');
-      const wantsMove = input.reschedule === true || /^(true|yes)$/i.test(String(input.reschedule ?? ''));
-      if (existing && wantsMove && Number.isFinite(Number(input.whenMinutes))) {
-        // The caller asked to move the callback they already have (test call
-        // local-0a9bafd4, 27 Nov 2026: "I need a call in seventy two hours" —
-        // the line could only repeat that one was booked for tomorrow). The
-        // same promise is moved, never a second one made.
+      // Check and create (or move) as ONE step for this citizen: two requests at
+      // once each found no open callback and each made one (2 Dec 2026, C1).
+      return await withCitizenCallbackLock(prisma, organizationId, contact.id, async (tx): Promise<ToolResult> => {
+        // An open promise is not duplicated: two officers ringing the same
+        // citizen about the same thing is worse than one. If the caller supplied
+        // a newly confirmed callbackNumber, update the existing promise to use it.
+        const existing = await tx.callbackRequest.findFirst({
+          where: {
+            organizationId,
+            phoneNumber: { in: phoneNumberVariants(input.phoneNumber) },
+            status: { in: [...OPEN_CALLBACK_STATUSES] },
+          },
+          orderBy: { dueAt: 'asc' },
+        });
+        const spokenNumber = targetNumber.replace(/\D/g, '').split('').join(' ');
+        const wantsMove = input.reschedule === true || /^(true|yes)$/i.test(String(input.reschedule ?? ''));
+        if (existing && wantsMove && Number.isFinite(Number(input.whenMinutes))) {
+          // The caller asked to move the callback they already have (test call
+          // local-0a9bafd4, 27 Nov 2026: "I need a call in seventy two hours" —
+          // the line could only repeat that one was booked for tomorrow). The
+          // same promise is moved, never a second one made.
+          const minutes = callbackMinutes(input.whenMinutes);
+          const hours = await outboundContactHoursFrom(prisma, organizationId);
+          const dueAt = nextServiceTime(new Date(Date.now() + minutes * 60_000), hours);
+          const promisedText = callbackPromisedText(minutes);
+          const moved = await tx.callbackRequest.update({
+            where: { id: existing.id },
+            data: { dueAt, promisedText, ...(input.callbackNumber?.trim() ? { phoneNumber: targetNumber } : {}) },
+          });
+          return {
+            ok: true,
+            speak:
+              `I have moved your callback, reference ${spokenReference(callbackReference(moved))}. ` +
+              `Someone will call you back ${promisedText.toLowerCase()} on ${spokenNumber}.`,
+            data: { callbackId: moved.id, reference: callbackReference(moved), rescheduled: true, dueAt: dueAt.toISOString(), callbackNumber: targetNumber },
+          };
+        }
+        if (existing) {
+          if (input.callbackNumber?.trim() && existing.phoneNumber !== targetNumber) {
+            await tx.callbackRequest.update({
+              where: { id: existing.id },
+              data: { phoneNumber: targetNumber },
+            });
+          }
+          return {
+            ok: true,
+            speak:
+              `You already have a callback booked, reference ${spokenReference(callbackReference(existing))}, ` +
+              `${existing.promisedText.toLowerCase()} on ${spokenNumber}. I have not booked a second one.`,
+            data: {
+              callbackId: existing.id,
+              reference: callbackReference(existing),
+              duplicate: true,
+              callbackNumber: targetNumber,
+              instruction:
+                'If the caller wants this callback at a different time, call request-callback again with reschedule=true and whenMinutes set to the time they asked for. It moves this callback; do not tell them to sort it out with the officer.',
+            },
+          };
+        }
+
         const minutes = callbackMinutes(input.whenMinutes);
+        const promisedText = callbackPromisedText(minutes);
+
+        // Outbound contact hours, matching the orchestrator's callback flow —
+        // the same promise made on a voice call and on WhatsApp must fall due
+        // at the same time.
         const hours = await outboundContactHoursFrom(prisma, organizationId);
         const dueAt = nextServiceTime(new Date(Date.now() + minutes * 60_000), hours);
-        const promisedText = callbackPromisedText(minutes);
-        const moved = await prisma.callbackRequest.update({
-          where: { id: existing.id },
-          data: { dueAt, promisedText, ...(input.callbackNumber?.trim() ? { phoneNumber: targetNumber } : {}) },
-        });
-        return {
-          ok: true,
-          speak:
-            `I have moved your callback, reference ${spokenReference(callbackReference(moved))}. ` +
-            `Someone will call you back ${promisedText.toLowerCase()} on ${spokenNumber}.`,
-          data: { callbackId: moved.id, reference: callbackReference(moved), rescheduled: true, dueAt: dueAt.toISOString(), callbackNumber: targetNumber },
-        };
-      }
-      if (existing) {
-        if (input.callbackNumber?.trim() && existing.phoneNumber !== targetNumber) {
-          await prisma.callbackRequest.update({
-            where: { id: existing.id },
-            data: { phoneNumber: targetNumber },
-          });
-        }
-        return {
-          ok: true,
-          speak:
-            `You already have a callback booked, reference ${spokenReference(callbackReference(existing))}, ` +
-            `${existing.promisedText.toLowerCase()} on ${spokenNumber}. I have not booked a second one.`,
+
+        const row = await tx.callbackRequest.create({
           data: {
-            callbackId: existing.id,
-            reference: callbackReference(existing),
-            duplicate: true,
-            callbackNumber: targetNumber,
-            instruction:
-              'If the caller wants this callback at a different time, call request-callback again with reschedule=true and whenMinutes set to the time they asked for. It moves this callback; do not tell them to sort it out with the officer.',
+            organizationId,
+            reference: await newReference(tx.callbackRequest, organizationId),
+            contactId: contact.id,
+            phoneNumber: targetNumber,
+            reason: input.reason.trim().slice(0, 1000),
+            promisedText,
+            dueAt,
           },
+        });
+
+        return {
+          ok: true,
+          speak:
+            `That is arranged — your reference is ${spokenReference(callbackReference(row))}. ` +
+            `Someone will call you back ${promisedText.toLowerCase()} on ${targetNumber.replace(/\D/g, '').split('').join(' ')}.`,
+          data: { callbackId: row.id, reference: callbackReference(row), dueAt: dueAt.toISOString(), callbackNumber: targetNumber },
         };
-      }
-
-      const minutes = callbackMinutes(input.whenMinutes);
-      const promisedText = callbackPromisedText(minutes);
-
-      // Outbound contact hours, matching the orchestrator's callback flow —
-      // the same promise made on a voice call and on WhatsApp must fall due
-      // at the same time.
-      const hours = await outboundContactHoursFrom(prisma, organizationId);
-      const dueAt = nextServiceTime(new Date(Date.now() + minutes * 60_000), hours);
-
-      const row = await prisma.callbackRequest.create({
-        data: {
-          organizationId,
-          reference: await newReference(prisma.callbackRequest, organizationId),
-          contactId: contact.id,
-          phoneNumber: targetNumber,
-          reason: input.reason.trim().slice(0, 1000),
-          promisedText,
-          dueAt,
-        },
       });
-
-      return {
-        ok: true,
-        speak:
-          `That is arranged — your reference is ${spokenReference(callbackReference(row))}. ` +
-          `Someone will call you back ${promisedText.toLowerCase()} on ${targetNumber.replace(/\D/g, '').split('').join(' ')}.`,
-        data: { callbackId: row.id, reference: callbackReference(row), dueAt: dueAt.toISOString(), callbackNumber: targetNumber },
-      };
     } catch (err) {
       return this.failed('request-callback', err);
     }

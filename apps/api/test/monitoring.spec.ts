@@ -12,7 +12,7 @@ import { randomBytes } from 'crypto';
 import { prisma } from '@ace/database';
 import { createTestApp } from './support/create-test-app';
 import { createTenant, dropTenant, type TestTenant } from './support/tenant';
-import { alertsFor, ALERTS, diskFree, summarizeQueue, type HealthSnapshot } from '../src/monitoring/monitoring.service';
+import { alertsFor, ALERTS, diskFree, summarizeCallQuality, summarizeQueue, type HealthSnapshot } from '../src/monitoring/monitoring.service';
 import { failoverReason, recordSystemEvent } from '../src/monitoring/system-events';
 import { monitorTokenMatches } from '../src/monitoring/monitoring.controller';
 import { clearProviderCheckCache, modelProviderName, modelRefusal, ProviderHealthService } from '../src/diagnostics/provider-health.service';
@@ -28,6 +28,7 @@ const healthy = (): HealthSnapshot => ({
   queue: summarizeQueue([], NOW),
   backup: { last: { at: minsAgo(8 * 60), status: 'ok', detail: { offsite: true } } },
   disk: { freePercent: 60, freeGb: 120 },
+  callQuality: summarizeCallQuality([]),
 });
 const ids = (s: HealthSnapshot) => alertsFor(s).map((a) => a.id);
 
@@ -49,9 +50,11 @@ describe('alerts on the System Health page', () => {
     expect(ids({ ...healthy(), voice: { enabled: true, ready: false, missing: ['DEEPGRAM_API_KEY'], spitchCircuitOpen: false } })).toEqual(['voice-not-ready']);
     expect(ids({ ...healthy(), voice: { enabled: false, ready: false, missing: [], spitchCircuitOpen: false } })).toEqual([]); // off by choice: the backup line answers
     expect(ids({ ...healthy(), voice: { ...healthy().voice, spitchCircuitOpen: true } })).toEqual(['spitch-circuit']);
-    const phone = (n: number) => ({ ...healthy(), phone: { ...healthy().phone, failoversLastHour: n, failovers24h: [{ reason: 'openai_no_credit', count: n }] } });
+    // The threshold for calls going to the backup line, for a reason other than credit
+    // (a lack of credit is critical at the first call: see "model credit" below).
+    const phone = (n: number) => ({ ...healthy(), phone: { ...healthy().phone, failoversLastHour: n, failovers24h: [{ reason: 'openai_error', count: n }] } });
     expect(ids(phone(ALERTS.failoversPerHour - 1))).toEqual([]);
-    expect(alertsFor(phone(ALERTS.failoversPerHour))[0]).toMatchObject({ id: 'failovers', detail: `Most common reason today: openai_no_credit (${ALERTS.failoversPerHour}).` });
+    expect(alertsFor(phone(ALERTS.failoversPerHour))[0]).toMatchObject({ id: 'failovers', detail: `Most common reason today: openai_error (${ALERTS.failoversPerHour}).` });
   });
 
   it('the waiting room: a caller not answered in time is a warning, several in an hour critical', () => {
@@ -114,6 +117,16 @@ describe('alerts on the System Health page', () => {
     expect(ids(b({ at: minsAgo(60), status: 'failed', detail: { error: 'backup.sh exited 1' } }))).toEqual(['backup-failed']);
     expect(ids(b({ at: minsAgo((ALERTS.backupMaxAgeHours + 1) * 60), status: 'ok', detail: { offsite: true } }))).toEqual(['backup-stale']);
     expect(ids(b({ at: minsAgo(60), status: 'ok', detail: { offsite: false } }))).toEqual(['backup-local-only']);
+  });
+
+  it('model credit: any call sent to the backup line for lack of credit in 24 h is critical (1 Dec 2026)', () => {
+    const s = healthy();
+    s.phone.failovers24h = [{ reason: 'openai_no_credit', count: 2 }];
+    const credit = alertsFor(s).find((x) => x.id === 'model-credit');
+    expect(credit).toMatchObject({ severity: 'critical' });
+    expect(credit!.title).toContain('2 calls');
+    s.phone.failovers24h = [{ reason: 'openai_error', count: 3 }];
+    expect(ids(s)).not.toContain('model-credit');
   });
 
   it('disk: a warning below 15% free, critical below 5%; critical alerts come first', () => {
@@ -287,6 +300,27 @@ describe('monitoring endpoints', () => {
     const kept = await prisma.systemEvent.findFirst({ where: { kind: 'external_check' }, orderBy: { createdAt: 'desc' } });
     expect(kept).toMatchObject({ status: 'failed', detail: { summary: 'the database is not reachable.', checks: { database: 'HTTP 503' } } });
   });
+
+  it('the server\'s own alerts are for the monitor token only, without its own external-* alerts or any caller data', async () => {
+    await request(app.getHttpServer()).get('/api/monitoring/alerts').expect(403);
+    await request(app.getHttpServer()).get('/api/monitoring/alerts').set('x-monitor-token', 'x'.repeat(48)).expect(403);
+    const slug = (await prisma.organization.findUnique({ where: { id: owner.orgId }, select: { slug: true } }))!.slug;
+    const keep = process.env.LOCAL_VOICE_ORGANIZATION_SLUG;
+    process.env.LOCAL_VOICE_ORGANIZATION_SLUG = slug;
+    try {
+      // A failed external check exists (the heartbeat test): the monitor must not be told about itself.
+      await recordSystemEvent('voice_failover', 'openai_no_credit', { source: 'session', reason: 'monitoring-spec' });
+      const r = await request(app.getHttpServer()).get('/api/monitoring/alerts').set('x-monitor-token', TOKEN).expect(200);
+      const ids = r.body.alerts.map((x: any) => x.id);
+      expect(ids).toContain('model-credit');
+      expect(ids.some((id: string) => id.startsWith('external-'))).toBe(false);
+      expect(r.body.overall).toBe('critical');
+      for (const x of r.body.alerts) expect(Object.keys(x).sort()).toEqual(['id', 'severity', 'title']);
+    } finally {
+      process.env.LOCAL_VOICE_ORGANIZATION_SLUG = keep;
+      await prisma.systemEvent.deleteMany({ where: { kind: 'voice_failover', detail: { path: ['reason'], equals: 'monitoring-spec' } } }).catch(() => undefined);
+    }
+  }, 60_000);
 
   it('the status page is for owners and admins, and reports what the monitor said', async () => {
     await request(app.getHttpServer()).get('/api/monitoring/status').expect(401);

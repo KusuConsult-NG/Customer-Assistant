@@ -14,6 +14,7 @@ interface HealthStatus {
   providers: Array<{ id: string; label: string; state: 'ok' | 'failed' | 'not_configured'; detail: string; consequence: string }>;
   voice: {
     enabled: boolean; ready: boolean; missing: string[]; spitchCircuitOpen: boolean;
+    config?: { maxCalls: number; model: string; recognition: string };
     spitch?: { atOnceLimit: number; atOnceNow: number; atOncePeakLastHour: number; busiestMinuteSpeechSeconds: number; speechAllowancePerMinute: number; waitsLastHour: number; longestWaitMsLastHour: number };
   };
   phone: { callsToday: number; failoversLastHour: number; failovers24h: Array<{ reason: string; count: number }>; lastFailover: { at: string; reason: string } | null };
@@ -23,6 +24,12 @@ interface HealthStatus {
   };
   backup: { last: { at: string; status: string; detail: any } | null };
   disk: { freePercent: number; freeGb: number } | null;
+  callQuality?: {
+    checked24h: number;
+    flagged24h: number;
+    byCode: Array<{ code: string; calls: number }>;
+    recent: Array<{ callSid: string; at: string; flags: Array<{ turn: number; code: string }> }>;
+  };
 }
 
 const ago = (iso: string) => {
@@ -46,6 +53,21 @@ const REASONS: Record<string, string> = {
   busy: 'Line full',
   unknown_number: 'Unknown dialled number',
   other: 'Other',
+};
+
+/** The rules checked on every finished call (apps/api/src/voice-local/call-quality.ts), in plain words. */
+const CALL_FLAG_LABELS: Record<string, string> = {
+  call_failed: 'Call failed (went to the backup line)',
+  unrequested_language_switch: 'Changed language unasked',
+  wrong_language: 'Replied in another language',
+  declined_misheard_words: 'Declined words the caller never said',
+  unbacked_save: 'Said it saved something it did not',
+  invented_reference: 'Gave a reference before one existed',
+  no_reply: 'Caller got no reply',
+  stage_direction: 'Spoke a stage direction',
+  place_from_memory: 'Described a place from memory',
+  caller_not_heard: 'Caller said they were not heard',
+  repeated_question: 'Asked the same question twice',
 };
 
 function Card({ icon, title, children }: { icon: React.ReactNode; title: string; children: React.ReactNode }) {
@@ -168,6 +190,13 @@ export default function SystemHealthPage() {
             <Card icon={<PhoneCall className="w-4 h-4" />} title="Phone line">
               <Row label="Answering calls itself" value={!status.voice.enabled ? 'Off (backup line answers)' : status.voice.ready ? 'Yes' : 'NO'} bad={status.voice.enabled && !status.voice.ready} />
               <Row label="Voice (Spitch)" value={status.voice.spitchCircuitOpen ? 'FAILING' : 'OK'} bad={status.voice.spitchCircuitOpen} />
+              {status.voice.config && (
+                <>
+                  <Row label="Calls at once (this server's setting)" value={status.voice.config.maxCalls} />
+                  <Row label="Language model in use" value={status.voice.config.model} />
+                  <Row label="Speech recognition in use" value={status.voice.config.recognition} />
+                </>
+              )}
               {status.voice.spitch && (
                 <>
                   <Row
@@ -220,6 +249,31 @@ export default function SystemHealthPage() {
                 </>
               ) : (
                 <p className="text-red-600 dark:text-red-400">No backup has been recorded.</p>
+              )}
+            </Card>
+
+            <Card icon={<ShieldAlert className="w-4 h-4" />} title="Call quality (checked after every call, 24 h)">
+              {status.callQuality ? (
+                <>
+                  <Row label="Calls checked" value={status.callQuality.checked24h} />
+                  <Row label="Calls that broke a rule" value={status.callQuality.flagged24h} bad={status.callQuality.flagged24h > 0} />
+                  {status.callQuality.byCode.map((b) => (
+                    <Row key={b.code} label={CALL_FLAG_LABELS[b.code] ?? b.code} value={b.calls} bad />
+                  ))}
+                  {status.callQuality.recent.length > 0 && (
+                    <ul className="mt-2 space-y-1 text-xs text-slate-600 dark:text-slate-300">
+                      {status.callQuality.recent.slice(0, 10).map((c) => (
+                        <li key={c.callSid + c.at}>
+                          {ago(c.at)} · call <span className="font-mono">{c.callSid.replace(/^local-/, '').slice(0, 8)}</span> ·{' '}
+                          {c.flags.map((f) => `${CALL_FLAG_LABELS[f.code] ?? f.code} (turn ${f.turn})`).join('; ')}
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                  <p className="mt-2 text-xs text-slate-500">Only the rule and the turn are kept here, never what was said: open the call in the call log to read it.</p>
+                </>
+              ) : (
+                <p>Not reported by this server version.</p>
               )}
             </Card>
 
