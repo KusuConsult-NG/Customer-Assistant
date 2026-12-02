@@ -131,6 +131,30 @@ describe('the replay drives the REAL call session', () => {
     expect(r.runs?.[0]).toEqual([]);
     expect(r.status).toBe('pass');
   }, 30_000);
+
+  it('waits for unfinished-sentence patience during replay instead of flagging false no_reply (call c6e45f64)', async () => {
+    const fakeLlm = (async function* () {
+      yield { type: 'text' as const, delta: 'Could you please complete your question?' };
+    }) as any;
+    const run: typeof runScenario = (o, p, s) => runScenario(o, p, s, fakeLlm, { settleMs: 120 });
+    const vars = {
+      sip_callerstatus: 'returning',
+      sip_callername: 'Steven',
+      sip_callerlocation: 'Rantya, Gyel B ward, Jos South',
+      sip_welcome: 'Welcome back, Steven. Are you still calling from Rantya, Gyel B ward, Jos South?',
+    };
+    const r = await replayCase(
+      org,
+      persona,
+      { callSid: 'local-c6e45f64-8e11-40f2-adc5-f7241d072ca0', language: 'en', why: 'unfinished turns' },
+      ['English.', 'Yes, please.', 'So I am calling to find out who', 'was the past director general of'],
+      vars,
+      { ok: true, data: { known: true, name: 'Steven' } },
+      run,
+    );
+    expect(r.runs?.[0]).toEqual([]);
+    expect(r.status).toBe('pass');
+  }, 30_000);
 });
 
 describe('hearing a recording as the live line does', () => {
