@@ -134,7 +134,7 @@ const SWITCH_LEAD = String.raw`^(?:(?:okay|ok|yes|no|so|oh|please|abeg|biko|then
 const SWITCH_VERB = String.raw`\b(?:said|say|chose|choose|prefer|switch|change|speak|talk|yarn|reply|answer)\b(?:\s+(?:to|in|into|for|with|me|us|it|the|language|back|over|only|again|am|una|make|you|abeg|please))*\s+`;
 const SWITCH_HAUSA = String.raw`\b(?:yi\s+(?:min\s+|mini\s+|mana\s+)?)?magana\s+(?:da|cikin|a)\s+`;
 const DESCRIBING_AGENT = /\byou(?:'re| are|re)?\s+(?:still\s+)?(?:speaking|talking|using|replying)\b/;
-export function midCallLanguageSwitch(said: string, current: CallLanguage): CallLanguage | null {
+export function midCallLanguageSwitchDetail(said: string, current: CallLanguage): { language: CallLanguage; explicit: boolean } | null {
   const clauses = said
     .toLowerCase()
     .split(/[.!?;,]+/)
@@ -150,18 +150,49 @@ export function midCallLanguageSwitch(said: string, current: CallLanguage): Call
     // words. 1 Dec 2026: "PICTDA" was heard as "Pidgin. Pidgin. Pigga. Plateau
     // said ICT Development Agency." and the call switched to Pidgin in the
     // middle of a question about the agency. A request with a verb ("switch
-    // to Pidgin") counts whatever else is said.
+    // to Pidgin") counts whatever else is said (`explicit: true`). A bare
+    // language word without a verb (`explicit: false`) asks the caller to
+    // confirm first so an unclear word is never misread as a language switch.
     let bareHit = false;
     let otherContent = false;
     for (const c of clauses) {
       const names = new RegExp(`\\b${w}\\b`).test(c) && !DESCRIBING_AGENT.test(c);
-      if (names && asked.test(c)) return lang;
+      if (names && asked.test(c)) return { language: lang, explicit: true };
       if (names && bare.test(c)) bareHit = true;
       else if (!SMALL_WORDS_ONLY.test(c)) otherContent = true;
     }
-    if (bareHit && !otherContent) return lang;
+    if (bareHit && !otherContent) return { language: lang, explicit: false };
   }
   return null;
+}
+
+export function midCallLanguageSwitch(said: string, current: CallLanguage): CallLanguage | null {
+  return midCallLanguageSwitchDetail(said, current)?.language ?? null;
+}
+
+/** Confirmation asked in the current language when a bare language word may have been misheard. */
+export function confirmLanguageSwitchPrompt(target: CallLanguage, current: CallLanguage): string {
+  if (current === 'ha') {
+    const name = target === 'en' ? 'Turanci' : 'Pidgin';
+    return `Yi haƙuri, ban ji kalmar sosai ba. Kana son mu ci gaba da ${name}, ko wani abu daban ka faɗa?`;
+  }
+  if (current === 'pcm') {
+    const name = target === 'en' ? 'English' : 'Hausa';
+    return `Sorry, I no hear dat word well. You want make we continue for ${name}, or na another thing you talk?`;
+  }
+  const name = target === 'ha' ? 'Hausa' : 'Pidgin';
+  return `Sorry, I didn't catch that clearly. Did you want to continue in ${name}, or did you say something else?`;
+}
+
+const CONFIRM_LANG_NO = /\b(?:no|nope|nah|not|never|a'?a|ba haka|no be|na lie|something else|another thing|wani abu)\b/;
+const CONFIRM_LANG_YES = /\b(?:yes|yeah|yep|yup|correct|right|please|continue|go ahead|sure|okay|ok|eh|haka ne|na so)\b/;
+/** Whether the caller's reply confirms a pending mid-call language switch. */
+export function confirmsLanguageSwitch(said: string, pending: CallLanguage): boolean {
+  const s = said.toLowerCase().replace(/[^a-z' ]+/g, ' ').replace(/\s+/g, ' ').trim();
+  if (!s || CONFIRM_LANG_NO.test(s)) return false;
+  if (CONFIRM_LANG_YES.test(s)) return true;
+  const other: CallLanguage = pending === 'en' ? 'ha' : 'en';
+  return midCallLanguageSwitch(said, other) === pending;
 }
 const SMALL_WORDS_ONLY = /^(?:(?:okay|ok|yes|yeah|no|please|abeg|biko|sorry|hello|hi|so|oh|now|then|thanks|thank you)\s*)+$/;
 
@@ -415,6 +446,8 @@ export class VoiceSession {
    * caller asked for from one they did not).
    */
   readonly languageSwitches: Array<{ atTranscript: number; language: CallLanguage }> = [];
+  /** Set when a bare language word is heard mid-call; awaits caller confirmation before switching. */
+  private pendingLanguageSwitch: CallLanguage | null = null;
   /** The call's language before any switch: the caller's saved one, else English. */
   get startLanguage(): CallLanguage {
     return this.setup.initialLanguage ?? 'en';
@@ -990,11 +1023,7 @@ export class VoiceSession {
     }
     this.turnAudio = [];
     this.transcript.push({ role: 'user', message: said, atSecs: this.secs() });
-    const midSwitch = midCallLanguageSwitch(said, this.activeLanguage);
-    if (midSwitch) {
-      void this.handleMidCallLanguageSwitch(midSwitch, said);
-      return;
-    }
+    if (this.maybeHandleMidCallLanguageSwitch(said)) return;
     this.messages.push({ role: 'user', content: said });
     this.turnUserMessage = this.messages.length - 1;
     this.turnUserTranscript = this.transcript.length - 1;
@@ -1029,16 +1058,53 @@ export class VoiceSession {
       chars: said.length,
     });
     this.transcript.push({ role: 'user', message: said, atSecs: this.secs() });
-    const midSwitch = midCallLanguageSwitch(said, this.activeLanguage);
-    if (midSwitch) {
-      void this.handleMidCallLanguageSwitch(midSwitch, said);
-      return;
-    }
+    if (this.maybeHandleMidCallLanguageSwitch(said)) return;
     this.messages.push({ role: 'user', content: said });
     this.turnUserMessage = this.messages.length - 1;
     this.turnUserTranscript = this.transcript.length - 1;
     this.beginTurnClock();
     void this.respond();
+  }
+
+  /**
+   * Handle a potential mid-call language switch:
+   * - Explicit switch request ("switch to Pidgin", "I said Hausa") switches immediately.
+   * - Bare language word ("Pidgin.", "Hausa.") asks the caller to confirm first so an
+   *   unclear/misheard word (like "PICTDA" -> "Pidgin") never flips the call unasked.
+   */
+  private maybeHandleMidCallLanguageSwitch(said: string): boolean {
+    if (this.pendingLanguageSwitch) {
+      const pending = this.pendingLanguageSwitch;
+      this.pendingLanguageSwitch = null;
+      if (confirmsLanguageSwitch(said, pending)) {
+        void this.handleMidCallLanguageSwitch(pending, said);
+        return true;
+      }
+      return false;
+    }
+    const detail = midCallLanguageSwitchDetail(said, this.activeLanguage);
+    if (!detail) return false;
+    if (detail.explicit) {
+      void this.handleMidCallLanguageSwitch(detail.language, said);
+      return true;
+    }
+    this.pendingLanguageSwitch = detail.language;
+    void this.askToConfirmLanguageSwitch(detail.language, said);
+    return true;
+  }
+
+  private async askToConfirmLanguageSwitch(lang: CallLanguage, said: string): Promise<void> {
+    const prompt = confirmLanguageSwitchPrompt(lang, this.activeLanguage);
+    this.messages.push({ role: 'user', content: said });
+    this.messages.push({ role: 'assistant', content: prompt });
+    this.transcript.push({ role: 'agent', message: prompt, atSecs: this.secs() });
+    this.deps.log('voice_local_language_confirm', { from: this.activeLanguage, candidate: lang });
+    try {
+      const r = await this.activeVoice().speak(pronounced(prompt, undefined, this.activeLanguage), { personal: [] });
+      if (!this.outcome) this.enqueue(forPlayback(r.audio));
+    } catch (err: any) {
+      this.fail(`speech: ${err?.message ?? err}`);
+    }
   }
 
   /**
@@ -1625,9 +1691,8 @@ export class VoiceSession {
         this.pendingTurn = false;
         const queued = this.queuedUser.splice(0);
         const joined = queued.join(' ').trim();
-        const midSwitch = joined ? midCallLanguageSwitch(joined, this.activeLanguage) : null;
-        if (midSwitch) {
-          void this.handleMidCallLanguageSwitch(midSwitch, joined);
+        if (joined && this.maybeHandleMidCallLanguageSwitch(joined)) {
+          // Handled as explicit switch, confirmation prompt, or confirmed switch.
         } else {
           for (const said of queued) this.messages.push({ role: 'user', content: said });
           this.beginTurnClock();
