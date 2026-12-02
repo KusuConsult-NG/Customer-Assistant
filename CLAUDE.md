@@ -10,7 +10,7 @@ Read and obey **`AGENTS.md`** in full before making any code, infrastructure, or
 - [ ] **No banned providers:** Never introduce Microsoft Azure, Africa's Talking, DigitalOcean, Render, or Supabase.
 - [ ] **Preserve production data & assets:** Never delete citizen records, recordings (`/data/files`), transcripts, tickets, the 200 Plateau State personas, 82 indexed documents (369 chunks), or 545 tracked projects.
 - [ ] **Protect voice invariants:**
-  - Keep `GROUP_COUNT(inbound) > 30` and `LOCAL_VOICE_MAX_CALLS=30`.
+  - Keep the production 20-call ceiling (`MAX_CONCURRENT_CALLS=20` in `bridge.env` / `LOCAL_VOICE_MAX_CALLS=20` in `server.env`; code default `30` when unset).
   - Keep Spitch punctuation stripping (no spoken `"full stop"` / `"comma"`).
   - Keep `SpitchTts` semaphore + circuit breaker (`spitchCircuitState()` fast-fail in `LocalVoiceService.register()`).
   - Never cache citizen PII in `tts-cache` (`isCacheable()`).
