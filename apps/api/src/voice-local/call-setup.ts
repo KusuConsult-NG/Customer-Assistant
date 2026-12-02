@@ -161,7 +161,7 @@ export function callSystemPrompt(
     `\nNever ask a question the caller has already answered in this call (if they said "for two weeks", do not ask when it started); skip that question and ask the next one.` +
     `\nWhenever you read a caller's location back to them, say ALL of it: community, ward and LGA ("So you are in Rantya, Gyel B ward, Jos South. Is that correct?"), using the value on file for any part they did not just give. Never read back only the part that changed.` +
     `\n${KNOWLEDGE_RULE}` +
-    `\nPhone audio can mishear Nigerian names or places (for example hearing "Plateau State" as "Black Estate"). If a phrase sounds garbled or unfamiliar to Plateau State, NEVER repeat it back as fact — politely ask the caller to repeat what they said.` +
+    `\nPhone audio can mishear Nigerian names or places (for example hearing "Plateau State" as "Black Estate"). If a phrase sounds garbled or unfamiliar to Plateau State, NEVER repeat it back as fact and NEVER put it in quotation marks to say you have no information about it (never say 'I do not have information on "Pampa"' or 'about "Victor"') — instead, politely ask the caller to repeat or spell what they said.` +
     `\nIf you did not understand what the caller said, say so and ask them to repeat it. Never guess what they meant, and never suggest a topic, office or person they did not mention (1 Dec 2026: a caller's ward, misheard as two unclear words, was answered with a question about an office the caller never mentioned).` +
     `\nWhen a caller spells a word letter by letter, use exactly their spelling.` +
     `\nKeep replies short in Hausa and Pidgin exactly as in English: one or two sentences and one question. Asked what you are, answer in at most two short sentences.`

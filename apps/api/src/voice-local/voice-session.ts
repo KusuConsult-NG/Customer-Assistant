@@ -214,9 +214,11 @@ export function welcomeFor(lang: CallLanguage, defaultWelcome?: string): string 
   // Plain written Hausa: this is what the transcript and the model see. The
   // spoken spellings (Jihar-Filato, tai-ma-ka ma-ka) are added only for the
   // voice, by pronounced(…, 'ha'); in the history the model copied them.
-  if (lang === 'ha') return "Sannu da zuwa Cibiyar Tuntuɓar Jama'a. Ta Gwamnatin Jihar Filato. Ta yaya zan iya taimaka maka yau?";
-  if (lang === 'pcm') return 'Thank you well well. How I fit help you today?';
-  return defaultWelcome?.trim() || 'How may I help you today?';
+  // Owner rule (2 Dec 2026): after choosing language, new/unprofiled callers
+  // go straight into PHASE 2 profiling (asking for their full name first).
+  if (lang === 'ha') return "Sannu da zuwa Cibiyar Tuntuɓar Jama'a. Ta Gwamnatin Jihar Filato. Don farawa, mene ne cikakken sunanka?";
+  if (lang === 'pcm') return 'Thank you well well. To start, abeg wetin be your full name?';
+  return defaultWelcome?.trim() || 'To get started, may I kindly know your full name?';
 }
 
 /**
@@ -266,7 +268,7 @@ export function welcomeClipsFor(lang: CallLanguage, defaultWelcome?: string): st
   if (lang === 'ha') {
     return [
       "Sannu da zuwa Cibiyar Tuntuɓar Jama'a. Ta Gwamnatin Jihar Filato.",
-      'Ta yaya zan iya taimaka maka yau?',
+      'Don farawa, mene ne cikakken sunanka?',
     ];
   }
   return clipSentences(welcomeFor(lang, defaultWelcome));

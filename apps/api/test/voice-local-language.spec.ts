@@ -324,11 +324,11 @@ describe('one language rule for the model', () => {
     expect(pronounced('Ta yaya zan iya taimaka maka yau?', undefined, 'ha')).toBe('Ta yaya zan iya taimaka maka yau?');
     expect(welcomeClipsFor('ha')).toEqual([
       "Sannu da zuwa Cibiyar Tuntuɓar Jama'a. Ta Gwamnatin Jihar Filato.",
-      'Ta yaya zan iya taimaka maka yau?',
+      'Don farawa, mene ne cikakken sunanka?',
     ]);
     expect(welcomeClipsFor('ha').map((l) => pronounced(l, undefined, 'ha'))).toEqual([
       "Sannu da zuwa Cibiyar Tuntuɓar Jama'a. Ta Gwamnatin Jihar-Filato.",
-      'Ta yaya zan iya taimaka maka yau?',
+      'Don farawa, mene ne cikakken sunanka?',
     ]);
     expect(sentenceEnd('Gwamnatin Jihar Filato. Muna yi maka fatan alheri. ')).toBe('Gwamnatin Jihar Filato.'.length);
     expect(clipSentences(farewellFor('ha'))[0]).toMatch(/Jihar Filato\.$/);

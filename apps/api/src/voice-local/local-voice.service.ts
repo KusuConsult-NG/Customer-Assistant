@@ -454,7 +454,9 @@ export class LocalVoiceService implements OnModuleInit, OnModuleDestroy {
         hausaStt: spitchHausaSttEnabled() ? createSpitchHausaTranscriber() : null,
         assistantVoice,
         hausaVoice,
-        hausaWelcome: hausaVoice ? this.hausaWelcome() : null,
+        // Owner rule (2 Dec 2026): new Hausa callers are asked for their full name right after
+        // language choice (pre-rendered Amina clips), instead of the older "how can I help" WAV.
+        hausaWelcome: null,
         governorVoice,
         llm: (m, t, s, u) => this.llm(m, t, s, fetch, u),
         warm: this.warmLlm,
