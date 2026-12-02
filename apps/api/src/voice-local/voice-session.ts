@@ -724,9 +724,9 @@ export class VoiceSession {
     if (missing) void this.deps.assistantVoice.speak(missing, { alwaysCache: true }).catch(() => undefined);
   }
 
-  /** Still answering, transcribing, or still playing: the conversation check waits for this before the next caller line. */
+  /** Still answering, transcribing, waiting on patience, or still playing: the conversation check waits for this before the next caller line. */
   get busy(): boolean {
-    return this.responding || this.transcribing || this.pendingTurn || this.continuing || this.playQueue.length > 0;
+    return this.responding || this.transcribing || this.pendingTurn || this.continuing || this.patienceTimer !== null || this.playQueue.length > 0;
   }
 
   /** What reached the call from the caller (see CallerHearing). */
