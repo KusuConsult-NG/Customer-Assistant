@@ -2,6 +2,16 @@
   "about": "Recorded calls replayed through every release by apps/api/src/voice-local/replay.ts (owner-approved release gate, 2 Dec 2026). Call ids only: the audio stays on the server. Each production defect adds its call here.",
   "cases": [
     {
+      "callSid": "local-b17e9bea-97cf-443e-bfb5-d7550e4343b3",
+      "language": "pcm",
+      "why": "1 Dec 2026: Pidgin returning caller ('Hello?' re-ask -> 'Pidgin.' -> location check in Pidgin); ensures Pidgin replay coverage."
+    },
+    {
+      "callSid": "local-a54b9f63-0f2b-4ac6-b7a9-d0ff5d8502fc",
+      "language": "ha",
+      "why": "1 Dec 2026: Hausa Spitch STT benchmark call ('Eh' heard as 'Er?', 128-char Hausa turn transcribed cleanly by Spitch)."
+    },
+    {
       "callSid": "local-c6e45f64-8e11-40f2-adc5-f7241d072ca0",
       "language": "en",
       "why": "2 Dec 2026: heldFacts/heldOffice pushed { role: 'assistant', content: null } without tool_calls, causing OpenAI HTTP 400 and mid-call failover to ElevenLabs."
