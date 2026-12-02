@@ -4,7 +4,7 @@
  * to speak it, a named LGA is saved, and a reply that has already spoken and
  * saved is not sent to the model a second time (conversation check, 28 Nov 2026).
  */
-import type { ChatMessage, LlmEvent, ToolCall } from '../src/voice-local/llm';
+import { prepareOpenAiMessages, type ChatMessage, type LlmEvent, type ToolCall } from '../src/voice-local/llm';
 import { CachedSpeech } from '../src/voice-local/tts';
 import { deepgramUrl, endpointingMs, ENDPOINTING_MS, utteranceEndMs, UTTERANCE_END_MS } from '../src/voice-local/stt';
 import {
@@ -323,6 +323,16 @@ describe('helpers', () => {
     expect(heard2).not.toMatch(/Hospitals Board/);
     expect(heard2).toMatch(/Nicholas Ba'amlong/);
     expect(t.messages().some((m) => m.role === 'user' && m.content === UNBACKED_FACT_NOTE)).toBe(true);
+    // Regression (2 Dec 2026, call c6e45f64): never push `{ role: 'assistant', content: null }` without `tool_calls`
+    // when a round is completely held, or OpenAI rejects the retry with HTTP 400.
+    expect(t.messages().some((m) => m.role === 'assistant' && m.content == null && !m.tool_calls?.length)).toBe(false);
+    expect(
+      prepareOpenAiMessages([
+        { role: 'user', content: 'hi' },
+        { role: 'assistant', content: null },
+        { role: 'assistant', content: null, tool_calls: [{ id: 't1', type: 'function', function: { name: 'search-knowledge', arguments: '{}' } }] },
+      ]),
+    ).toHaveLength(2);
     await t.s.finish('completed');
     expect(rounds).toBe(1);
   });

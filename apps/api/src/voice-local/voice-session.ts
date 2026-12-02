@@ -1482,7 +1482,14 @@ export class VoiceSession {
         // The history and the record hold what the caller was actually told:
         // a held claim is not in either unless it is spoken below.
         const told = () => [...spokenParts].join(' ').trim();
-        this.messages.push({ role: 'assistant', content: told() || null, ...(calls.length ? { tool_calls: calls } : {}) });
+        // OpenAI rejects `{ role: 'assistant', content: null }` without `tool_calls`
+        // (HTTP 400 "Invalid value for 'content': expected a string, got null"),
+        // which crashed live calls on 2 Dec 2026 whenever heldFacts/heldOffice/held
+        // suppressed every sentence of a round with no tool calls.
+        const saidNow = told();
+        if (saidNow || calls.length) {
+          this.messages.push({ role: 'assistant', content: saidNow || null, ...(calls.length ? { tool_calls: calls } : {}) });
+        }
         saidThisReply.push(told());
         const record = this.transcript.length;
         if (told() || calls.length) {

@@ -160,6 +160,15 @@ function waitAbortable(ms: number, signal: AbortSignal): Promise<void> {
   });
 }
 
+/**
+ * OpenAI Chat Completions rejects any assistant message with `content: null`
+ * unless it carries `tool_calls` (live production crash on 2 Dec 2026,
+ * call c6e45f64: HTTP 400 "Invalid value for 'content': expected a string, got null").
+ */
+export function prepareOpenAiMessages(messages: ChatMessage[]): ChatMessage[] {
+  return messages.filter((m) => !(m.role === 'assistant' && m.content == null && !m.tool_calls?.length));
+}
+
 export async function* streamChat(
   messages: ChatMessage[],
   tools: OpenAiTool[],
@@ -173,7 +182,7 @@ export async function* streamChat(
   const isGemini = model.toLowerCase().startsWith('gemini-');
   const body = JSON.stringify({
     model,
-    messages: isGemini ? prepareGeminiMessages(messages) : messages,
+    messages: isGemini ? prepareGeminiMessages(messages) : prepareOpenAiMessages(messages),
     tools,
     tool_choice: 'auto',
     stream: true,
