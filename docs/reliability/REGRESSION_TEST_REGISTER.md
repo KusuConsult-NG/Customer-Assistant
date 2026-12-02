@@ -36,6 +36,7 @@ Every production bug fixed must have a corresponding automated test so the defec
 | **REG-24** | **Call-replay release gate:** recorded calls (caller channel) are streamed through the live recognition settings and the real model before every deploy; the rules no call may break. The PICTDA call's own words FAIL it with the 1 Dec bug restored and PASS with #211. | `apps/api/test/voice-local-replay.spec.ts`; `data/voice-replay-cases.json`; `deploy/single-server/tests/deploy-gates-test.sh` (the gate runs before any restart and cannot be dropped) | **PASS (CI); gate run on the server pending first deploy** |
 | **REG-25** | A lone language name inside a longer turn ("Pidgin. Pidgin. Pigga. Plateau said ICT…") does not switch the call (call `95994c45`, #211). | `apps/api/test/voice-local-language.spec.ts` | **PASS (CI)** |
 | **REG-26** | A garbled question is asked again, never searched or declined as a topic (scenario C10, #211). | `apps/api/test/voice-local-conversation-check.spec.ts` | **PASS (CI); real-model run on the server pending** |
+| **REG-27** | A release that is up but does not answer a caller (no opening, caller not heard, no real answer, call sent to the backup line) is rolled back automatically; the deploy's own test call leaves no call log, contact or quality record. | `apps/api/test/voice-local-post-deploy-call.spec.ts`, `apps/api/test/voice-local.spec.ts` ("the deploy's test call"), `deploy/single-server/tests/deploy-gates-test.sh` | **PASS (local Jest + gate test); first real run on the next deploy** |
 
 ---
 

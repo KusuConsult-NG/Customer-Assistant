@@ -100,6 +100,13 @@ interface Registration {
   callerNumber: string;
   calledNumber: string;
   at: number;
+  /**
+   * The test call deploy.sh places after a release (post-deploy-call.ts).
+   * Answered exactly like a citizen's call, but nothing about it is kept: no
+   * call log, no contact, no fail-over count, no quality record. Its caller
+   * number is empty, so the tools treat it as withheld and save nothing.
+   */
+  testCall?: boolean;
 }
 
 export interface Readiness {
@@ -192,7 +199,7 @@ export class LocalVoiceService implements OnModuleInit, OnModuleDestroy {
   }
 
   /** `ok <uuid>` to answer locally, `fallback <reason>` to send the call to ElevenLabs. */
-  async register(callerNumber: string, calledNumber: string): Promise<string> {
+  async register(callerNumber: string, calledNumber: string, opts: { testCall?: boolean } = {}): Promise<string> {
     const r = this.readiness();
     if (!r.enabled) return 'fallback disabled';
     if (!r.ready) {
@@ -221,7 +228,14 @@ export class LocalVoiceService implements OnModuleInit, OnModuleDestroy {
     }
     this.sweep();
     const uuid = randomUUID();
-    this.pending.set(uuid, { uuid, organizationId, callerNumber: callerNumber.trim(), calledNumber: calledNumber.trim(), at: Date.now() });
+    this.pending.set(uuid, {
+      uuid,
+      organizationId,
+      callerNumber: opts.testCall ? '' : callerNumber.trim(),
+      calledNumber: calledNumber.trim(),
+      at: Date.now(),
+      ...(opts.testCall ? { testCall: true } : {}),
+    });
     return `ok ${uuid}`;
   }
 
@@ -521,11 +535,11 @@ export class LocalVoiceService implements OnModuleInit, OnModuleDestroy {
     this.live.delete(session);
     const outcome = session.outcome ?? 'completed';
     // Counted for the system health page: why calls reach the backup line.
-    if (outcome === 'fallback') void recordFailover('session', session.failure ?? 'unknown');
+    if (outcome === 'fallback' && !reg.testCall) void recordFailover('session', session.failure ?? 'unknown');
     // The check on every finished call (call-quality.ts): the release gate's
     // rules plus a caller saying they were not heard. Rule codes and turns are
     // stored, never the caller's words; the call itself holds those.
-    if (session.transcript.some((t) => t.role === 'user')) {
+    if (!reg.testCall && session.transcript.some((t) => t.role === 'user')) {
       const flags = callFlags(session.transcript, session.languageSwitches, session.startLanguage, outcome === 'fallback' ? session.failure ?? 'fallback' : null);
       void recordSystemEvent('call_quality', flags.length ? 'flagged' : 'ok', { callSid: `local-${reg.uuid}`, flags });
       if (flags.length) this.log.warn(`voice_local_call_flagged uuid=${reg.uuid} flags=${flags.map((f) => `${f.code}@${f.turn}`).join(',')}`);
@@ -535,7 +549,7 @@ export class LocalVoiceService implements OnModuleInit, OnModuleDestroy {
     // "audio but silent" and "voice but no words" apart (CallerHearing).
     const h = session.hearing;
     this.log.log(
-      `voice_local_call_ended uuid=${reg.uuid} outcome=${outcome} secs=${Math.round((Date.now() - session.startedAt) / 1000)}` +
+      `voice_local_call_ended uuid=${reg.uuid}${reg.testCall ? ' test_call=1' : ''} outcome=${outcome} secs=${Math.round((Date.now() - session.startedAt) / 1000)}` +
         ` caller_audio_secs=${h.audioSecs} caller_voice_secs=${h.voiceSecs} caller_peak=${h.peak} heard_interim=${h.interims} heard_final=${h.finals}` +
         ` talked_over_agent=${h.bargeIns} carried_on=${h.continuations}` +
         // What the model cost on this call: requests (and the warm-up), tokens sent, the part of them served
@@ -544,6 +558,8 @@ export class LocalVoiceService implements OnModuleInit, OnModuleDestroy {
         ` llm_cached_tokens=${session.llmUsage.cached} llm_output_tokens=${session.llmUsage.output}` +
         (session.failure ? ` failure=${JSON.stringify(session.failure)}` : ''),
     );
+    // The deploy's test call is answered like any other and kept nowhere.
+    if (reg.testCall) return;
     try {
       await this.record(reg, session);
     } catch (err: any) {

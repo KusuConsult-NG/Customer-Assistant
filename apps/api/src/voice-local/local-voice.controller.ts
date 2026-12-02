@@ -20,9 +20,10 @@ export class LocalVoiceController {
   @Post('register')
   @HttpCode(200)
   @Header('Content-Type', 'text/plain')
-  async register(@Body() body: { secret?: string; from?: string; to?: string }): Promise<string> {
+  async register(@Body() body: { secret?: string; from?: string; to?: string; testCall?: string }): Promise<string> {
     if (!this.voice.secretMatches(body?.secret)) throw new ForbiddenException('fallback bad-secret');
-    return this.voice.register(body?.from ?? '', body?.to ?? '');
+    // testCall: the deploy's own test call (post-deploy-call.ts), behind the same secret: kept nowhere.
+    return this.voice.register(body?.from ?? '', body?.to ?? '', { testCall: body?.testCall === '1' });
   }
 
   @Get('outcome/:uuid')

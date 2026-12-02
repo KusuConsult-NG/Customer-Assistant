@@ -27,6 +27,7 @@ import { ALL_FILLERS, isGreetingReply, openingSegments, PREFETCHED_SEARCH_NOTE, 
 import { assistantStaticLines, governorLines, prerender, SCRIPT_QUOTES, scriptLines } from '../src/voice-local/prerender';
 import { PLATEAU_FEMALE_NAMES, PLATEAU_MALE_NAMES, SYSTEM_PROMPT } from '../src/agent-tools/agent-tool-catalog';
 import type { SttEvents } from '../src/voice-local/stt';
+import { testCall } from '../src/voice-local/post-deploy-call';
 
 const SECRET = 'local-voice-test-secret-0123456789';
 const saved = { ...process.env };
@@ -61,9 +62,17 @@ let modelCalls: ChatMessage[][];
 /** What the session asked the provider to cache, per call. */
 let warmed: ChatMessage[][] = [];
 
+/**
+ * Set during the deploy's test call (post-deploy-call.ts): every turn gets text of its own. A shared sentence
+ * ("Sorry, could you say that again?") would be cached by that call and play instantly in a later test that needs
+ * it slow to synthesise (the acknowledgement test).
+ */
+let testCallTurns = 0;
+
 function scriptedModel(messages: ChatMessage[]): LlmEvent[] {
   modelCalls.push(messages.map((m) => ({ ...m })) as ChatMessage[]);
   const last = messages[messages.length - 1];
+  if (testCallTurns) return [{ type: 'text', delta: `Test call reply number ${testCallTurns++}.` }];
   if (last.role === 'user' && /December/i.test(last.content)) {
     return [{ type: 'tool_calls', calls: [{ id: 't1', type: 'function', function: { name: 'search-knowledge', arguments: '{"query":"December events"}' } }] }];
   }
@@ -294,6 +303,63 @@ describe('voice-local: a whole call over AudioSocket', () => {
     expect(wav.subarray(0, 4).toString()).toBe('RIFF');
     expect(wav.readUInt16LE(22)).toBe(2); // caller and assistant, one channel each
   }, 30_000);
+
+  it('the deploy\'s test call (post-deploy-call.ts) passes against the real line, and leaves NOTHING behind: no call log, no quality record, no contact', async () => {
+    let uuid = '';
+    const since = new Date();
+    const contactsBefore = await prisma.contact.count({ where: { organizationId: tenant.orgId } });
+    testCallTurns = 1;
+    const stages = await testCall(
+      {
+        register: async () => {
+          const r = await request(app.getHttpServer()).post('/api/voice-local/register').type('form').send({ secret: SECRET, from: '+2348031119999', to: '', testCall: '1' });
+          uuid = r.text.split(' ')[1] ?? '';
+          return r.text;
+        },
+        outcome: async (id) => (await request(app.getHttpServer()).get(`/api/voice-local/outcome/${id}`).query({ secret: SECRET })).text,
+        host: '127.0.0.1',
+        port,
+        // The words are "heard" (scripted recognition) as their tone reaches the line.
+        speak: async (text) => {
+          setTimeout(() => stt.events?.onFinal(text, true), 150);
+          return assistant.synthesize(text);
+        },
+      },
+      // The fake voices speak 40 ms a word, so the thresholds are scaled down; the stages are the real ones.
+      // pauseMs past the opening's own 1 s break, as in production, so the caller speaks after its question.
+      { soundRms: 400, openingSoundMs: 300, pauseMs: 1_500, openingTimeoutMs: 10_000, replyTimeoutMs: 8_000, replySoundMs: 100, answerSoundMs: 100 },
+    ).finally(() => void (testCallTurns = 0));
+    expect(stages.map((s) => [s.stage, s.ok])).toEqual([
+      ['register', true],
+      ['opening', true],
+      ['language', true],
+      ['answer', true],
+      ['outcome', true],
+    ]);
+    expect(uuid).toMatch(/^[0-9a-f-]{36}$/);
+    // The model heard both of the test caller's turns: the call really went through recognition and the model.
+    expect(modelCalls.some((m) => m.some((x) => x.role === 'user' && /Commissioner for Information/.test(String(x.content))))).toBe(true);
+    // And the caller spoke after the opening, not into its pause.
+    expect(modelCalls.some((m) => m.some((x) => x.role === 'user' && /while the greeting was still playing/.test(String(x.content))))).toBe(false);
+    // Nothing kept: wait past the moment a citizen's call is recorded (the whole-call test sees it within a second).
+    await new Promise((r) => setTimeout(r, 2_000));
+    expect(await prisma.callLog.findUnique({ where: { callSid: `local-${uuid}` } })).toBeNull();
+    expect(await prisma.systemEvent.count({ where: { kind: 'call_quality', detail: { path: ['callSid'], equals: `local-${uuid}` } } })).toBe(0);
+    expect(await prisma.systemEvent.count({ where: { kind: 'voice_failover', createdAt: { gte: since } } })).toBe(0);
+    expect(await prisma.contact.count({ where: { organizationId: tenant.orgId } })).toBe(contactsBefore);
+  }, 40_000);
+
+  it('a test call without the line\'s secret is refused like any other registration', async () => {
+    const stages = await testCall({
+      register: async () => (await request(app.getHttpServer()).post('/api/voice-local/register').type('form').send({ secret: 'wrong', from: '', to: '', testCall: '1' })).text,
+      outcome: async () => '',
+      host: '127.0.0.1',
+      port,
+      speak: async () => Buffer.alloc(0),
+    });
+    expect(stages).toHaveLength(1);
+    expect(stages[0]).toMatchObject({ stage: 'register', ok: false });
+  });
 
   it('falls back to ElevenLabs when speech recognition cannot connect — the caller is never left in silence', async () => {
     const since = new Date();
