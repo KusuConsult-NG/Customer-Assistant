@@ -12,7 +12,7 @@ import type { ChatMessage, LlmEvent } from '../src/voice-local/llm';
 import { CachedSpeech } from '../src/voice-local/tts';
 import { TtsCache } from '../src/voice-local/tts-cache';
 import { holdAfterMs, repeatOrCheckIn, VoiceSession } from '../src/voice-local/voice-session';
-import { ALL_FILLERS, ALL_HAUSA_FILLERS, ALL_PIDGIN_FILLERS, HAUSA_HOLD_LINES, HOLD_LINES, PIDGIN_HOLD_LINES, holdPool } from '../src/voice-local/fillers';
+import { ALL_FILLERS, ALL_HAUSA_FILLERS, ALL_PIDGIN_FILLERS, HAUSA_HOLD_LINES, HOLD_LINES, PIDGIN_HOLD_LINES, holdPool, THANKS_LINES } from '../src/voice-local/fillers';
 
 jest.setTimeout(30_000);
 
@@ -58,7 +58,7 @@ describe('a repeat is told from new words', () => {
 });
 
 describe('on a call (after the 30 Nov 2026 revert of #193)', () => {
-  async function call(modelMs: number) {
+  async function call(modelMs: number, opts: { opening?: string; reply?: (m: ChatMessage[]) => LlmEvent[]; toolMs?: number } = {}) {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ace-repeat-'));
     const cache = new TtsCache(dir);
     const engine = { name: 'test', voice: 'v', synthesize: async () => Buffer.alloc(16 * 200, 1) };
@@ -80,13 +80,19 @@ describe('on a call (after the 30 Nov 2026 revert of #193)', () => {
         llm: async function* (m: ChatMessage[], _t, signal): AsyncGenerator<LlmEvent> {
           requests.push(m.map((x) => ({ ...x })) as ChatMessage[]);
           await new Promise((r) => setTimeout(r, modelMs));
-          if (!signal?.aborted) yield { type: 'text', delta: 'Which ward is that in?' };
+          if (signal?.aborted) return;
+          if (opts.reply) for (const e of opts.reply(m)) yield e;
+          else yield { type: 'text', delta: 'Which ward is that in?' };
         },
         tools: [],
-        runTool: async () => ({ ok: true }),
+        runTool: async () => {
+          if (opts.toolMs) await new Promise((r) => setTimeout(r, opts.toolMs));
+          return { ok: true, speak: 'The office is on Ahmadu Bello Way.' };
+        },
         log: (event, data) => logs.push({ event, data }),
       },
-      { systemPrompt: 'test', opening: 'Hello.', personal: [] },
+      // The opening asks, so the caller's first words answer it: only an answer is thanked (owner, 2 Dec 2026).
+      { systemPrompt: 'test', opening: opts.opening ?? 'Hello. How may I help you today?', personal: [] },
     );
     await s.start();
     await new Promise((r) => setTimeout(r, 400));
@@ -111,7 +117,43 @@ describe('on a call (after the 30 Nov 2026 revert of #193)', () => {
     await t.cleanup();
   });
 
-  it('one filler per reply: the hold line is off by default, and never after the acknowledgement', async () => {
+  // The owner, 2 Dec 2026: "only use 1 filler per response and it should be relevant… Use the thank you fillers only
+  // after the caller respond to the agent."
+  it('no filler when the agent asked nothing: the caller was not answering', async () => {
+    const t = await call(1_500, { opening: 'Hello, welcome to the contact centre.' });
+    t.stt().onFinal('My road in Rantya is broken.', true);
+    await wait(2_000);
+    expect(t.events('voice_local_ack')).toHaveLength(0);
+    await t.cleanup();
+  });
+
+  it('no filler on words of distress, even in answer to a question', async () => {
+    const t = await call(1_500);
+    t.stt().onFinal('There is a fire in my house, please help.', true);
+    await wait(2_000);
+    expect(t.events('voice_local_ack')).toHaveLength(0);
+    await t.cleanup();
+  });
+
+  it('one filler per reply: a slow lookup adds no second line, and the one line is a thank-you', async () => {
+    let round = 0;
+    const t = await call(800, {
+      toolMs: 3_000,
+      reply: (m) => {
+        round++;
+        if (m[m.length - 1].role === 'tool') return [{ type: 'text', delta: 'It is on Ahmadu Bello Way. Anything else?' }];
+        return [{ type: 'tool_calls', calls: [{ id: `k${round}`, type: 'function', function: { name: 'search-knowledge', arguments: '{"query":"water board office"}' } }] }];
+      },
+    });
+    t.stt().onFinal('Where is the water board office?', true);
+    await wait(6_000);
+    const fillers = [...t.events('voice_local_ack'), ...t.events('voice_local_lookup_line'), ...t.events('voice_local_hold_line')];
+    expect(fillers.map((f) => f.event)).toEqual(['voice_local_ack']);
+    expect(THANKS_LINES.en).toContain(fillers[0].data?.text);
+    await t.cleanup();
+  });
+
+  it('one filler per reply: no hold line, whatever LOCAL_VOICE_HOLD_AFTER_MS says, and the one filler is a thank-you', async () => {
     const saved = process.env.LOCAL_VOICE_HOLD_AFTER_MS;
     try {
       delete process.env.LOCAL_VOICE_HOLD_AFTER_MS;
@@ -126,8 +168,9 @@ describe('on a call (after the 30 Nov 2026 revert of #193)', () => {
       const on = await call(4_000);
       on.stt().onFinal('My road in Rantya is broken.', true);
       await wait(4_300);
-      // The acknowledgement played at 0.35 s, so no second filler at 3 s.
+      // The thank-you played at 0.35 s; no hold line at 3 s (owner, 2 Dec 2026: thank-you fillers only).
       expect(on.events('voice_local_ack')).toHaveLength(1);
+      expect(THANKS_LINES.en).toContain(on.events('voice_local_ack')[0]?.data?.text);
       expect(on.events('voice_local_hold_line')).toHaveLength(0);
       await on.cleanup();
     } finally {

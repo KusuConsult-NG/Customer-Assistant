@@ -25,6 +25,7 @@ import { parsePls } from '../src/voice-local/pronunciations-export';
 import { pronounced, PRONUNCIATIONS, pronunciationsFromEnv } from '../src/voice-local/pronounce';
 import { DEFAULT_HAUSA_SENTENCE, DEFAULT_SENTENCE, parseTakeArgs, renderTakes, takeTexts, takeVoices } from '../src/voice-local/pronunciation-takes';
 import { rms } from '../src/voice-local/pcm';
+import { THANKS_LINES } from '../src/voice-local/fillers';
 import { CachedSpeech, hausaTtsFromEnv, KEEP_COMMAS_MAX_CHARS, RESAMPLER_VERSION, SpitchTts } from '../src/voice-local/tts';
 import { deepgramUrl } from '../src/voice-local/stt';
 import { localToolDefinitions } from '../src/voice-local/voice-tools';
@@ -1046,7 +1047,7 @@ describe('multilingual phone line: English, Hausa (Amina), and Nigerian Pidgin (
             const last = messages[messages.length - 1];
             if (phase === 'en') {
               await new Promise((r) => setTimeout(r, 300));
-              yield { type: 'text' as const, delta: 'Sure, let me help you with that.' };
+              yield { type: 'text' as const, delta: 'Sure. Which area is that?' };
               return;
             }
             if (phase === 'switch-ha' && last.role === 'user') {
@@ -1054,7 +1055,7 @@ describe('multilingual phone line: English, Hausa (Amina), and Nigerian Pidgin (
               return;
             }
             if (phase === 'switch-ha' && last.role === 'tool') {
-              yield { type: 'text' as const, delta: 'Sannu da zuwa.' };
+              yield { type: 'text' as const, delta: 'Sannu da zuwa. Me ya faru?' };
               return;
             }
             if (phase === 'ha') {
@@ -1067,7 +1068,7 @@ describe('multilingual phone line: English, Hausa (Amina), and Nigerian Pidgin (
               return;
             }
             if (phase === 'switch-pcm' && last.role === 'tool') {
-              yield { type: 'text' as const, delta: 'No wahala.' };
+              yield { type: 'text' as const, delta: 'No wahala. Wetin happen?' };
               return;
             }
             await new Promise((r) => setTimeout(r, 300));
@@ -1077,7 +1078,8 @@ describe('multilingual phone line: English, Hausa (Amina), and Nigerian Pidgin (
           runTool: async () => ({ ok: true }),
           log: (event, data) => logs.push({ event, data }),
         },
-        { systemPrompt: 'test', opening: 'Hello.', personal: [] },
+        // Every agent line asks: only an answer to a question is thanked (owner, 2 Dec 2026).
+        { systemPrompt: 'test', opening: 'Hello. How may I help you?', personal: [] },
       );
 
       await session.start();
@@ -1092,21 +1094,21 @@ describe('multilingual phone line: English, Hausa (Amina), and Nigerian Pidgin (
       phase = 'en';
       await runTurn('I have a question about water.');
       const enAck = logs.filter((l) => l.event === 'voice_local_ack').pop()?.data?.text;
-      expect(ALL_FILLERS).toContain(enAck);
+      expect(THANKS_LINES.en).toContain(enAck);
 
       phase = 'switch-ha';
       await runTurn('Hausa please.');
       phase = 'ha';
       await runTurn('Ina son rahoto game da hanya.');
       const haAck = logs.filter((l) => l.event === 'voice_local_ack').pop()?.data?.text;
-      expect(ALL_HAUSA_FILLERS).toContain(haAck);
+      expect(THANKS_LINES.ha).toContain(haAck);
 
       phase = 'switch-pcm';
       await runTurn('Pidgin please.');
       phase = 'pcm';
       await runTurn('Our road spoil for Bukuru.');
       const pcmAck = logs.filter((l) => l.event === 'voice_local_ack').pop()?.data?.text;
-      expect(ALL_PIDGIN_FILLERS).toContain(pcmAck);
+      expect(THANKS_LINES.pcm).toContain(pcmAck);
 
       await session.finish('completed');
     } finally {

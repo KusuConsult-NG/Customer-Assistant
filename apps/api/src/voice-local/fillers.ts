@@ -126,6 +126,30 @@ export const PIDGIN_LOOKUP_LINES = [
 export const PIDGIN_HOLD_LINES = ['I don hear you. Small time.', 'I still dey here with you, abeg wait small.', 'Thank you as you dey wait, I don almost finish.'];
 export const ALL_PIDGIN_FILLERS = [...PIDGIN_ACK_LINES, ...PIDGIN_WARM_LINES, ...PIDGIN_LOOKUP_LINES, ...PIDGIN_HOLD_LINES];
 
+/**
+ * THE ONLY FILLERS THE LINE PLAYS (owner, 2 Dec 2026): "only use 1 filler per
+ * response and it should be relevant… Use the thank you fillers only after the
+ * caller respond to the agent." So: a thank-you, at most one per reply, and
+ * only when the caller has just answered a question the agent asked. No
+ * lookup, hold or warm lines, and none on a distressed caller's words. Chosen
+ * from the lines approved above; nothing new is said.
+ */
+export const THANKS_LINES = {
+  en: ['Alright, thank you.', 'Thank you for that.', 'Noted, thank you.', 'Thank you, that helps.', 'I hear you, thank you.'],
+  ha: ['To, na gode.', 'Na ji, na gode.', 'Na fahimta, na gode.', 'Na ji sosai, na gode.'],
+  pcm: ['Thank you well well.', 'I understand you, thank you.', 'I dey follow you, thank you.'],
+} as const;
+
+/** The thank-you pool for this call's language. */
+export function thanksPool(lang: 'en' | 'ha' | 'pcm' = 'en'): readonly string[] {
+  return THANKS_LINES[lang] ?? THANKS_LINES.en;
+}
+
+/** Whether the agent's last words to the caller asked them something: only then is their reply thanked. */
+export function agentAskedSomething(agentWords: string): boolean {
+  return /\?\s*["”’']?\s*$/.test(agentWords.trim());
+}
+
 /** A line is not reused while it is among the last this many said. */
 export const RECENT_BLOCK = 5;
 
