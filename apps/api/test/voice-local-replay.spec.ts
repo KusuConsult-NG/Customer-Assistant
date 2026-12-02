@@ -43,6 +43,18 @@ describe('the replay rules', () => {
     expect(replayProblems(good, { language: 'en' })).toEqual([]);
   });
 
+  it('read an apostrophe inside a word as an apostrophe, not a quote (replay baseline, 2 Dec 2026, call 359e92dd)', () => {
+    // "Mutfwang's projects in the State's records" was read as quoting "s projects in the State", and a
+    // decline that quotes nothing failed the gate.
+    const possessive = [
+      turn('What are the projects of the governor?', ["I'm sorry, Steven, but I do not have the details of Governor Caleb Mutfwang's projects in the State's records at the moment. Would you like me to arrange for a desk officer to call you back?"]),
+    ];
+    expect(replayProblems(possessive, { language: 'en' })).toEqual([]);
+    // A misheard phrase quoted back is still caught, in single quotes too.
+    const quoted = [turn('Who eats that tongue?', ["Sorry, I don't have any information about 'who eats that tongue' in the State's records."])];
+    expect(replayProblems(quoted, { language: 'en' }).join('\n')).toMatch(/declined words the caller never said/);
+  });
+
   it('allow a switch the caller asked for, and hold the call to the new language after it', () => {
     const asked: Turn[] = [
       turn('Please speak Pidgin.', ['Okay, I go yarn you for Pidgin. Wetin I fit do for you?'], { switchedTo: 'pcm' }),

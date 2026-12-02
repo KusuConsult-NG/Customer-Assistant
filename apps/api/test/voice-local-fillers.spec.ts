@@ -22,10 +22,30 @@ import {
   lookupPool,
   pickFiller,
   withoutEchoedAck,
+  thanksPool,
+  agentAskedSomething,
 } from '../src/voice-local/fillers';
 import { isCacheable } from '../src/voice-local/tts';
 
 describe('fillers', () => {
+  it('the only lines played are thank-yous, from the approved lists, in each language (owner, 2 Dec 2026)', () => {
+    for (const [lang, all] of [['en', ALL_FILLERS], ['ha', ALL_HAUSA_FILLERS], ['pcm', ALL_PIDGIN_FILLERS]] as const) {
+      const pool = thanksPool(lang);
+      expect(pool.length).toBeGreaterThan(0);
+      for (const line of pool) {
+        expect(all).toContain(line); // nothing new is said
+        expect(line).toMatch(/thank you|na gode/i);
+      }
+    }
+  });
+
+  it('a reply is thanked only when the agent asked something', () => {
+    expect(agentAskedSomething('Which ward is that in?')).toBe(true);
+    expect(agentAskedSomething('Could you spell your name for me, please?  ')).toBe(true);
+    expect(agentAskedSomething('Your report has been noted.')).toBe(false);
+    expect(agentAskedSomething('')).toBe(false);
+  });
+
   it('are the lines the owner approved on 28 Nov 2026 (the three light-humour lines were removed)', () => {
     expect(ACK_LINES).toHaveLength(12);
     expect(WARM_LINES).toEqual(['Okay. You are in good hands, I promise.']);

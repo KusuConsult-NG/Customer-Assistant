@@ -1,6 +1,6 @@
 import { FRAME_BYTES, FRAME_MS } from './audiosocket';
 import { CallRecorder, forPlayback, rms, silence, toFrames } from './pcm';
-import { ALL_FILLERS, ALL_HAUSA_FILLERS, ALL_PIDGIN_FILLERS, ackPool, CHECK_IN_LINES, FOLLOW_UP_LINES, REPEAT_LINES, holdPool, isDistress, lookupPool, pickFiller, withoutEchoedAck } from './fillers';
+import { ALL_FILLERS, ALL_HAUSA_FILLERS, ALL_PIDGIN_FILLERS, agentAskedSomething, CHECK_IN_LINES, FOLLOW_UP_LINES, REPEAT_LINES, isDistress, pickFiller, thanksPool, withoutEchoedAck } from './fillers';
 import { SentenceSplitter, type ChatMessage, type LlmEvent, type LlmUsage, type OnUsage, type ToolCall } from './llm';
 import type { CachedSpeech } from './tts';
 import type { HausaTurnTranscriber, SttEvents, SttFactory, SttLanguage, SttStream } from './stt';
@@ -1194,29 +1194,20 @@ export class VoiceSession {
     this.ackPlayedThisTurn = false;
     this.lookupLinePlayedThisTurn = false;
     if (this.holdTimer) clearTimeout(this.holdTimer);
-    const holdDelay = holdAfterMs();
-    if (holdDelay > 0) {
-      // Off unless LOCAL_VOICE_HOLD_AFTER_MS is set (30 Nov 2026: with the acknowledgement at 0.35 s it made two
-      // fillers on most replies). When on: one line, never after another filler in the same turn.
-      this.holdTimer = setTimeout(() => {
-        this.holdTimer = null;
-        if (this.turnFirstAudio || this.outcome || this.playQueue.length || this.lookupLinePlayedThisTurn || this.ackPlayedThisTurn || this.fillerAwaitingAnswer || !this.responding) return;
-        if (this.inGreeting()) return;
-        const text = this.playFiller(holdPool(this.activeLanguage));
-        if (text) this.deps.log('voice_local_hold_line', { text, ms: this.now() - this.turnStartedAt });
-      }, holdDelay);
-      this.holdTimer.unref?.();
-    }
+    // No hold line (owner, 2 Dec 2026: thank-you fillers only, fillers.ts THANKS_LINES).
     if (this.ackTimer) clearTimeout(this.ackTimer);
     const delay = ackAfterMs();
     if (delay <= 0) return;
+    // Only a reply to a question the agent asked is thanked, and never words of distress (owner, 2 Dec 2026).
+    if (!agentAskedSomething(agentWordsBeforeCaller(this.messages))) return;
+    if (isDistress(lastCallerWords(this.messages))) return;
     this.ackTimer = setTimeout(() => {
       this.ackTimer = null;
       if (this.turnFirstAudio || this.outcome || this.playQueue.length || this.ackPlayedThisTurn || this.fillerAwaitingAnswer) return;
       if (this.inGreeting()) return;
       // Still making sound: they have not finished, and a filler now talks over them.
       if (this.lastLoudAt && this.now() - this.lastLoudAt < ACK_QUIET_MS) return;
-      const text = this.playFiller(ackPool(this.calm, this.activeLanguage));
+      const text = this.playFiller(thanksPool(this.activeLanguage));
       if (!text) return;
       this.ackPlayedThisTurn = true;
       this.deps.log('voice_local_ack', { text, ms: this.now() - this.turnStartedAt });
@@ -1482,7 +1473,12 @@ export class VoiceSession {
         // The history and the record hold what the caller was actually told:
         // a held claim is not in either unless it is spoken below.
         const told = () => [...spokenParts].join(' ').trim();
-        this.messages.push({ role: 'assistant', content: told() || null, ...(calls.length ? { tool_calls: calls } : {}) });
+        // Nothing told and no tool called (every sentence held, or an empty reply): no message at all. An assistant
+        // message with neither is refused by OpenAI (HTTP 400, "expected a string, got null"), and the caller went to
+        // the backup line (replay baseline, 2 Dec 2026, call 5046b837). The note that follows explains the hold.
+        if (told() || calls.length) {
+          this.messages.push({ role: 'assistant', content: told() || null, ...(calls.length ? { tool_calls: calls } : {}) });
+        }
         saidThisReply.push(told());
         const record = this.transcript.length;
         if (told() || calls.length) {
@@ -1736,19 +1732,8 @@ export class VoiceSession {
         allOk = false;
       }
       args = guard.args;
-      // A slow lookup or booking gets one line from the active language's lookup pool per turn,
-      // only when fillers are on and nothing is playing.
-      const filler =
-        ackAfterMs() > 0
-          ? setTimeout(() => {
-              if (this.lookupLinePlayedThisTurn || this.fillerAwaitingAnswer || signal.aborted || this.playQueue.length > 0) return;
-              const text = this.playFiller(lookupPool(this.activeLanguage));
-              if (text) {
-                this.lookupLinePlayedThisTurn = true;
-                this.deps.log('voice_local_lookup_line', { text, tool: call.function.name });
-              }
-            }, TOOL_FILLER_MS)
-          : null;
+      // No lookup line (owner, 2 Dec 2026: thank-you fillers only, at most one per reply).
+      const filler: NodeJS.Timeout | null = null;
       const started = this.now();
       let result: unknown;
       try {

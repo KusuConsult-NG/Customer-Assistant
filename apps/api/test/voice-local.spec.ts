@@ -28,6 +28,7 @@ import { assistantStaticLines, governorLines, prerender, SCRIPT_QUOTES, scriptLi
 import { PLATEAU_FEMALE_NAMES, PLATEAU_MALE_NAMES, SYSTEM_PROMPT } from '../src/agent-tools/agent-tool-catalog';
 import type { SttEvents } from '../src/voice-local/stt';
 import { testCall } from '../src/voice-local/post-deploy-call';
+import { THANKS_LINES } from '../src/voice-local/fillers';
 
 const SECRET = 'local-voice-test-secret-0123456789';
 const saved = { ...process.env };
@@ -514,7 +515,7 @@ describe('voice-local: a whole call over AudioSocket', () => {
     }
   }, 20_000);
 
-  it('fillers on a whole call: none when the reply is quick, one per slow turn, never repeated, the warm line only on a calm call, and no double thanks', async () => {
+  it('fillers on a whole call (owner, 2 Dec 2026): none when the reply is quick, one thank-you per slow answer, never repeated (silence once all are used), none on distress, and no double thanks', async () => {
     const logged: string[] = [];
     const spy = jest.spyOn((voice as any).log, 'log').mockImplementation((m: any) => void logged.push(String(m)));
     const cache = (voice as any).cache as TtsCache;
@@ -529,8 +530,8 @@ describe('voice-local: a whole call over AudioSocket', () => {
     };
     const acks = () => logged.filter((l) => l.startsWith('voice_local_ack')).map((l) => JSON.parse(l.replace(/^[^{]*/, '')).text as string);
     const turns = () => logged.filter((l) => l.startsWith('voice_local_turn')).length;
-    /** One call: `first` is said first, then `count` slow turns. Returns the fillers it heard. */
-    const call = async (from: string, first: string, count: number) => {
+    /** One call: `first` is said first, then a slow turn for each of `answers`. Returns the fillers it heard. */
+    const call = async (from: string, first: string, answers: string[], expected: (i: number) => number) => {
       logged.length = 0;
       const reg = await register(from);
       const pbx = asterisk(reg.text.split(' ')[1]);
@@ -544,12 +545,13 @@ describe('voice-local: a whole call over AudioSocket', () => {
         await new Promise((r) => setTimeout(r, 400));
         expect(acks()).toEqual([]);
         slow = true;
-        for (let i = 0; i < count; i++) {
+        // Every reply asks ("Which ward is number N in?"), so each slow turn is an answer to the agent.
+        for (let i = 0; i < answers.length; i++) {
           const before = turns();
-          stt.events!.onFinal(`Answer number ${i}.`, true);
+          stt.events!.onFinal(answers[i], true);
           await until(() => turns() === before + 1, 8_000);
           await new Promise((r) => setTimeout(r, 500));
-          expect(acks()).toHaveLength(i + 1); // one per slow turn, never two
+          expect(acks()).toHaveLength(expected(i)); // at most one per answer, never two
         }
         return acks();
       } finally {
@@ -559,16 +561,17 @@ describe('voice-local: a whole call over AudioSocket', () => {
       }
     };
     try {
-      const calm = await call('+2348031110041', 'I want to ask about the carnival.', 13);
-      expect(new Set(calm).size).toBe(13); // never repeated
-      expect(calm).toContain('Okay. You are in good hands, I promise.'); // 12 + the warm line: all used, once each
+      const pool = THANKS_LINES.en.length;
+      const answers = Array.from({ length: pool + 2 }, (_, i) => `Answer number ${i}.`);
+      const calm = await call('+2348031110041', 'I want to ask about the carnival.', answers, (i) => Math.min(i + 1, pool));
+      expect(new Set(calm).size).toBe(pool); // never repeated: once all are used, silence rather than a repeat
+      for (const line of calm) expect(THANKS_LINES.en).toContain(line); // thank-yous only
       // The reply after a filler does not open with "Thank you." again.
       expect(assistant.said.some((t) => /^Which ward is number \d+ in\?$/.test(t))).toBe(true);
-      expect(assistant.said.filter((t) => /^Thank you\. Which ward is number/.test(t)).length).toBe(1); // only the quick, filler-free turn
 
-      const distress = await call('+2348031110042', 'There was a fire in our market and people are hurt.', 12);
-      expect(new Set(distress).size).toBe(12);
-      expect(distress).not.toContain('Okay. You are in good hands, I promise.');
+      // Words of distress are never thanked, even in answer to a question.
+      const distress = await call('+2348031110042', 'There was a fire in our market and people are hurt.', ['People are bleeding, please help.', 'The fire is still burning.'], () => 0);
+      expect(distress).toEqual([]);
     } finally {
       voice.llm = savedLlm;
       spy.mockRestore();
