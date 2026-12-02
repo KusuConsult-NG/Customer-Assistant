@@ -1,6 +1,6 @@
 # Production Stability Audit — Plateau State Citizen Contact Centre
 
-**Date:** 2 Dec 2026 · **Code audited:** `main` at `f6f62a6` (#211), deployed 04:34 UTC · **Mode:** read-only. Nothing was changed, restarted, migrated or deployed for this audit.
+**Date:** 2 Dec 2026 · **Code audited:** `main` at `f6f62a6` (#211), deployed 04:34 UTC · **Server evidence:** `audit-evidence.sh`, run by the owner at 05:02 UTC (§3) · **Mode:** read-only. Nothing was changed, restarted, migrated or deployed for this audit.
 
 ## How to read this
 
@@ -97,25 +97,37 @@ Every defect found on a live call between 26 Nov and 1 Dec **had passed CI**. Th
 
 ---
 
-## 3. Server evidence still required (read-only)
+## 3. Server evidence (collected 2 Dec 2026, 05:02 UTC, read-only)
 
-Run this **on the server**, from `deploy/single-server`:
+`audit-evidence.sh` was run by the owner. It prints counts and setting names and states, never values.
 
-```bash
-sudo ./audit-evidence.sh > ~/audit-evidence.txt 2>&1; wc -l ~/audit-evidence.txt
-```
+**Confirmed problems:**
 
-It prints counts, settings names and states, and **never** a secret's value or a log line. It answers:
-- I1: is `BACKUP_REMOTE` set?
-- I5, I6: OS updates, whether a reboot is pending, SSH password login and fail2ban.
-- E4: container restarts and OOM kills.
-- C1: duplicate open callbacks.
-- Rollback: are the `:previous` images present?
-- Queue backlogs, and Asterisk registration and contact state.
-- 24-hour error-event counts.
-- Configuration drift: names in `server.env` but not in the example, and the reverse.
+| Finding | Evidence | Effect on this audit |
+|---|---|---|
+| I1 | `BACKUP_REMOTE: EMPTY`; 4 backups (7.7 GB), all on this server. | **Confirmed P0.** |
+| I1b (new) | `BACKUP_ENCRYPTION_KEY` is not set in `server.env`. | **New P0.** Backups are unencrypted, which matters as soon as they leave the server. |
+| C1 | `duplicate open callbacks per contact: 2`. | **Raised to P1. It has happened in production.** |
+| E3 | Fail-overs in 7 days: `openai_no_credit` 2, `openai_error` 3. | **Confirmed P1.** |
+| I5 | `REBOOT REQUIRED`; 114 upgradable packages. | **Confirmed P1.** |
+| I6 | `PasswordAuthentication yes`; fail2ban inactive. | **Confirmed P1.** Only the firewall allowlist protects SSH. The 27 Nov resets were therefore not a fail2ban ban, which supports A5 (the VPN tunnel). |
+| I3 | Disk 67% (32 GB free) after the 13.85 GB image clean-up; **build cache 48.1 GB, 43.5 GB reclaimable**. | **Revised:** the build cache is the main consumer and grows on every build. Correction: prune the build cache after a successful deploy (`docker builder prune --filter until=72h`). Rollback is unaffected. |
+| D1 (new) | `LOCAL_VOICE_MAX_CALLS=20` and `LOCAL_VOICE_LLM_MODEL=gpt-4.1` in production, while `AGENTS.md` states 30 and `gpt-4o`. `MAX_CONCURRENT_CALLS` is also set (value not printed). | **New P1: configuration drift.** Production and the documented invariants disagree. The owner decides which is intended; then the documents and a startup check are made to agree. |
+| L1 (new) | API events in the last 24 h: 1. Every deploy recreates the container (5 deploys in 17 h), and the old log only survives as a `.gz` file. | **New P2.** There is no searchable log across deploys, so incidents are hard to trace. |
+| H1 (new) | Caddy returned `502` 11 times in 24 h. | **New P2.** These most likely fell during the 5 restarts (each deploy is a short dashboard outage). Not proven: the times weren't collected. |
+| — | `server.env` names not in `server.env.example` (21): ELEVENLABS_*, SPITCH_*, LLM_*, META_*, WHATSAPP_*, YARNGPT_*, MAX_CONCURRENT_CALLS and others. | **P3.** The example no longer documents production. Update it (names only). |
 
----
+**Confirmed healthy:**
+
+| Item | Evidence |
+|---|---|
+| Containers | All 7 healthy, **0 restarts, no OOM kills**. Memory low (api 117 MB of 2 GB; host 28.8 GB available of 32 GB). E4 not observed. |
+| Rollback | `ace-api:previous`, `ace-web:previous` and `ace-bridge:previous` are present. |
+| Telephony | AlphaTech registration `Registered`; contact `Avail`, RTT 22.5 ms. The ElevenLabs trunk is unqualified (no OPTIONS), which is expected. |
+| Data stores | Redis 1.8 MB of 512 MB, no evictions or rejected connections, no queued or failed BullMQ jobs. PostgreSQL 16 MB, 11 connections, 0 deadlocks. |
+| Backups | The nightly `ace-backup.timer` runs; the last backup event is `ok` (04:28 UTC, the pre-deploy backup). |
+| TLS | Valid until 23 Feb 2027. |
+| Volume | 151 calls in 7 days (16–39 a day), all `COMPLETED`. Average length is rising, 54 s → 153 s. |
 
 ## 4. Proposed remediation order
 
@@ -127,8 +139,9 @@ It prints counts, settings names and states, and **never** a secret's value or a
 | 4 | **R3: change control for `voice-local/`.** A merge queue, one session at a time, and R1 must pass on top of the current `main`. | A2 | **Owner approval** (an `AGENTS.md` rule). |
 | 5 | Post-deploy journey smoke test, with rollback on failure. | A3 | Engineering; **owner approval** for automatic rollback. |
 | 6 | Measure the recognition boost (`Hausa`/`Pidgin` keyterms), then fix "Kwan Pan" search. | V3, V4 | Engineering (evidence first). |
-| 7 | Disk and backup-age alerts, and pruning old images after deploy. | I3, I4 | Engineering |
-| 8 | Atomic callback de-duplication. | C1 | Engineering; a schema change only if needed (see C1). |
+| 7 | Disk and backup-age alerts, and pruning old images and the build cache after deploy. | I3, I4 | Engineering |
+| 7b | Configuration-drift check: the api reports its effective call limit and model on the System Health page; documents and production made to agree. | D1 | **Owner decides** 20 or 30 calls, and gpt-4.1 or gpt-4o. |
+| 8 | Atomic callback de-duplication, and a report of the 2 citizens with duplicate open callbacks for officers to merge by hand (no automatic deletion). | C1 | Engineering; a schema change only if needed (see C1). |
 | 9 | Off-server backups, staging VPS, Spitch tier, AlphaTech channels, ElevenLabs capacity, OpenAI budget alert, OS restart window, key-only SSH, second access path. | I1, I2, A4, A5, E3, I5, I6, C4 | **Owner and vendor actions** (`USER_ACTIONS_REQUIRED.md`). |
 
 The 10 documents named in the directive, and how they map to what exists:
@@ -151,6 +164,7 @@ The 10 documents named in the directive, and how they map to what exists:
 1. **Approval to begin items 2, 3, 6 and 7.** These are engineering-only changes. Each goes through PR → CI → owner merge → deploy.
 2. **The R3 merge rule** in `AGENTS.md` (owner).
 3. **Automatic rollback** after a failed smoke test (owner).
-4. **The owner and vendor actions in item 9.** Above all, `BACKUP_REMOTE`, if the script shows it is empty.
+4. **The owner and vendor actions in item 9.** Above all, `BACKUP_REMOTE` and `BACKUP_ENCRYPTION_KEY`, **both confirmed unset**.
+5. **The intended values** for `LOCAL_VOICE_MAX_CALLS` (20 now, 30 documented) and the model (`gpt-4.1` now, `gpt-4o` documented).
 
 Nothing above has been implemented. Nothing on the server has been changed for this audit.
