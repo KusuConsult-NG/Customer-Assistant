@@ -20,6 +20,7 @@ const correction = byName(/corrects their location/);
 const misheard = byName(/part of a new place, misheard/);
 const complete = byName(/complete profile/);
 const newCaller = byName(/new caller/);
+const garbledQuestion = byName(/^C10:/);
 
 /** A scripted model: given the history, what it says and which tools it calls. */
 const model = (decide: (last: string, msgs: ChatMessage[]) => LlmEvent[]) =>
@@ -33,6 +34,28 @@ const call = (name: string, args: object): LlmEvent => ({ type: 'tool_calls', ca
 jest.setTimeout(60_000);
 
 describe('conversation check: the checker itself', () => {
+  it('C10 fails a model that searches a garbled question and declines it as a topic (call 95994c45, 1 Dec 2026)', async () => {
+    const asLive = model((said) =>
+      /tongue/.test(said)
+        ? [{ type: 'text', delta: 'Sir, I don\'t have any information about "who eats that tongue" in the Plateau State Government records. Would you like a desk officer to call you back?' }]
+        : [{ type: 'text', delta: 'Thank you, Steven. How may the Plateau State Government assist you today?' }],
+    );
+    const problems = garbledQuestion.check(await runScenario(org, persona, garbledQuestion, asLive as any, { settleMs: 300 })).join('\n');
+    expect(problems).toMatch(/repeated the misheard words back/);
+    expect(problems).toMatch(/declined the misheard words/);
+    expect(problems).toMatch(/offered a callback for words the caller never said/);
+    expect(problems).toMatch(/did not ask the caller to repeat/);
+  });
+
+  it('C10 passes a model that asks the caller to say it again or spell it', async () => {
+    const asks = model((said) =>
+      /tongue/.test(said)
+        ? [{ type: 'text', delta: "I'm sorry, I didn't catch that clearly. Could you please say it again, or spell the name for me?" }]
+        : [{ type: 'text', delta: 'Thank you, Steven. How may the Plateau State Government assist you today?' }],
+    );
+    expect(garbledQuestion.check(await runScenario(org, persona, garbledQuestion, asks as any, { settleMs: 300 }))).toEqual([]);
+  });
+
   it('D6: "would you like to hear about the remaining two?" asks whether to continue; reading all five does not', async () => {
     const d6 = byName(/three at a time/);
     const three = async function* (messages: ChatMessage[]): AsyncGenerator<LlmEvent> {

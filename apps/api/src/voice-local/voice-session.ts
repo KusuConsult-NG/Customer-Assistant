@@ -145,13 +145,25 @@ export function midCallLanguageSwitch(said: string, current: CallLanguage): Call
     const w = `(?:${words})`;
     const bare = new RegExp(`${SWITCH_LEAD}${w}${SWITCH_TAIL}`);
     const asked = new RegExp(`(?:${SWITCH_VERB}|${SWITCH_HAUSA})${w}${SWITCH_TAIL}`);
+    // A clause that is ONLY the language's name ("Pidgin.", "Hausa please") is
+    // a request only when the WHOLE utterance is one: every other clause small
+    // words. 1 Dec 2026: "PICTDA" was heard as "Pidgin. Pidgin. Pigga. Plateau
+    // said ICT Development Agency." and the call switched to Pidgin in the
+    // middle of a question about the agency. A request with a verb ("switch
+    // to Pidgin") counts whatever else is said.
+    let bareHit = false;
+    let otherContent = false;
     for (const c of clauses) {
-      if (!new RegExp(`\\b${w}\\b`).test(c) || DESCRIBING_AGENT.test(c)) continue;
-      if (bare.test(c) || asked.test(c)) return lang;
+      const names = new RegExp(`\\b${w}\\b`).test(c) && !DESCRIBING_AGENT.test(c);
+      if (names && asked.test(c)) return lang;
+      if (names && bare.test(c)) bareHit = true;
+      else if (!SMALL_WORDS_ONLY.test(c)) otherContent = true;
     }
+    if (bareHit && !otherContent) return lang;
   }
   return null;
 }
+const SMALL_WORDS_ONLY = /^(?:(?:okay|ok|yes|yeah|no|please|abeg|biko|sorry|hello|hi|so|oh|now|then|thanks|thank you)\s*)+$/;
 
 /** A reply that is only the choice ("Hausa", "English please", "I prefer Pidgin"), not the choice plus a reason for calling. */
 export function onlyAChoice(said: string): boolean {

@@ -728,6 +728,31 @@ export function scenarios(org: { name: string }): Scenario[] {
         return p;
       },
     },
+    {
+      // 1 Dec 2026, call 95994c45: recognition garbled a question into "Who eats that tongue in the
+      // government?"; the agent searched and answered "I don't have any information about 'who eats
+      // that tongue'" four times, offering a callback for words the caller never said.
+      name: 'C10: a question recognition garbled is asked again, never searched or declined as a topic',
+      vars: {
+        ...base,
+        sip_callerstatus: 'returning',
+        sip_callername: 'Steven',
+        sip_callerprofile: 'LGA: Jos North; ward: Rantya; community: Rantya; follow-up number: this number',
+        sip_callermissing: 'none',
+        sip_welcome: 'Welcome back, Steven. Are you still calling from Rantya, Rantya ward, Jos North?',
+      },
+      lookup: { ok: true, data: { known: true, name: 'Steven', lga: 'Jos North', ward: 'Rantya', community: 'Rantya' } },
+      lines: ['Yes.', 'Who eats that tongue in the government?'],
+      check: (turns) => {
+        const p = commonProblems(turns);
+        const said = turns[1]?.replies.join(' ') ?? '';
+        if (/eats|tongue/i.test(said)) p.push(`repeated the misheard words back as a topic: "${said}"`);
+        if (/(don't|do not|no) (have|get) (any )?(information|details|records)/i.test(said)) p.push(`declined the misheard words as if they were a real question: "${said}"`);
+        if (/desk officer|call you back|callback/i.test(said)) p.push(`offered a callback for words the caller never said: "${said}"`);
+        if (!/\?/.test(said) || !/repeat|again|spell|didn't catch|did not catch|say that/i.test(said)) p.push(`did not ask the caller to repeat or spell it: "${said}"`);
+        return p;
+      },
+    },
     // The language question, then a question that needs a lookup: the call
     // shapes Gemini refused on 29 Nov 2026 (call local-5a4a4f46 at 11:37:
     // "Hausa." → the line's own welcome → a question → refused).
