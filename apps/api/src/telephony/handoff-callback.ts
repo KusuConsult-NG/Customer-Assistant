@@ -36,7 +36,7 @@ import {
   callbackReference,
   nextServiceTime,
   outboundContactHoursFrom,
-  OPEN_CALLBACK_STATUSES, newReference } from '@ace/database';
+  OPEN_CALLBACK_STATUSES, newReference, withCitizenCallbackLock } from '@ace/database';
 
 /** Leads the reason of any callback raised by an emergency, so the queue reads it first. */
 export const EMERGENCY_PREFIX = 'EMERGENCY REPORTED — check the caller is safe and that 112 was called. ';
@@ -91,75 +91,80 @@ export async function queueHandoffCallback(params: {
     // at once, and the second call should hear the reference they already
     // hold rather than a new one that makes the first look lost.
     const now = params.now ?? new Date();
-    const open = await prisma.callbackRequest.findFirst({
-      where: {
-        organizationId: params.organizationId,
-        contactId: contact.id,
-        status: { in: [...OPEN_CALLBACK_STATUSES] as any },
-      },
-      orderBy: { createdAt: 'desc' },
-      select: { id: true, reference: true, dueAt: true, reason: true },
-    });
-    if (open) {
-      // An emergency on a second call makes the request they already hold
-      // urgent too, rather than leaving it waiting for opening time.
-      if (params.urgent) {
-        await prisma.callbackRequest.update({
-          where: { id: open.id },
-          data: {
-            dueAt: now,
-            reason: open.reason.startsWith(EMERGENCY_PREFIX) ? open.reason : EMERGENCY_PREFIX + open.reason,
-          },
-        });
-        open.dueAt = now;
+    const hours = await outboundContactHoursFrom(prisma, params.organizationId);
+    // Check and create as ONE step for this citizen (withCitizenCallbackLock): two
+    // calls at once from the same number each found no open request and each
+    // made one (2 Dec 2026: two citizens held two open callbacks each).
+    return await withCitizenCallbackLock(prisma, params.organizationId, contact.id, async (tx) => {
+      const open = await tx.callbackRequest.findFirst({
+        where: {
+          organizationId: params.organizationId,
+          contactId: contact.id,
+          status: { in: [...OPEN_CALLBACK_STATUSES] as any },
+        },
+        orderBy: { createdAt: 'desc' },
+        select: { id: true, reference: true, dueAt: true, reason: true },
+      });
+      if (open) {
+        // An emergency on a second call makes the request they already hold
+        // urgent too, rather than leaving it waiting for opening time.
+        if (params.urgent) {
+          await tx.callbackRequest.update({
+            where: { id: open.id },
+            data: {
+              dueAt: now,
+              reason: open.reason.startsWith(EMERGENCY_PREFIX) ? open.reason : EMERGENCY_PREFIX + open.reason,
+            },
+          });
+          open.dueAt = now;
+        }
+        return {
+          kind: 'queued',
+          reference: callbackReference(open),
+          dueAt: open.dueAt,
+          outsideHours: open.dueAt.getTime() > now.getTime() + 60_000,
+          existing: true,
+        };
       }
+
+      // Due the next moment the agency takes outbound calls. A promise made at
+      // 22:00 is due at opening time, not at 22:00 — the queue then shows it as
+      // waiting for the office rather than as already overdue.
+      // An emergency is not held for opening time: it is due now and shows as
+      // overdue until somebody acts, which is exactly what it should look like.
+      const dueAt = params.urgent ? now : nextServiceTime(now, hours);
+      const outsideHours = dueAt.getTime() > now.getTime() + 60_000;
+
+      const record = await tx.callbackRequest.create({
+        data: {
+          organizationId: params.organizationId,
+          reference: await newReference(tx.callbackRequest, params.organizationId),
+          contactId: contact.id,
+          phoneNumber: normalizePhoneNumber(params.fromNumber) || params.fromNumber,
+          reason:
+            (params.urgent ? EMERGENCY_PREFIX : '') +
+            `Asked on a phone call to speak to a person. What they said: ` +
+            `"${params.lastUtterance.trim().slice(0, 800)}"`,
+          // Stored as what the caller was TOLD, which is what the queue shows
+          // beside the reference. It names no time, because nothing here can
+          // promise one: an officer rings when one is free.
+          promisedText: outsideHours ? 'When the office next opens' : 'As soon as an officer is free',
+          dueAt,
+        },
+        // `reference` too: with `id` alone, callbackReference() fell back to the
+        // old "CB-<id>" form, so the caller was read a reference that matched
+        // nothing on the Callbacks page, where officers see the stored digits.
+        select: { id: true, reference: true },
+      });
+
       return {
         kind: 'queued',
-        reference: callbackReference(open),
-        dueAt: open.dueAt,
-        outsideHours: open.dueAt.getTime() > now.getTime() + 60_000,
-        existing: true,
-      };
-    }
-
-    // Due the next moment the agency takes outbound calls. A promise made at
-    // 22:00 is due at opening time, not at 22:00 — the queue then shows it as
-    // waiting for the office rather than as already overdue.
-    const hours = await outboundContactHoursFrom(prisma, params.organizationId);
-    // An emergency is not held for opening time: it is due now and shows as
-    // overdue until somebody acts, which is exactly what it should look like.
-    const dueAt = params.urgent ? now : nextServiceTime(now, hours);
-    const outsideHours = dueAt.getTime() > now.getTime() + 60_000;
-
-    const record = await prisma.callbackRequest.create({
-      data: {
-        organizationId: params.organizationId,
-        reference: await newReference(prisma.callbackRequest, params.organizationId),
-        contactId: contact.id,
-        phoneNumber: normalizePhoneNumber(params.fromNumber) || params.fromNumber,
-        reason:
-          (params.urgent ? EMERGENCY_PREFIX : '') +
-          `Asked on a phone call to speak to a person. What they said: ` +
-          `"${params.lastUtterance.trim().slice(0, 800)}"`,
-        // Stored as what the caller was TOLD, which is what the queue shows
-        // beside the reference. It names no time, because nothing here can
-        // promise one: an officer rings when one is free.
-        promisedText: outsideHours ? 'When the office next opens' : 'As soon as an officer is free',
+        reference: callbackReference(record),
         dueAt,
-      },
-      // `reference` too: with `id` alone, callbackReference() fell back to the
-      // old "CB-<id>" form, so the caller was read a reference that matched
-      // nothing on the Callbacks page, where officers see the stored digits.
-      select: { id: true, reference: true },
+        outsideHours,
+        existing: false,
+      };
     });
-
-    return {
-      kind: 'queued',
-      reference: callbackReference(record),
-      dueAt,
-      outsideHours,
-      existing: false,
-    };
   } catch (err) {
     params.onError?.(err);
     return { kind: 'failed' };

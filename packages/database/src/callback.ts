@@ -15,6 +15,33 @@ import { DEFAULT_SERVICE_HOURS, isWithinServiceHours, type ServiceHours } from '
 export const OPEN_CALLBACK_STATUSES = ['PENDING', 'DUE', 'IN_PROGRESS'] as const;
 
 /**
+ * Run `fn` holding a lock on one citizen's callbacks, inside a transaction it
+ * is given (`tx`), so "is there an open callback? if not, create one" is one
+ * step. It was two: on 2 Dec 2026 two citizens in production held two open
+ * callbacks each, and two officers would ring one person. A transaction-scoped
+ * advisory lock serialises only calls for the SAME citizen, needs no schema
+ * change, and is released when the transaction ends, so it cannot be left
+ * stale. Clients without transactions (the orchestrator suites' stand-ins) run
+ * `fn` directly.
+ */
+export async function withCitizenCallbackLock<T>(
+  client: any,
+  organizationId: string,
+  contactId: string,
+  fn: (tx: any) => Promise<T>,
+): Promise<T> {
+  if (typeof client?.$transaction !== 'function' || typeof client?.$executeRaw !== 'function') return fn(client);
+  const key = `callback:${organizationId}:${contactId}`;
+  return client.$transaction(
+    async (tx: any) => {
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${key}))`;
+      return fn(tx);
+    },
+    { timeout: 15_000, maxWait: 15_000 },
+  );
+}
+
+/**
  * The reference a citizen is given, derived from the row's own id.
  *
  * Derived rather than stored and generated: a separate counter column is

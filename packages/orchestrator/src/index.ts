@@ -4,7 +4,7 @@ import {
   HandoffReason,
   ChannelType,
 } from '@ace/shared-types';
-import { createSelfieRequest, prisma, selfieUploadUrl, withWhatsAppCredentials, normalizePhoneNumber, phoneNumberVariants, createTicketWithUniqueNumber, upsertEnrollee, Prisma, isOverlapViolation as isSlotTakenError, withDeadlockRetry, findAvailableSlots, serviceHoursFrom, callbackReference, bookingReference, newReference, nextServiceTime, outboundContactHoursFrom, ensureContactForPhone, loadServiceCatalogue, seedCatalogue, canRegister, formatLagos, BUSY_BOOKING_STATUSES, recordAgencyAuditBestEffort, isPlaceholderContactName, classifyComplaint, wantsAnonymity, looksLikeComplaint, PLATEAU_LGAS, recordKnowledgeGap, bestFaqMatch, combineFaqAndKnowledge, stitchChunks } from '@ace/database';
+import { createSelfieRequest, prisma, selfieUploadUrl, withWhatsAppCredentials, normalizePhoneNumber, phoneNumberVariants, createTicketWithUniqueNumber, upsertEnrollee, Prisma, isOverlapViolation as isSlotTakenError, withDeadlockRetry, findAvailableSlots, serviceHoursFrom, callbackReference, bookingReference, newReference, nextServiceTime, outboundContactHoursFrom, ensureContactForPhone, loadServiceCatalogue, seedCatalogue, canRegister, formatLagos, BUSY_BOOKING_STATUSES, recordAgencyAuditBestEffort, isPlaceholderContactName, classifyComplaint, wantsAnonymity, looksLikeComplaint, PLATEAU_LGAS, recordKnowledgeGap, bestFaqMatch, combineFaqAndKnowledge, stitchChunks, withCitizenCallbackLock } from '@ace/database';
 import {
   detectLanguage, asLanguage, t, LANGUAGE_NAMES, SPEAKABLE_LANGUAGES,
   explicitLanguageRequest, wantsLanguageMenu, parseLanguageChoice, LANGUAGE_MENU_MARKER,
@@ -3197,39 +3197,61 @@ export class ConversationOrchestrator {
       }
     }
 
-    const record = await prisma.callbackRequest.create({
-      data: {
-        organizationId: context.organizationId,
-        reference: await newReference((prisma as any).callbackRequest, context.organizationId),
-        contactId: contact.id,
-        phoneNumber: normalizePhoneNumber(phone),
-        // The reason an officer reads, with who and where alongside it — the
-        // callback row is what the queue screen shows, so the name must be
-        // legible there too and not only on the contact.
-        reason: [
-          givenName ? `${givenName}` : '',
-          givenAddress ? `(${givenAddress})` : '',
-          (collected.reason ?? '').trim(),
-        ]
-          .filter(Boolean)
-          .join(' — ')
-          .slice(0, 1000),
-        promisedText,
-        dueAt,
-        conversationId: context.conversationId ?? null,
-      },
-    });
+    // Check again and create as ONE step for this citizen. The flow checked at
+    // its start, several messages ago; a callback made since (on a phone call,
+    // or a second thread) would otherwise become a second open promise
+    // (2 Dec 2026: two citizens held two open callbacks each).
+    return withCitizenCallbackLock(prisma, context.organizationId, contact.id, async (tx: any): Promise<OrchestrationResult> => {
+      const open = await tx.callbackRequest.findFirst({
+        where: {
+          organizationId: context.organizationId,
+          phoneNumber: { in: phoneNumberVariants(phone) },
+          status: { in: ['PENDING', 'DUE', 'IN_PROGRESS'] },
+        },
+        orderBy: { dueAt: 'asc' },
+      });
+      if (open) {
+        return {
+          replyText: t(lang, 'callback_already_open', { ref: callbackReference(open), when: open.promisedText }),
+          intentDetected: 'REQUEST_CALLBACK',
+          confidenceScore: 0.95,
+          shouldHandoff: false,
+        };
+      }
+      const record = await tx.callbackRequest.create({
+        data: {
+          organizationId: context.organizationId,
+          reference: await newReference(tx.callbackRequest, context.organizationId),
+          contactId: contact.id,
+          phoneNumber: normalizePhoneNumber(phone),
+          // The reason an officer reads, with who and where alongside it — the
+          // callback row is what the queue screen shows, so the name must be
+          // legible there too and not only on the contact.
+          reason: [
+            givenName ? `${givenName}` : '',
+            givenAddress ? `(${givenAddress})` : '',
+            (collected.reason ?? '').trim(),
+          ]
+            .filter(Boolean)
+            .join(' — ')
+            .slice(0, 1000),
+          promisedText,
+          dueAt,
+          conversationId: context.conversationId ?? null,
+        },
+      });
 
-    return {
-      replyText: t(lang, 'callback_confirmed', {
-        ref: callbackReference(record),
-        number: normalizePhoneNumber(phone),
-        when: promisedText.toLowerCase(),
-      }),
-      intentDetected: 'REQUEST_CALLBACK',
-      confidenceScore: 0.95,
-      shouldHandoff: false,
-    };
+      return {
+        replyText: t(lang, 'callback_confirmed', {
+          ref: callbackReference(record),
+          number: normalizePhoneNumber(phone),
+          when: promisedText.toLowerCase(),
+        }),
+        intentDetected: 'REQUEST_CALLBACK',
+        confidenceScore: 0.95,
+        shouldHandoff: false,
+      };
+    });
   }
 
   private async executeCreateTicket(context: ConversationContext, subjectText: string) {
