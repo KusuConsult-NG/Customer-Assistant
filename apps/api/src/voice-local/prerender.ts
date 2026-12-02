@@ -346,7 +346,7 @@ async function main() {
   // Skip the English Deepgram punctuation check so Hausa words are not judged against English ASR.
   const hausaEngine = hausaTtsFromEnv();
   if (hausaEngine) {
-    const hLines = hausaStaticLines();
+    const hLines = hausaStaticLines(false);
     const hLabel = `${hausaEngine.name}${(hausaEngine as any).voice ? ` (voice ${(hausaEngine as any).voice}, ha)` : ''}`;
     const hr = await prerender(hLines, new CachedSpeech(hausaEngine as any, cache), cache, apply, console.log, { recheck: false });
     failedCount += hr.failed.length;

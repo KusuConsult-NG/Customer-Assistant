@@ -97,7 +97,7 @@ run('returning-caller headers through a real Asterisk', () => {
   it('a caller nobody knows gets the default question', async () => {
     const invite = await call('08039999999');
     expect(header(invite, 'X-Callerstatus')).toBe('new');
-    expect(header(invite, 'X-Welcome')).toBe('How may I help you today?');
+    expect(header(invite, 'X-Welcome')).toBe('To get started, may I kindly know your full name?');
   }, 30_000);
 
   it('when the platform does not answer, the call still goes to the agent, with no headers', async () => {

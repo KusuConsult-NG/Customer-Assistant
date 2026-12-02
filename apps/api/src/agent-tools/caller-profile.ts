@@ -139,9 +139,10 @@ export function profileOf(contact: ContactProfileFields | null): CallerProfile {
  */
 /**
  * The last sentence of the opening for a caller nobody recognised. The stored
- * first message ends with `{{sip_welcome}}`, and this is its default.
+ * first message ends with `{{sip_welcome}}`, and this is its default so new
+ * callers go straight into PHASE 2 profiling right after choosing a language.
  */
-export const WELCOME_DEFAULT = 'How may I help you today?';
+export const WELCOME_DEFAULT = 'To get started, may I kindly know your full name?';
 
 /**
  * Why these are named `sip_…`: ElevenLabs turns every `X-` SIP header on an
