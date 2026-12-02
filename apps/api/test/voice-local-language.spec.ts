@@ -751,6 +751,8 @@ describe('Spitch Hausa STT integration in VoiceSession', () => {
 
   it('asks to confirm a bare mid-call language word before switching, and stays in current language if caller clarifies', async () => {
     expect(midCallLanguageSwitchDetail('Switch to Pidgin please.', 'en')).toEqual({ language: 'pcm', explicit: true });
+    expect(midCallLanguageSwitchDetail('Hausa please', 'en')).toEqual({ language: 'ha', explicit: true });
+    expect(midCallLanguageSwitchDetail('Pidgin please.', 'ha')).toEqual({ language: 'pcm', explicit: true });
     expect(midCallLanguageSwitchDetail('Pidgin. Pidgin.', 'en')).toEqual({ language: 'pcm', explicit: false });
     expect(confirmsLanguageSwitch('Yes, Pidgin', 'pcm')).toBe(true);
     expect(confirmsLanguageSwitch('Pidgin', 'pcm')).toBe(true);

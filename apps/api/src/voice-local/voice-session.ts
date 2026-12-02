@@ -134,6 +134,7 @@ const SWITCH_LEAD = String.raw`^(?:(?:okay|ok|yes|no|so|oh|please|abeg|biko|then
 const SWITCH_VERB = String.raw`\b(?:said|say|chose|choose|prefer|switch|change|speak|talk|yarn|reply|answer)\b(?:\s+(?:to|in|into|for|with|me|us|it|the|language|back|over|only|again|am|una|make|you|abeg|please))*\s+`;
 const SWITCH_HAUSA = String.raw`\b(?:yi\s+(?:min\s+|mini\s+|mana\s+)?)?magana\s+(?:da|cikin|a)\s+`;
 const DESCRIBING_AGENT = /\byou(?:'re| are|re)?\s+(?:still\s+)?(?:speaking|talking|using|replying)\b/;
+const SWITCH_POLITE = /\b(?:please|abeg|biko|don allah|for me|for this call|instead)\b/;
 export function midCallLanguageSwitchDetail(said: string, current: CallLanguage): { language: CallLanguage; explicit: boolean } | null {
   const clauses = said
     .toLowerCase()
@@ -150,18 +151,22 @@ export function midCallLanguageSwitchDetail(said: string, current: CallLanguage)
     // words. 1 Dec 2026: "PICTDA" was heard as "Pidgin. Pidgin. Pigga. Plateau
     // said ICT Development Agency." and the call switched to Pidgin in the
     // middle of a question about the agency. A request with a verb ("switch
-    // to Pidgin") counts whatever else is said (`explicit: true`). A bare
-    // language word without a verb (`explicit: false`) asks the caller to
-    // confirm first so an unclear word is never misread as a language switch.
+    // to Pidgin") or polite request word ("Hausa please", "Pidgin abeg") is
+    // explicit (`explicit: true`). A bare language word alone ("Pidgin.",
+    // "Pidgin. Pidgin.") asks the caller to confirm first so an unclear word
+    // is never misread as a language switch (`explicit: false`).
     let bareHit = false;
+    let politeHit = false;
     let otherContent = false;
     for (const c of clauses) {
       const names = new RegExp(`\\b${w}\\b`).test(c) && !DESCRIBING_AGENT.test(c);
       if (names && asked.test(c)) return { language: lang, explicit: true };
-      if (names && bare.test(c)) bareHit = true;
-      else if (!SMALL_WORDS_ONLY.test(c)) otherContent = true;
+      if (names && bare.test(c)) {
+        bareHit = true;
+        if (SWITCH_POLITE.test(c)) politeHit = true;
+      } else if (!SMALL_WORDS_ONLY.test(c)) otherContent = true;
     }
-    if (bareHit && !otherContent) return { language: lang, explicit: false };
+    if (bareHit && !otherContent) return { language: lang, explicit: politeHit };
   }
   return null;
 }
