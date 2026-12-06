@@ -980,7 +980,7 @@ export class AgentToolsService implements OnModuleInit, OnModuleDestroy {
             : location
               ? `Ask for their ${location}.`
               : !profile.followUp
-                  ? `${mappedPrefix}ask whether they are comfortable with us using the number they are calling from for follow-up; if not, take another number and read it back.`
+                  ? `${mappedPrefix}${mappedPrefix ? 'ask' : 'Ask'} whether they are comfortable with us using the number they are calling from for follow-up; if not, take another number and read it back.`
                   : null;
       const updatedMeta = (updated.metadata as Record<string, any>) || {};
 
