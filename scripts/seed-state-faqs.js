@@ -167,9 +167,35 @@ function projectsFaqs() {
   ].map((question) => ({ question, answer: fullSummary }));
 }
 
+/** Verified LGA Chairmen and Ward Councillors FAQs from data/plateau-lga-leadership.json. */
+function lgaLeadershipFaqs(lgaLeadership) {
+  const out = [];
+  for (const item of lgaLeadership?.lgas || []) {
+    if (item.chairman && clean(item.chairman.name)) {
+      const who = clean([item.chairman.title, item.chairman.name].filter(Boolean).join(' '));
+      const since = clean(item.chairman.since) ? ` (sworn in ${clean(item.chairman.since)})` : '';
+      out.push({
+        question: `Who is the Executive Chairman of ${clean(item.lga)} Local Government Area?`,
+        answer: `The Executive Chairman of ${clean(item.lga)} Local Government Area is ${who}${since}.`,
+      });
+    }
+    for (const w of item.wards || []) {
+      if (w.councillor && clean(w.councillor.name)) {
+        const who = clean([w.councillor.title, w.councillor.name].filter(Boolean).join(' '));
+        const since = clean(w.councillor.since) ? ` (since ${clean(w.councillor.since)})` : '';
+        out.push({
+          question: `Who is the Councillor for ${clean(w.ward)} ward in ${clean(item.lga)} Local Government Area?`,
+          answer: `The Councillor representing ${clean(w.ward)} ward in ${clean(item.lga)} Local Government Area is ${who}${since}.`,
+        });
+      }
+    }
+  }
+  return out;
+}
+
 /** Every generated FAQ, in a stable order. Pure, so it can be tested. */
-function buildStateFaqs(agencies, eventsMd) {
-  const faqs = [...eventsFaq(eventsMd), ...projectsFaqs()];
+function buildStateFaqs(agencies, eventsMd, lgaLeadership) {
+  const faqs = [...eventsFaq(eventsMd), ...projectsFaqs(), ...lgaLeadershipFaqs(lgaLeadership)];
   for (const a of agencies || []) faqs.push(...agencyFaqs(a));
   // One FAQ per question: two agencies can never share one, but guard anyway.
   const seen = new Set();
@@ -191,7 +217,9 @@ async function main() {
   }
   const agencies = JSON.parse(fs.readFileSync(path.join(ROOT, 'data', 'plateau-mdas-knowledge-base.json'), 'utf8'));
   const eventsMd = fs.readFileSync(path.join(ROOT, 'data', 'mda-knowledge', 'December-Tourism-Month-2026-Events.md'), 'utf8');
-  const faqs = buildStateFaqs(agencies, eventsMd);
+  const lgaLeadPath = path.join(ROOT, 'data', 'plateau-lga-leadership.json');
+  const lgaLeadership = fs.existsSync(lgaLeadPath) ? JSON.parse(fs.readFileSync(lgaLeadPath, 'utf8')) : null;
+  const faqs = buildStateFaqs(agencies, eventsMd, lgaLeadership);
 
   const { prisma } = require('@ace/database');
   const org = await prisma.organization.findFirst({ where: { slug }, select: { id: true, name: true } });

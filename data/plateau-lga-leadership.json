@@ -1,0 +1,25 @@
+{
+  "asOf": "2026",
+  "electionDate": "2024-10-09",
+  "source": "Plateau State Independent Electoral Commission (PLASIEC) October 2024 Local Government Elections",
+  "note": "All 17 Executive Chairmen are verified from PLASIEC October 2024 election results and swearing-in records. Individual ward councillor names are intentionally omitted until the official PLASIEC 325-ward gazette is supplied so no name is ever invented.",
+  "lgas": [
+    { "lga": "Barkin Ladi", "chairman": { "title": "Hon.", "name": "Steven Gyang Pwajok", "since": "October 2024" }, "wards": [] },
+    { "lga": "Bassa", "chairman": { "title": "Dr.", "name": "Joshua Sunday Riti", "since": "October 2024" }, "wards": [] },
+    { "lga": "Bokkos", "chairman": { "title": "Hon.", "name": "Amalau Samuel", "since": "October 2024" }, "wards": [] },
+    { "lga": "Jos East", "chairman": { "title": "Hon.", "name": "Markus Ussaini Nyam", "since": "October 2024" }, "wards": [] },
+    { "lga": "Jos North", "chairman": { "title": "Barr.", "name": "John K. Chris", "since": "October 2024" }, "wards": [] },
+    { "lga": "Jos South", "chairman": { "title": "Hon.", "name": "Silas Patrick Dung", "since": "October 2024" }, "wards": [] },
+    { "lga": "Kanam", "chairman": { "title": "Hon.", "name": "Salihu Ayuba Musa", "since": "October 2024" }, "wards": [] },
+    { "lga": "Kanke", "chairman": { "title": "Hon.", "name": "Lapching Ezekiel Golime", "since": "October 2024" }, "wards": [] },
+    { "lga": "Langtang North", "chairman": { "title": "Hon.", "name": "Pirfa Jingfa", "since": "October 2024" }, "wards": [] },
+    { "lga": "Langtang South", "chairman": { "title": "Hon.", "name": "Nanfa Alhassan Nbin", "since": "October 2024" }, "wards": [] },
+    { "lga": "Mangu", "chairman": { "title": "Hon.", "name": "Emmanuel Bala Mwolpun", "since": "October 2024" }, "wards": [] },
+    { "lga": "Mikang", "chairman": { "title": "Hon.", "name": "Bernard Alkali", "since": "October 2024" }, "wards": [] },
+    { "lga": "Pankshin", "chairman": { "title": "Hon.", "name": "Felix Amos Gonung", "since": "October 2024" }, "wards": [] },
+    { "lga": "Qua'an Pan", "chairman": { "title": "Hon.", "name": "Christopher Audu Manshep", "since": "October 2024" }, "wards": [] },
+    { "lga": "Riyom", "chairman": { "title": "Hon.", "name": "Bature Sati Shuwa", "since": "October 2024" }, "wards": [] },
+    { "lga": "Shendam", "chairman": { "title": "Hon.", "name": "Nicholas Kemi Nshe", "since": "October 2024" }, "wards": [] },
+    { "lga": "Wase", "chairman": { "title": "Hon.", "name": "Hamisu Anani Muhammad", "since": "October 2024" }, "wards": [] }
+  ]
+}

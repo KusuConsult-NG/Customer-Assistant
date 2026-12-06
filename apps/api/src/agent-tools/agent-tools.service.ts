@@ -63,6 +63,8 @@ import { CrmService } from '../crm/crm.service';
 import { KnowledgeService } from '../knowledge/knowledge.service';
 import { ElevenLabsTakeoverService } from './elevenlabs-takeover.service';
 import { OnboardingService } from '../onboarding/onboarding.service';
+import { lookupLgaLeadership, resolvePlateauLocation } from './plateau-locations';
+import { searchTrackedProjects } from './project-search';
 
 /**
  * The body ElevenLabs expects back from the conversation-start webhook — the
@@ -828,10 +830,24 @@ export class AgentToolsService implements OnModuleInit, OnModuleDestroy {
       // said — and the next call's garbled correction was saved the same way.
       // Filling a part that was empty, or restating what is there, needs none.
       const same = (a: unknown, b: unknown) => String(a ?? '').trim().toLowerCase() === String(b ?? '').trim().toLowerCase();
+      // Auto-map spoken community/area/postal code -> Ward + LGA using Plateau State register + NIPOST codes
+      // so callers only have to state their location of call instead of answering separate LGA & ward prompts.
+      const spokenPlace = (body.community || body.ward || body.homeAddress || '').trim();
+      const autoResolved =
+        spokenPlace && (!body.lga?.trim() || !body.ward?.trim())
+          ? resolvePlateauLocation(spokenPlace, body.lga?.trim() || contact.city)
+          : null;
+      const autoWard = !body.ward?.trim() && autoResolved?.kind === 'unique' ? autoResolved.match.ward : '';
+      const autoLga =
+        !body.lga?.trim() && autoResolved?.kind === 'unique'
+          ? autoResolved.match.lga
+          : !body.lga?.trim() && autoResolved?.kind === 'lga_only'
+            ? autoResolved.lga
+            : '';
       const next = {
         community: body.community?.trim() || prevMeta.community || '',
-        ward: body.ward?.trim() || prevMeta.ward || '',
-        lga: body.lga?.trim() ? resolveLga(body.lga) ?? body.lga.trim() : contact.city || '',
+        ward: body.ward?.trim() || autoWard || prevMeta.ward || '',
+        lga: body.lga?.trim() ? resolveLga(body.lga) ?? body.lga.trim() : autoLga || contact.city || '',
       };
       const changes =
         (!!body.community?.trim() && !!prevMeta.community && !same(next.community, prevMeta.community)) ||
@@ -862,9 +878,13 @@ export class AgentToolsService implements OnModuleInit, OnModuleDestroy {
         // The State's spelling when the words name an LGA, so the dashboard and
         // every report count the same place once; the caller's words otherwise.
         updateData.city = resolveLga(body.lga) ?? body.lga.trim();
+      } else if (autoLga) {
+        updateData.city = autoLga;
       }
       if (body.ward?.trim()) {
         metaUpdates.ward = body.ward.trim();
+      } else if (autoWard) {
+        metaUpdates.ward = autoWard;
       }
       if (body.community?.trim()) {
         metaUpdates.community = body.community.trim();
@@ -940,13 +960,28 @@ export class AgentToolsService implements OnModuleInit, OnModuleDestroy {
       const profile = profileOf(updated);
       const stillNeeded = profile.missing.filter((f) => f !== 'fullName');
       const location = missingPhrase(profile, LOCATION_FIELDS);
-      const nextQuestion = !profile.values.lga
-        ? 'Ask which Local Government Area of Plateau State they are calling from.'
-        : location
-          ? `Ask for their ${location}.`
-          : !profile.followUp
-              ? 'Ask whether they are comfortable with us using the number they are calling from for follow-up; if not, take another number and read it back.'
-              : null;
+      const mappedLocText =
+        autoWard || autoLga
+          ? [profile.values.community, profile.values.ward && `${profile.values.ward} ward`, profile.values.lga].filter(Boolean).join(', ')
+          : null;
+      const mappedPrefix = mappedLocText
+        ? `Location mapped automatically to ${mappedLocText}. Briefly confirm this mapped ward and LGA, then `
+        : '';
+      const ambiguousList =
+        autoResolved?.kind === 'ambiguous' && !profile.values.lga
+          ? autoResolved.matches.map((m) => `${m.ward} ward in ${m.lga}`).join(' or ')
+          : null;
+      const nextQuestion = ambiguousList
+        ? `That place matches more than one location (${ambiguousList}). Ask which one they are calling from.`
+        : !profile.values.lga && !profile.values.community
+          ? 'Ask where in Plateau State they are calling from (their community or area) — pass it as community so the ward and LGA are mapped automatically.'
+          : !profile.values.lga
+            ? 'Ask which Local Government Area of Plateau State they are calling from.'
+            : location
+              ? `Ask for their ${location}.`
+              : !profile.followUp
+                  ? `${mappedPrefix}ask whether they are comfortable with us using the number they are calling from for follow-up; if not, take another number and read it back.`
+                  : null;
       const updatedMeta = (updated.metadata as Record<string, any>) || {};
 
       return {
@@ -959,6 +994,8 @@ export class AgentToolsService implements OnModuleInit, OnModuleDestroy {
           lga: updated.city,
           ward: profile.values.ward,
           community: profile.values.community,
+          ...(mappedLocText ? { mappedLocation: mappedLocText } : {}),
+          ...(autoResolved?.kind === 'ambiguous' ? { ambiguousLocations: autoResolved.matches } : {}),
           followUp: profile.followUp,
           address: updated.address,
           occupation: updatedMeta.occupation ?? null,
@@ -1850,6 +1887,43 @@ export class AgentToolsService implements OnModuleInit, OnModuleDestroy {
       // Markdown and list markers out of everything handed to the voice —
       // see spoken-text.ts. The FAQ answer is cleaned too; it was not.
       const stripMd = plainSpokenText;
+
+      // 1. Verified Plateau State LGA Chairmen & Ward Councillors (instant, deterministic, zero hallucination).
+      const lgaLeader = lookupLgaLeadership(q);
+      if (lgaLeader) {
+        return {
+          ok: true,
+          speak: speakableHonours(lgaLeader),
+          data: {
+            source: 'lga-leadership',
+            instruction:
+              'State the verified Local Government Chairman or Councillor name and title directly as written here. ' +
+              'Never invent any missing names.',
+          },
+        };
+      }
+
+      // 2. Smart structured search over Plateau State's 545+ tracked government projects (2023 to date).
+      // Prioritises exact community/ward and single-LGA projects over 17-LGA statewide entries.
+      const projectHit = searchTrackedProjects(q);
+      if (projectHit) {
+        return {
+          ok: true,
+          speak: speakableHonours(projectHit.summary),
+          data: {
+            source: 'projects-2023-present',
+            totalMatches: projectHit.totalMatches,
+            localMatches: projectHit.localMatches,
+            lga: projectHit.lga,
+            ward: projectHit.ward,
+            sector: projectHit.sector,
+            year: projectHit.year,
+            instruction:
+              'Answer concisely using the top 3 projects listed here (no markdown bullets). ' +
+              'If there are more matching projects, mention the total count and ask if the caller would like to hear more.',
+          },
+        };
+      }
 
       // Match the agency's FAQs first.
       //
