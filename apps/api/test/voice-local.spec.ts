@@ -1291,7 +1291,7 @@ describe('voice-local: parts', () => {
     };
     const lines = assistantStaticLines(org);
     expect(lines).toContain('To help us resolve your issue and follow up with you, this call is being recorded and your personal details will be logged into our citizen support system.');
-    expect(lines).toContain('How may I help you today?');
+    expect(lines).toContain('To get started, may I kindly know your full name?');
     for (const t of ALL_FILLERS) expect(lines).toContain(t);
     expect(lines.some((t) => /virtual assistant|Gwaman|Chundung|\{/.test(t))).toBe(false);
   });

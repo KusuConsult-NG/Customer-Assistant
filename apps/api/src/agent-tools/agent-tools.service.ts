@@ -830,18 +830,18 @@ export class AgentToolsService implements OnModuleInit, OnModuleDestroy {
       // said — and the next call's garbled correction was saved the same way.
       // Filling a part that was empty, or restating what is there, needs none.
       const same = (a: unknown, b: unknown) => String(a ?? '').trim().toLowerCase() === String(b ?? '').trim().toLowerCase();
-      // Auto-map spoken community/area/postal code -> Ward + LGA using Plateau State register + NIPOST codes
-      // so callers only have to state their location of call instead of answering separate LGA & ward prompts.
+      // Auto-map spoken community/area/postal code -> Ward + LGA ONLY when filling empty
+      // ward/LGA fields (never overwrite an existing saved ward/LGA without confirmation).
       const spokenPlace = (body.community || body.ward || body.homeAddress || '').trim();
       const autoResolved =
-        spokenPlace && (!body.lga?.trim() || !body.ward?.trim())
+        spokenPlace && ((!body.lga?.trim() && !contact.city) || (!body.ward?.trim() && !prevMeta.ward))
           ? resolvePlateauLocation(spokenPlace, body.lga?.trim() || contact.city)
           : null;
-      const autoWard = !body.ward?.trim() && autoResolved?.kind === 'unique' ? autoResolved.match.ward : '';
+      const autoWard = !body.ward?.trim() && !prevMeta.ward && autoResolved?.kind === 'unique' ? autoResolved.match.ward : '';
       const autoLga =
-        !body.lga?.trim() && autoResolved?.kind === 'unique'
+        !body.lga?.trim() && !contact.city && autoResolved?.kind === 'unique'
           ? autoResolved.match.lga
-          : !body.lga?.trim() && autoResolved?.kind === 'lga_only'
+          : !body.lga?.trim() && !contact.city && autoResolved?.kind === 'lga_only'
             ? autoResolved.lga
             : '';
       const next = {
@@ -1888,43 +1888,6 @@ export class AgentToolsService implements OnModuleInit, OnModuleDestroy {
       // see spoken-text.ts. The FAQ answer is cleaned too; it was not.
       const stripMd = plainSpokenText;
 
-      // 1. Verified Plateau State LGA Chairmen & Ward Councillors (instant, deterministic, zero hallucination).
-      const lgaLeader = lookupLgaLeadership(q);
-      if (lgaLeader) {
-        return {
-          ok: true,
-          speak: speakableHonours(lgaLeader),
-          data: {
-            source: 'lga-leadership',
-            instruction:
-              'State the verified Local Government Chairman or Councillor name and title directly as written here. ' +
-              'Never invent any missing names.',
-          },
-        };
-      }
-
-      // 2. Smart structured search over Plateau State's 545+ tracked government projects (2023 to date).
-      // Prioritises exact community/ward and single-LGA projects over 17-LGA statewide entries.
-      const projectHit = searchTrackedProjects(q);
-      if (projectHit) {
-        return {
-          ok: true,
-          speak: speakableHonours(projectHit.summary),
-          data: {
-            source: 'projects-2023-present',
-            totalMatches: projectHit.totalMatches,
-            localMatches: projectHit.localMatches,
-            lga: projectHit.lga,
-            ward: projectHit.ward,
-            sector: projectHit.sector,
-            year: projectHit.year,
-            instruction:
-              'Answer concisely using the top 3 projects listed here (no markdown bullets). ' +
-              'If there are more matching projects, mention the total count and ask if the caller would like to hear more.',
-          },
-        };
-      }
-
       // Match the agency's FAQs first.
       //
       // ORDERED BY sortOrder, like the orchestrator. This query had no
@@ -1941,8 +1904,48 @@ export class AgentToolsService implements OnModuleInit, OnModuleDestroy {
           select: { question: true, answer: true },
           orderBy: { sortOrder: 'asc' },
         }),
-        prisma.organization.findUnique({ where: { id: organizationId }, select: { name: true } }),
+        prisma.organization.findUnique({ where: { id: organizationId }, select: { name: true, slug: true } }),
       ]);
+
+      // Plateau State-only fast paths (multi-tenant safe: never leak Plateau data to non-Plateau orgs).
+      if (org && isPlateauStateOrg(org)) {
+        // 1. Verified Plateau State LGA Chairmen & Ward Councillors (instant, deterministic, zero hallucination).
+        const lgaLeader = lookupLgaLeadership(q);
+        if (lgaLeader) {
+          return {
+            ok: true,
+            speak: speakableHonours(lgaLeader),
+            data: {
+              source: 'lga-leadership',
+              instruction:
+                'State the verified Local Government Chairman or Councillor name and title directly as written here. ' +
+                'Never invent any missing names.',
+            },
+          };
+        }
+
+        // 2. Smart structured search over Plateau State's 545+ tracked government projects (2023 to date).
+        // Prioritises exact community/ward and single-LGA projects over 17-LGA statewide entries.
+        const projectHit = searchTrackedProjects(q);
+        if (projectHit) {
+          return {
+            ok: true,
+            speak: speakableHonours(projectHit.summary),
+            data: {
+              source: 'projects-2023-present',
+              totalMatches: projectHit.totalMatches,
+              localMatches: projectHit.localMatches,
+              lga: projectHit.lga,
+              ward: projectHit.ward,
+              sector: projectHit.sector,
+              year: projectHit.year,
+              instruction:
+                'Answer concisely using the top 3 projects listed here (no markdown bullets). ' +
+                'If there are more matching projects, mention the total count and ask if the caller would like to hear more.',
+            },
+          };
+        }
+      }
       // The SAME rule WhatsApp uses (faq-match.ts). This used to accept any
       // FAQ sharing one 4+ letter word with the question — "what", "plateau",
       // "state" — so "What events are happening in Plateau State in December?"
