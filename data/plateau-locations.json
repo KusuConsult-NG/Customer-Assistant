@@ -1,0 +1,338 @@
+{
+  "version": "2026-12-06",
+  "state": "Plateau",
+  "nipostZone": 9,
+  "sources": [
+    "INEC Plateau State Registration Areas (Wards)",
+    "NIPOST Nigeria Postal Codes (Zone 9: 930001-942108)",
+    "Plateau State Citizen Contact Centre ASR phonetic register"
+  ],
+  "lgas": [
+    {
+      "name": "Barkin Ladi",
+      "postalCodePrefix": "931",
+      "aliases": ["Barakin Ladi", "B/Ladi", "Barkinladi"],
+      "wards": [
+        { "name": "Barkin Ladi", "postalCode": "931241", "communities": ["Barkin Ladi Town", "Gangare Barkin Ladi", "Unguwar Kwano", "Kamfani", "Secretariat Barkin Ladi", "Housing Estate Barkin Ladi"], "pollingUnits": [], "aliases": ["931211", "931221"] },
+        { "name": "Gassa/Sho", "postalCode": "931102", "communities": ["Gassa", "Sho", "Gashish", "Kakuruk", "Gana Ropp", "Ropp"], "pollingUnits": [], "aliases": ["Gashish", "Gana Ropp"] },
+        { "name": "Gindin Akwati", "postalCode": "931102", "communities": ["Gindin Akwati"], "pollingUnits": [], "aliases": [] },
+        { "name": "Heipang", "postalCode": "931103", "communities": ["Heipang", "Yakubu Gowon Airport", "Plateau State Polytechnic Heipang", "Kafanchan Junction"], "pollingUnits": [], "aliases": ["Airport"] },
+        { "name": "Kapwis", "postalCode": "931104", "communities": ["Kapwis"], "pollingUnits": [], "aliases": [] },
+        { "name": "Kurra Falls", "postalCode": "931102", "communities": ["Kurra Falls", "Kurra"], "pollingUnits": [], "aliases": ["Kura Falls"] },
+        { "name": "Lobiring", "postalCode": "931102", "communities": ["Lobiring", "Ropp"], "pollingUnits": [], "aliases": [] },
+        { "name": "Marit/Mazat", "postalCode": "931105", "communities": ["Marit", "Mazat", "Foron"], "pollingUnits": [], "aliases": ["Foron"] },
+        { "name": "Rafan", "postalCode": "931104", "communities": ["Rafan", "Fan", "Nding", "Bisichi"], "pollingUnits": [], "aliases": ["Fan", "Bisichi"] },
+        { "name": "Tafan", "postalCode": "931104", "communities": ["Tafan"], "pollingUnits": [], "aliases": [] },
+        { "name": "Zabot", "postalCode": "931105", "communities": ["Zabot", "Foron Town"], "pollingUnits": [], "aliases": [] }
+      ]
+    },
+    {
+      "name": "Bassa",
+      "postalCodePrefix": "930",
+      "aliases": ["Basa"],
+      "wards": [
+        { "name": "Buhit", "postalCode": "930112", "communities": ["Buhit"], "pollingUnits": [], "aliases": [] },
+        { "name": "Buji", "postalCode": "930118", "communities": ["Buji", "Jebbu Buji"], "pollingUnits": [], "aliases": [] },
+        { "name": "Gabia", "postalCode": "930115", "communities": ["Gabia"], "pollingUnits": [], "aliases": [] },
+        { "name": "Gurum", "postalCode": "930118", "communities": ["Gurum"], "pollingUnits": [], "aliases": [] },
+        { "name": "Jengre", "postalCode": "930119", "communities": ["Jengre", "Jere"], "pollingUnits": [], "aliases": ["Jere"] },
+        { "name": "Kadamo", "postalCode": "930117", "communities": ["Kadamo", "Amo"], "pollingUnits": [], "aliases": ["Amo"] },
+        { "name": "Kakkek", "postalCode": "930111", "communities": ["Kakkek", "Bassa Town", "Rukuba Barracks", "3rd Armoured Division", "Agingi"], "pollingUnits": [], "aliases": ["Rukuba", "Agingi"] },
+        { "name": "Kasuru", "postalCode": "930117", "communities": ["Kasuru"], "pollingUnits": [], "aliases": [] },
+        { "name": "Kimakpa", "postalCode": "930113", "communities": ["Kimakpa", "Kwall"], "pollingUnits": [], "aliases": ["Kwall", "930116"] },
+        { "name": "Kishika", "postalCode": "930114", "communities": ["Kishika", "Jebbu Bassa", "Binchin", "Buyo"], "pollingUnits": [], "aliases": [] },
+        { "name": "Mafara", "postalCode": "930115", "communities": ["Mafara"], "pollingUnits": [], "aliases": [] },
+        { "name": "Rimi", "postalCode": "930113", "communities": ["Rimi", "Miango"], "pollingUnits": [], "aliases": ["Miango"] },
+        { "name": "Ta'agbe", "postalCode": "930113", "communities": ["Ta'agbe", "Miango Town"], "pollingUnits": [], "aliases": ["Taagbe"] },
+        { "name": "Tahu", "postalCode": "930113", "communities": ["Tahu"], "pollingUnits": [], "aliases": [] },
+        { "name": "Zabolo", "postalCode": "930111", "communities": ["Zabolo"], "pollingUnits": [], "aliases": [] },
+        { "name": "Zobwo", "postalCode": "930113", "communities": ["Zobwo"], "pollingUnits": [], "aliases": [] }
+      ]
+    },
+    {
+      "name": "Bokkos",
+      "postalCodePrefix": "932",
+      "aliases": ["Bokos"],
+      "wards": [
+        { "name": "Bokkos", "postalCode": "932112", "communities": ["Bokkos Town", "Plateau State University", "PLASU"], "pollingUnits": [], "aliases": [] },
+        { "name": "Butura", "postalCode": "932112", "communities": ["Butura"], "pollingUnits": [], "aliases": [] },
+        { "name": "Daffo", "postalCode": "932110", "communities": ["Daffo"], "pollingUnits": [], "aliases": [] },
+        { "name": "Damwai", "postalCode": "932112", "communities": ["Damwai", "Kamwai"], "pollingUnits": [], "aliases": ["Kamwai"] },
+        { "name": "Kwatas", "postalCode": "932112", "communities": ["Kwatas"], "pollingUnits": [], "aliases": [] },
+        { "name": "Mangor", "postalCode": "932111", "communities": ["Mangor"], "pollingUnits": [], "aliases": [] },
+        { "name": "Mbar/Mangar", "postalCode": "932112", "communities": ["Mbar", "Mangar"], "pollingUnits": [], "aliases": ["Mbar", "Mangar"] },
+        { "name": "Manguna", "postalCode": "932111", "communities": ["Manguna"], "pollingUnits": [], "aliases": [] },
+        { "name": "Mushere Central", "postalCode": "932113", "communities": ["Mushere", "Mushere Central", "Horop"], "pollingUnits": [], "aliases": [] },
+        { "name": "Mushere West", "postalCode": "932113", "communities": ["Mushere West"], "pollingUnits": [], "aliases": [] },
+        { "name": "Richa", "postalCode": "932109", "communities": ["Richa"], "pollingUnits": [], "aliases": [] },
+        { "name": "Sha", "postalCode": "932114", "communities": ["Sha"], "pollingUnits": [], "aliases": [] },
+        { "name": "Tangur", "postalCode": "932112", "communities": ["Tangur"], "pollingUnits": [], "aliases": [] },
+        { "name": "Toff", "postalCode": "932109", "communities": ["Toff"], "pollingUnits": [], "aliases": [] }
+      ]
+    },
+    {
+      "name": "Jos East",
+      "postalCodePrefix": "930",
+      "aliases": ["Jos-East"],
+      "wards": [
+        { "name": "Federe", "postalCode": "930107", "communities": ["Federe"], "pollingUnits": [], "aliases": [] },
+        { "name": "Fobur A", "postalCode": "930106", "communities": ["Fobur"], "pollingUnits": [], "aliases": ["Fobur 'A'"] },
+        { "name": "Fobur B", "postalCode": "930106", "communities": ["Fobur B"], "pollingUnits": [], "aliases": ["Fobur 'B'"] },
+        { "name": "Fursum", "postalCode": "930109", "communities": ["Fursum"], "pollingUnits": [], "aliases": [] },
+        { "name": "Jarawan Kogi", "postalCode": "930109", "communities": ["Jarawan Kogi"], "pollingUnits": [], "aliases": [] },
+        { "name": "Mai Gemu", "postalCode": "930109", "communities": ["Mai Gemu", "Maigemu", "Angware"], "pollingUnits": [], "aliases": ["Angware"] },
+        { "name": "Maijuju", "postalCode": "930109", "communities": ["Maijuju"], "pollingUnits": [], "aliases": [] },
+        { "name": "Shere East", "postalCode": "930108", "communities": ["Shere", "Shere Hills", "Shere East"], "pollingUnits": [], "aliases": [] },
+        { "name": "Shere West", "postalCode": "930108", "communities": ["Shere West"], "pollingUnits": [], "aliases": [] },
+        { "name": "Zandi", "postalCode": "930109", "communities": ["Zandi"], "pollingUnits": [], "aliases": [] }
+      ]
+    },
+    {
+      "name": "Jos North",
+      "postalCodePrefix": "930",
+      "aliases": ["Jos-North", "Jos City"],
+      "wards": [
+        { "name": "Abba Na Shehu", "postalCode": "930241", "communities": ["Abba Na Shehu", "Kasuwan Nama", "Kwararafa"], "pollingUnits": [], "aliases": [] },
+        { "name": "Ali Kazaure", "postalCode": "930222", "communities": ["Ali Kazaure", "Angwan Rogo", "Ungwan Rogo", "University of Jos", "Unijos", "Bauchi Road"], "pollingUnits": [], "aliases": ["Angwan Rogo"] },
+        { "name": "Garba Daho", "postalCode": "930262", "communities": ["Garba Daho", "Terminus", "Ahmadu Bello Way", "Jos Main Market", "GPO Jos", "CBN Jos"], "pollingUnits": [], "aliases": ["Terminus", "930001", "930105"] },
+        { "name": "Gangare", "postalCode": "930241", "communities": ["Gangare", "Dilimi"], "pollingUnits": [], "aliases": ["Dilimi"] },
+        { "name": "Ibrahim Katsina", "postalCode": "930221", "communities": ["Ibrahim Katsina", "Dogon Agogo", "Sabon Pegi", "Masallacin Juma'a"], "pollingUnits": [], "aliases": [] },
+        { "name": "Jenta Adamu", "postalCode": "930211", "communities": ["Jenta Adamu", "Jenta", "Jenta Mangoro", "Jenta Makeri", "Gada Biyu", "Katako"], "pollingUnits": [], "aliases": ["Gada Biyu", "Katako"] },
+        { "name": "Jenta Apata", "postalCode": "930211", "communities": ["Jenta Apata", "Apata", "Seminary Jos", "Jos Township Stadium", "Laranto"], "pollingUnits": [], "aliases": ["Apata", "930214"] },
+        { "name": "Jos Jarawa", "postalCode": "930232", "communities": ["Jos Jarawa", "Rikkos", "Nassarawa Gwong", "Gwong", "Nassarawa", "Tina Junction", "Eto Baba", "Fudawa", "Lamingo", "JUTH", "Angwan Rimi", "Ungwan Rimi", "Filin Ball", "Bulbula", "Liberty Dam", "British America"], "pollingUnits": [], "aliases": ["Rikkos", "Gwong", "Lamingo", "930242"] },
+        { "name": "Naraguta A", "postalCode": "930222", "communities": ["Naraguta", "Farin Gada", "Babale", "Angwan Rukuba", "Rukuba Road"], "pollingUnits": [], "aliases": ["Naraguta 'A'", "Farin Gada", "Angwan Rukuba"] },
+        { "name": "Naraguta B", "postalCode": "930211", "communities": ["Rock Haven", "Rockhaven", "Utan", "Alheri", "Zaria Road", "Ring Road", "Bingham University Jos"], "pollingUnits": [], "aliases": ["Naraguta 'B'", "Rock Haven", "Rockhaven"] },
+        { "name": "Sarkin Arab", "postalCode": "930241", "communities": ["Sarkin Arab", "Yan Shanu"], "pollingUnits": [], "aliases": [] },
+        { "name": "Tafawa Balewa", "postalCode": "930261", "communities": ["Tafawa Balewa", "House of Assembly Jos", "Jos Museum", "Zoological Garden", "Old Airport Road"], "pollingUnits": [], "aliases": [] },
+        { "name": "Tudun Wada - Kabong", "postalCode": "930271", "communities": ["Tudun Wada", "Kabong", "Mado", "Mado Tudun Wada", "Wildlife Park", "Federal Lowcost", "Dong", "Tudun Faira", "Sabon Layi"], "pollingUnits": [], "aliases": ["Kabong", "Tudun Wada", "Mado"] },
+        { "name": "Vanderpuye", "postalCode": "930261", "communities": ["Vanderpuye", "Hill Station", "Bukuru Park", "Plateau Specialist Hospital"], "pollingUnits": [], "aliases": ["Hill Station"] }
+      ]
+    },
+    {
+      "name": "Jos South",
+      "postalCodePrefix": "930",
+      "aliases": ["Jos-South", "Just South"],
+      "wards": [
+        { "name": "Bukuru", "postalCode": "930281", "communities": ["Bukuru", "Bukuru Town", "Bukuru Express", "Bukuru Market", "Kugiya", "Gyero"], "pollingUnits": [], "aliases": ["930254", "Bokkur"] },
+        { "name": "Du", "postalCode": "930101", "communities": ["Du", "Rayfield", "PRTV", "PRTV Rayfield", "Government House Rayfield", "Little Rayfield", "Zarmaganda", "Latyi Du", "Kwang", "Kwang Community"], "pollingUnits": [], "aliases": ["Rayfield", "Zarmaganda"] },
+        { "name": "Giring", "postalCode": "930251", "communities": ["Giring", "Dogon Karfe", "Hwolshe", "State Secretariat", "Joseph Gomwalk Secretariat", "Abattoir", "Anglo Jos", "Dadin Kowa", "Kuffang", "Old Airport Junction"], "pollingUnits": [], "aliases": ["Hwolshe", "Anglo Jos", "Dogon Karfe", "Dadin Kowa Jos", "930272"] },
+        { "name": "Gyel A", "postalCode": "930104", "communities": ["Gyel", "Gyel A", "Bukuru Lowcost", "Nyango Gyel"], "pollingUnits": [], "aliases": ["Gyel 'A'", "Gal A", "Gail A", "Bokkur low cost", "Bukkur low cost"] },
+        { "name": "Gyel B", "postalCode": "930104", "communities": ["Gyel B", "Rantya", "State Lowcost", "Rantya State Lowcost", "Rantya Lowcost", "Sot Gyel", "Guratopp"], "pollingUnits": [], "aliases": ["Gyel 'B'", "Galby", "Gal B", "Gail B", "Gyle B", "Gel B", "Jel B", "Rantia", "Rantia State, Lagos", "State Lagos", "Lowcost Lagos"] },
+        { "name": "Kuru A", "postalCode": "930102", "communities": ["Kuru", "NIPSS Kuru", "Mararaba Jama", "Mararaba Jama'a", "Kuru Jenta"], "pollingUnits": [], "aliases": ["Kuru 'A'", "Mararaba Jama"] },
+        { "name": "Kuru B", "postalCode": "930102", "communities": ["Kuru B", "Kuru Station", "Trade Centre Kuru"], "pollingUnits": [], "aliases": ["Kuru 'B'"] },
+        { "name": "Shen", "postalCode": "930101", "communities": ["Shen", "Mai Adiko", "Gura Topp"], "pollingUnits": [], "aliases": ["Mai Adiko"] },
+        { "name": "Turu", "postalCode": "930103", "communities": ["Turu"], "pollingUnits": [], "aliases": [] },
+        { "name": "Vwang", "postalCode": "930103", "communities": ["Vwang", "Vom", "NVRI Vom", "Vom Christian Hospital", "Chugwi", "Kuru Vom"], "pollingUnits": [], "aliases": ["Vom"] },
+        { "name": "Zawan A", "postalCode": "930104", "communities": ["Zawan", "Zawan A", "Zawan Junction"], "pollingUnits": [], "aliases": ["Zawan 'A'"] },
+        { "name": "Zawan B", "postalCode": "930104", "communities": ["Zawan B"], "pollingUnits": [], "aliases": ["Zawan 'B'"] }
+      ]
+    },
+    {
+      "name": "Kanam",
+      "postalCodePrefix": "942",
+      "aliases": [],
+      "wards": [
+        { "name": "Birbyang", "postalCode": "942101", "communities": ["Birbyang"], "pollingUnits": [], "aliases": [] },
+        { "name": "Dengi", "postalCode": "942101", "communities": ["Dengi", "Dengi Town"], "pollingUnits": [], "aliases": [] },
+        { "name": "Dugub", "postalCode": "942102", "communities": ["Dugub"], "pollingUnits": [], "aliases": [] },
+        { "name": "Gagdi", "postalCode": "942101", "communities": ["Gagdi", "Gagdib"], "pollingUnits": [], "aliases": ["Gagdib"] },
+        { "name": "Garga", "postalCode": "942103", "communities": ["Garga"], "pollingUnits": [], "aliases": [] },
+        { "name": "Gumsher", "postalCode": "942102", "communities": ["Gumsher"], "pollingUnits": [], "aliases": [] },
+        { "name": "Gwamlar", "postalCode": "942103", "communities": ["Gwamlar"], "pollingUnits": [], "aliases": [] },
+        { "name": "Jarmai", "postalCode": "942102", "communities": ["Jarmai"], "pollingUnits": [], "aliases": [] },
+        { "name": "Jom", "postalCode": "942101", "communities": ["Jom"], "pollingUnits": [], "aliases": [] },
+        { "name": "Kanam", "postalCode": "942102", "communities": ["Kanam Town"], "pollingUnits": [], "aliases": [] },
+        { "name": "Kantana", "postalCode": "942104", "communities": ["Kantana"], "pollingUnits": [], "aliases": [] },
+        { "name": "Kunkyam", "postalCode": "942101", "communities": ["Kunkyam"], "pollingUnits": [], "aliases": [] },
+        { "name": "Munbutbo", "postalCode": "942102", "communities": ["Munbutbo"], "pollingUnits": [], "aliases": [] },
+        { "name": "Namaran", "postalCode": "942101", "communities": ["Namaran"], "pollingUnits": [], "aliases": [] }
+      ]
+    },
+    {
+      "name": "Kanke",
+      "postalCodePrefix": "933",
+      "aliases": [],
+      "wards": [
+        { "name": "Ampang East", "postalCode": "933112", "communities": ["Ampang East"], "pollingUnits": [], "aliases": ["Ampang-East"] },
+        { "name": "Amper Chika A", "postalCode": "933110", "communities": ["Amper", "Amper Chika"], "pollingUnits": [], "aliases": ["Amper Chika 'A'"] },
+        { "name": "Amper Chika B", "postalCode": "933110", "communities": ["Amper Chika B"], "pollingUnits": [], "aliases": ["Amper Chika 'B'"] },
+        { "name": "Amper Seri", "postalCode": "933110", "communities": ["Amper Seri", "Seri"], "pollingUnits": [], "aliases": [] },
+        { "name": "Dawaki", "postalCode": "933107", "communities": ["Dawaki"], "pollingUnits": [], "aliases": [] },
+        { "name": "Garram", "postalCode": "933107", "communities": ["Garram"], "pollingUnits": [], "aliases": [] },
+        { "name": "Kabwir Pada", "postalCode": "933111", "communities": ["Kabwir", "Kabwir Pada", "Kwal Kanke"], "pollingUnits": [], "aliases": [] },
+        { "name": "Kabwir/Gyangyang", "postalCode": "933111", "communities": ["Gyangyang"], "pollingUnits": [], "aliases": [] },
+        { "name": "Langshi", "postalCode": "933107", "communities": ["Langshi"], "pollingUnits": [], "aliases": [] },
+        { "name": "Nemel", "postalCode": "933107", "communities": ["Nemel"], "pollingUnits": [], "aliases": [] }
+      ]
+    },
+    {
+      "name": "Langtang North",
+      "postalCodePrefix": "941",
+      "aliases": ["Langtang-North"],
+      "wards": [
+        { "name": "Funyalang", "postalCode": "941101", "communities": ["Funyalang"], "pollingUnits": [], "aliases": [] },
+        { "name": "Jat", "postalCode": "941101", "communities": ["Jat"], "pollingUnits": [], "aliases": [] },
+        { "name": "Keller", "postalCode": "941101", "communities": ["Keller", "Langtang Town", "Langtang"], "pollingUnits": [], "aliases": [] },
+        { "name": "Kuffen", "postalCode": "941101", "communities": ["Kuffen"], "pollingUnits": [], "aliases": [] },
+        { "name": "Kwallak", "postalCode": "941102", "communities": ["Kwallak", "Gandankwai"], "pollingUnits": [], "aliases": [] },
+        { "name": "Kwanpe", "postalCode": "941101", "communities": ["Kwanpe"], "pollingUnits": [], "aliases": [] },
+        { "name": "Lipchok", "postalCode": "941103", "communities": ["Lipchok", "Dallong"], "pollingUnits": [], "aliases": [] },
+        { "name": "Mban/Zamko", "postalCode": "941101", "communities": ["Mban", "Zamko"], "pollingUnits": [], "aliases": ["Zamko"] },
+        { "name": "Nyer", "postalCode": "941101", "communities": ["Nyer"], "pollingUnits": [], "aliases": [] },
+        { "name": "Pajat", "postalCode": "941104", "communities": ["Pajat", "Gazum"], "pollingUnits": [], "aliases": ["Gazum"] },
+        { "name": "Pil Gani", "postalCode": "941101", "communities": ["Pil Gani", "Pilgani"], "pollingUnits": [], "aliases": ["Pilgani"] },
+        { "name": "Pishe/Yashi", "postalCode": "941101", "communities": ["Pishe", "Yashi"], "pollingUnits": [], "aliases": [] },
+        { "name": "Reak", "postalCode": "941101", "communities": ["Reak"], "pollingUnits": [], "aliases": [] },
+        { "name": "Waroh", "postalCode": "941101", "communities": ["Waroh"], "pollingUnits": [], "aliases": [] }
+      ]
+    },
+    {
+      "name": "Langtang South",
+      "postalCodePrefix": "941",
+      "aliases": ["Langtang-South"],
+      "wards": [
+        { "name": "Dadin Kowa", "postalCode": "941109", "communities": ["Dadin Kowa Langtang"], "pollingUnits": [], "aliases": [] },
+        { "name": "Fajul", "postalCode": "941109", "communities": ["Fajul"], "pollingUnits": [], "aliases": [] },
+        { "name": "Gamakai", "postalCode": "941109", "communities": ["Gamakai"], "pollingUnits": [], "aliases": [] },
+        { "name": "Lashel", "postalCode": "941109", "communities": ["Lashel"], "pollingUnits": [], "aliases": [] },
+        { "name": "Mabudi", "postalCode": "941107", "communities": ["Mabudi", "Mabudi Town"], "pollingUnits": [], "aliases": [] },
+        { "name": "Magama", "postalCode": "941109", "communities": ["Magama"], "pollingUnits": [], "aliases": [] },
+        { "name": "Sabon Gida", "postalCode": "941106", "communities": ["Sabon Gida"], "pollingUnits": [], "aliases": [] },
+        { "name": "Talgwang", "postalCode": "941109", "communities": ["Talgwang"], "pollingUnits": [], "aliases": [] },
+        { "name": "Timbol", "postalCode": "941109", "communities": ["Timbol"], "pollingUnits": [], "aliases": [] },
+        { "name": "Turaki", "postalCode": "941109", "communities": ["Turaki"], "pollingUnits": [], "aliases": [] }
+      ]
+    },
+    {
+      "name": "Mangu",
+      "postalCodePrefix": "932",
+      "aliases": [],
+      "wards": [
+        { "name": "Ampang West", "postalCode": "932106", "communities": ["Ampang West"], "pollingUnits": [], "aliases": [] },
+        { "name": "Chanso", "postalCode": "932101", "communities": ["Chanso"], "pollingUnits": [], "aliases": [] },
+        { "name": "Gindiri I", "postalCode": "932103", "communities": ["Gindiri", "College of Education Gindiri", "COE Gindiri"], "pollingUnits": [], "aliases": ["Gindiri 1"] },
+        { "name": "Gindiri II", "postalCode": "932103", "communities": ["Gindiri II"], "pollingUnits": [], "aliases": ["Gindiri 2"] },
+        { "name": "Jannaret", "postalCode": "932101", "communities": ["Jannaret"], "pollingUnits": [], "aliases": [] },
+        { "name": "Jipal/Chakfem", "postalCode": "932105", "communities": ["Jipal", "Chakfem"], "pollingUnits": [], "aliases": ["Chakfem"] },
+        { "name": "Kadunu", "postalCode": "932103", "communities": ["Kadunu"], "pollingUnits": [], "aliases": [] },
+        { "name": "Kerang", "postalCode": "932104", "communities": ["Kerang", "SWAN Kerang"], "pollingUnits": [], "aliases": [] },
+        { "name": "Kombun", "postalCode": "932101", "communities": ["Kombun"], "pollingUnits": [], "aliases": [] },
+        { "name": "Langai", "postalCode": "932103", "communities": ["Langai"], "pollingUnits": [], "aliases": [] },
+        { "name": "Mangu I", "postalCode": "932101", "communities": ["Mangu Town", "Mangu"], "pollingUnits": [], "aliases": ["Mangu 1"] },
+        { "name": "Mangu II", "postalCode": "932101", "communities": ["Mangu II"], "pollingUnits": [], "aliases": ["Mangu 2"] },
+        { "name": "Mangun", "postalCode": "932105", "communities": ["Mangun"], "pollingUnits": [], "aliases": [] },
+        { "name": "Mangu Halle", "postalCode": "932101", "communities": ["Mangu Halle"], "pollingUnits": [], "aliases": [] },
+        { "name": "Panyam", "postalCode": "932102", "communities": ["Panyam"], "pollingUnits": [], "aliases": [] },
+        { "name": "Pushit", "postalCode": "932102", "communities": ["Pushit"], "pollingUnits": [], "aliases": [] }
+      ]
+    },
+    {
+      "name": "Mikang",
+      "postalCodePrefix": "940",
+      "aliases": [],
+      "wards": [
+        { "name": "Baltep", "postalCode": "940107", "communities": ["Baltep"], "pollingUnits": [], "aliases": [] },
+        { "name": "Garkawa Central", "postalCode": "940109", "communities": ["Garkawa", "Garkawa Town"], "pollingUnits": [], "aliases": [] },
+        { "name": "Garkawa North", "postalCode": "940109", "communities": ["Garkawa North"], "pollingUnits": [], "aliases": [] },
+        { "name": "Garkawa North East", "postalCode": "940109", "communities": ["Garkawa North East"], "pollingUnits": [], "aliases": [] },
+        { "name": "Koenoem A", "postalCode": "940110", "communities": ["Koenoem"], "pollingUnits": [], "aliases": ["Koenoem 'A'"] },
+        { "name": "Koenoem B", "postalCode": "940110", "communities": ["Koenoem B"], "pollingUnits": [], "aliases": ["Koenoem 'B'"] },
+        { "name": "Lalin", "postalCode": "940107", "communities": ["Lalin"], "pollingUnits": [], "aliases": [] },
+        { "name": "Piapung A", "postalCode": "940107", "communities": ["Piapung"], "pollingUnits": [], "aliases": ["Piapung 'A'"] },
+        { "name": "Piapung B", "postalCode": "940107", "communities": ["Piapung B"], "pollingUnits": [], "aliases": ["Piapung 'B'"] },
+        { "name": "Tunkus", "postalCode": "940108", "communities": ["Tunkus", "Tunkus Town"], "pollingUnits": [], "aliases": [] }
+      ]
+    },
+    {
+      "name": "Pankshin",
+      "postalCodePrefix": "933",
+      "aliases": [],
+      "wards": [
+        { "name": "Chip", "postalCode": "933104", "communities": ["Chip"], "pollingUnits": [], "aliases": [] },
+        { "name": "Dok-Pai", "postalCode": "933101", "communities": ["Dok-Pai", "Pai"], "pollingUnits": [], "aliases": [] },
+        { "name": "Fier", "postalCode": "933103", "communities": ["Fier"], "pollingUnits": [], "aliases": [] },
+        { "name": "Jiblik", "postalCode": "933105", "communities": ["Jiblik"], "pollingUnits": [], "aliases": [] },
+        { "name": "Kadung", "postalCode": "933101", "communities": ["Kadung"], "pollingUnits": [], "aliases": [] },
+        { "name": "Kangshu", "postalCode": "933101", "communities": ["Kangshu"], "pollingUnits": [], "aliases": [] },
+        { "name": "Lankan", "postalCode": "933101", "communities": ["Lankan"], "pollingUnits": [], "aliases": [] },
+        { "name": "Pankshin Central", "postalCode": "933101", "communities": ["Pankshin Town", "Pankshin", "FCE Pankshin", "Federal College of Education Pankshin"], "pollingUnits": [], "aliases": [] },
+        { "name": "Pankshin Chigwong", "postalCode": "933101", "communities": ["Chigwong"], "pollingUnits": [], "aliases": [] },
+        { "name": "Pankshin South", "postalCode": "933101", "communities": ["Belning", "Pankshin South"], "pollingUnits": [], "aliases": ["Belning"] },
+        { "name": "Tal", "postalCode": "933101", "communities": ["Tal"], "pollingUnits": [], "aliases": [] },
+        { "name": "Wokkos", "postalCode": "933102", "communities": ["Wokkos"], "pollingUnits": [], "aliases": [] }
+      ]
+    },
+    {
+      "name": "Qua'an Pan",
+      "postalCodePrefix": "940",
+      "aliases": ["Quaan Pan", "Kwan Pan", "Quan Pan", "Kwanpan", "Kwampan", "Pampa"],
+      "wards": [
+        { "name": "Bwall", "postalCode": "940111", "communities": ["Bwall"], "pollingUnits": [], "aliases": [] },
+        { "name": "Doemak-Goechim", "postalCode": "940112", "communities": ["Doemak", "Goechim", "Baap"], "pollingUnits": [], "aliases": ["Baap", "940111"] },
+        { "name": "Doemak-Koplong", "postalCode": "940112", "communities": ["Koplong"], "pollingUnits": [], "aliases": [] },
+        { "name": "Dokan Kasuwa", "postalCode": "940112", "communities": ["Dokan Kasuwa"], "pollingUnits": [], "aliases": [] },
+        { "name": "Kurgwi", "postalCode": "940114", "communities": ["Kurgwi", "CAST Kurgwi"], "pollingUnits": [], "aliases": [] },
+        { "name": "Kwa", "postalCode": "940112", "communities": ["Kwa"], "pollingUnits": [], "aliases": [] },
+        { "name": "Kwalla Moeda", "postalCode": "940113", "communities": ["Kwalla", "Moeda"], "pollingUnits": [], "aliases": [] },
+        { "name": "Kwalla Yitla'ar", "postalCode": "940113", "communities": ["Yitla'ar"], "pollingUnits": [], "aliases": [] },
+        { "name": "Kwande", "postalCode": "940114", "communities": ["Kwande"], "pollingUnits": [], "aliases": [] },
+        { "name": "Kwang", "postalCode": "940111", "communities": ["Kwang Qua'an Pan"], "pollingUnits": [], "aliases": [] },
+        { "name": "Namu", "postalCode": "940114", "communities": ["Namu", "Namu Town"], "pollingUnits": [], "aliases": ["Namo"] }
+      ]
+    },
+    {
+      "name": "Riyom",
+      "postalCodePrefix": "931",
+      "aliases": [],
+      "wards": [
+        { "name": "Attakar", "postalCode": "931107", "communities": ["Attakar", "Ganawuri"], "pollingUnits": [], "aliases": ["Ganawuri"] },
+        { "name": "Bum", "postalCode": "931107", "communities": ["Bum"], "pollingUnits": [], "aliases": [] },
+        { "name": "Danto", "postalCode": "931107", "communities": ["Danto", "Bachit"], "pollingUnits": [], "aliases": ["Bachit"] },
+        { "name": "Jol/Kwi", "postalCode": "931108", "communities": ["Jol", "Jal", "Kwi"], "pollingUnits": [], "aliases": ["Jal"] },
+        { "name": "Ra-Hoss", "postalCode": "931109", "communities": ["Ra-Hoss", "Hoss"], "pollingUnits": [], "aliases": ["Hoss"] },
+        { "name": "Rim", "postalCode": "931107", "communities": ["Rim"], "pollingUnits": [], "aliases": [] },
+        { "name": "Riyom", "postalCode": "931107", "communities": ["Riyom Town", "Riyom"], "pollingUnits": [], "aliases": [] },
+        { "name": "Sharubutu", "postalCode": "931107", "communities": ["Sharubutu"], "pollingUnits": [], "aliases": [] },
+        { "name": "Sopp", "postalCode": "931107", "communities": ["Sopp"], "pollingUnits": [], "aliases": [] },
+        { "name": "Ta-Hoss", "postalCode": "931109", "communities": ["Ta-Hoss", "Tahoss"], "pollingUnits": [], "aliases": [] }
+      ]
+    },
+    {
+      "name": "Shendam",
+      "postalCodePrefix": "940",
+      "aliases": [],
+      "wards": [
+        { "name": "Derteng", "postalCode": "940103", "communities": ["Derteng", "Dorok"], "pollingUnits": [], "aliases": ["Dorok"] },
+        { "name": "Kalong", "postalCode": "940104", "communities": ["Kalong"], "pollingUnits": [], "aliases": [] },
+        { "name": "Kurungbau A", "postalCode": "940101", "communities": ["Kurungbau"], "pollingUnits": [], "aliases": ["Kurungbau (A)"] },
+        { "name": "Kurungbau B", "postalCode": "940101", "communities": ["Kurungbau B"], "pollingUnits": [], "aliases": ["Kurungbau (B)"] },
+        { "name": "Moekat", "postalCode": "940101", "communities": ["Moekat"], "pollingUnits": [], "aliases": [] },
+        { "name": "Pangshom", "postalCode": "940101", "communities": ["Pangshom"], "pollingUnits": [], "aliases": [] },
+        { "name": "Poeship", "postalCode": "940101", "communities": ["Poeship"], "pollingUnits": [], "aliases": [] },
+        { "name": "Shendam Central A", "postalCode": "940101", "communities": ["Shendam", "Shendam Town", "Shendam Central"], "pollingUnits": [], "aliases": ["Shendam Central (A)", "Shendam Central Ward"] },
+        { "name": "Shendam Central B", "postalCode": "940101", "communities": ["Shendam Central B"], "pollingUnits": [], "aliases": ["Shendam Central (B)"] },
+        { "name": "Shimankar", "postalCode": "940102", "communities": ["Shimankar"], "pollingUnits": [], "aliases": [] },
+        { "name": "Yelwa", "postalCode": "940102", "communities": ["Yelwa", "Yelwa Shendam"], "pollingUnits": [], "aliases": [] }
+      ]
+    },
+    {
+      "name": "Wase",
+      "postalCodePrefix": "942",
+      "aliases": [],
+      "wards": [
+        { "name": "Bashar", "postalCode": "942108", "communities": ["Bashar"], "pollingUnits": [], "aliases": [] },
+        { "name": "Danbiram", "postalCode": "942105", "communities": ["Danbiram"], "pollingUnits": [], "aliases": [] },
+        { "name": "Gudus", "postalCode": "942105", "communities": ["Gudus"], "pollingUnits": [], "aliases": [] },
+        { "name": "Kadarko", "postalCode": "942107", "communities": ["Kadarko"], "pollingUnits": [], "aliases": [] },
+        { "name": "Kumbong", "postalCode": "942105", "communities": ["Kumbong"], "pollingUnits": [], "aliases": [] },
+        { "name": "Kumbur", "postalCode": "942105", "communities": ["Kumbur"], "pollingUnits": [], "aliases": [] },
+        { "name": "Kuyambana", "postalCode": "942105", "communities": ["Kuyambana"], "pollingUnits": [], "aliases": [] },
+        { "name": "Mavo", "postalCode": "942106", "communities": ["Mavo", "Lamba"], "pollingUnits": [], "aliases": ["Lamba"] },
+        { "name": "Nyalum/Kampani", "postalCode": "942105", "communities": ["Nyalum", "Kampani"], "pollingUnits": [], "aliases": [] },
+        { "name": "Saluwe", "postalCode": "942105", "communities": ["Saluwe"], "pollingUnits": [], "aliases": [] },
+        { "name": "Wase Tofa", "postalCode": "942105", "communities": ["Wase", "Wase Town", "Wase Tofa", "Wase Rock"], "pollingUnits": [], "aliases": [] },
+        { "name": "Yola Wakat", "postalCode": "942105", "communities": ["Yola Wakat"], "pollingUnits": [], "aliases": [] }
+      ]
+    }
+  ]
+}

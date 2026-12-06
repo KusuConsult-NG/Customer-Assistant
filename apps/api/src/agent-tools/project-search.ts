@@ -1,0 +1,256 @@
+import * as fs from 'fs';
+import * as path from 'path';
+import { loadPlateauLocations, normalizePlace, resolvePlateauLocation } from './plateau-locations';
+
+export interface TrackedProject {
+  code: string;
+  year: number | null;
+  title: string;
+  sector: string;
+  lgas: string[];
+  isStatewide: boolean;
+  ward: string;
+  agency: string;
+  status: string;
+  contractSum?: string;
+  details: string;
+}
+
+const SECTOR_FILES: Array<{ file: string; sector: string; keywords: RegExp }> = [
+  { file: '01-Projects-public-works-development.md', sector: 'Public Works & Roads', keywords: /\b(road|roads|bridge|bridges|highway|asphalt|pothole|public works|infrastructure|construction)\b/i },
+  { file: '02-Projects-administration.md', sector: 'Administration', keywords: /\b(administration|secretariat|civil service|governance|palace|office)\b/i },
+  { file: '03-Projects-health.md', sector: 'Health', keywords: /\b(health|hospital|clinic|phc|medical|plaschema|diagnostic|ambulance)\b/i },
+  { file: '04-Projects-economic.md', sector: 'Economic', keywords: /\b(economic|market|commerce|trade|tourism|business|investment|revenue)\b/i },
+  { file: '05-Projects-education.md', sector: 'Education', keywords: /\b(education|school|schools|classroom|university|polytechnic|college|bursary|psubeb|student)\b/i },
+  { file: '06-Projects-general-programs.md', sector: 'General Programs', keywords: /\b(general program|empowerment|youth|women)\b/i },
+  { file: '07-Projects-social-development.md', sector: 'Social Development', keywords: /\b(social|welfare|vulnerable|humanitarian|idp|relief)\b/i },
+  { file: '08-Projects-water.md', sector: 'Water', keywords: /\b(water|borehole|boreholes|wash|sanitation|dam|treatment plant|toilet)\b/i },
+  { file: '09-Projects-agriculture.md', sector: 'Agriculture', keywords: /\b(agriculture|farm|farmer|fertilizer|tractor|livestock|crop|astc)\b/i },
+  { file: '10-Projects-environment.md', sector: 'Environment', keywords: /\b(environment|tree|waste|erosion|acress?al|wildlife|mining|climate)\b/i },
+  { file: '11-Projects-energy.md', sector: 'Energy', keywords: /\b(energy|solar|electricity|power|transformer|mini-?grid|electrification|light)\b/i },
+  { file: '12-Projects-sports.md', sector: 'Sports', keywords: /\b(sport|sports|stadium|football|pitch)\b/i },
+  { file: '13-Projects-law-and-justice.md', sector: 'Law & Justice', keywords: /\b(law|justice|court|judicial|legal|security)\b/i },
+  { file: '14-Projects-transport.md', sector: 'Transport', keywords: /\b(transport|bus|buses|metro|train|rail|airport|flight|riders)\b/i },
+  { file: '15-Projects-ict.md', sector: 'ICT', keywords: /\b(ict|technology|digital|internet|fiber|fibre|pictda|innovation)\b/i },
+];
+
+function findHubDir(): string | null {
+  const candidates = [
+    path.resolve(process.cwd(), 'data/mda-knowledge/accountability-hub'),
+    path.resolve(process.cwd(), '../../data/mda-knowledge/accountability-hub'),
+    path.resolve(__dirname, '../../../../data/mda-knowledge/accountability-hub'),
+    path.resolve(__dirname, '../../../../../data/mda-knowledge/accountability-hub'),
+  ];
+  return candidates.find((p) => fs.existsSync(p)) ?? null;
+}
+
+function parseMarkdownProjects(md: string, sector: string): TrackedProject[] {
+  const out: TrackedProject[] = [];
+  const blocks = md.split(/\n###\s+/).slice(1);
+  for (const block of blocks) {
+    const lines = block.split('\n').map((l) => l.trim()).filter(Boolean);
+    const title = lines[0]?.trim();
+    if (!title) continue;
+    const metaLine = lines.find((l) => l.startsWith('- Code:')) ?? '';
+    const detailsLine = lines.find((l) => l.startsWith('- Details:')) ?? '';
+    const code = /Code:\s*([^|]+)/i.exec(metaLine)?.[1]?.trim() ?? '';
+    const yearMatch = /\b(202[3-9])\b/.exec(code) ?? /\b(202[3-9])\b/.exec(detailsLine);
+    const year = yearMatch ? Number(yearMatch[1]) : null;
+    const lgaRaw = /LGA:\s*([^|]+)/i.exec(metaLine)?.[1]?.trim() ?? '';
+    const lgas = lgaRaw
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean);
+    const isStatewide = lgas.length >= 10 || /statewide|all 17/i.test(lgaRaw);
+    const ward = /Ward:\s*([^|]+)/i.exec(metaLine)?.[1]?.trim() ?? '';
+    const agency = /Agency:\s*([^|]+)/i.exec(metaLine)?.[1]?.trim() ?? '';
+    const status = /Status:\s*([^|]+)/i.exec(metaLine)?.[1]?.trim() ?? '';
+    const contractSum = /Contract Sum:\s*([^|]+)/i.exec(metaLine)?.[1]?.trim();
+    const details = detailsLine.replace(/^- Details:\s*/i, '').trim();
+    out.push({ code, year, title, sector, lgas, isStatewide, ward, agency, status, contractSum, details });
+  }
+  return out;
+}
+
+let cachedProjects: TrackedProject[] | null = null;
+export function loadTrackedProjects(): TrackedProject[] {
+  if (!cachedProjects) {
+    const dir = findHubDir();
+    if (!dir) {
+      cachedProjects = [];
+      return cachedProjects;
+    }
+    const all: TrackedProject[] = [];
+    for (const s of SECTOR_FILES) {
+      const full = path.join(dir, s.file);
+      if (!fs.existsSync(full)) continue;
+      all.push(...parseMarkdownProjects(fs.readFileSync(full, 'utf8'), s.sector));
+    }
+    cachedProjects = all;
+  }
+  return cachedProjects;
+}
+
+const PROJECT_QUERY_RE =
+  /\b(project|projects|work|works|road|roads|bridge|borehole|water scheme|school|classroom|hospital|phc|solar|transformer|electrification|fertilizer|tractor|achievement|achievements|done in|built in|constructed|rehabilitat|contract|accountability)\b/i;
+
+export interface ProjectSearchResult {
+  totalMatches: number;
+  localMatches: number;
+  lga?: string;
+  ward?: string;
+  sector?: string;
+  year?: number;
+  top: TrackedProject[];
+  summary: string;
+}
+
+/**
+ * Smart structured search over Plateau State's 545+ tracked government projects
+ * (2023 to date). Prioritises exact community/ward & single-LGA projects over
+ * 17-LGA statewide entries, and formats a crisp top-3 spoken summary.
+ */
+export function searchTrackedProjects(
+  query: string,
+  opts: { callerLga?: string | null; callerWard?: string | null; limit?: number } = {},
+): ProjectSearchResult | null {
+  const q = (query ?? '').trim();
+  if (!q || !PROJECT_QUERY_RE.test(q)) return null;
+
+  const projects = loadTrackedProjects();
+  if (!projects.length) return null;
+
+  const resolved = resolvePlateauLocation(q, opts.callerLga);
+  const locData = loadPlateauLocations();
+  const explicitLga =
+    resolved.kind === 'unique'
+      ? resolved.match.lga
+      : resolved.kind === 'lga_only'
+        ? resolved.lga
+        : null;
+  const asksMyArea = /\b(my area|my lga|my ward|my community|our area|our lga|here)\b/i.test(q);
+  const targetLga = explicitLga ?? (asksMyArea ? opts.callerLga ?? null : null);
+  const targetWard =
+    resolved.kind === 'unique'
+      ? resolved.match.ward
+      : asksMyArea
+        ? opts.callerWard ?? null
+        : null;
+  const targetCommunity = resolved.kind === 'unique' ? resolved.match.community : undefined;
+
+  const matchedSectors = SECTOR_FILES.filter((s) => s.keywords.test(q)).map((s) => s.sector);
+  const yearMatch = /\b(202[3-6])\b/.exec(q);
+  const targetYear = yearMatch ? Number(yearMatch[1]) : null;
+  const wantCompleted = /\b(completed|finished|delivered)\b/i.test(q);
+  const wantOngoing = /\b(ongoing|in progress|current)\b/i.test(q);
+
+  // Need at least one concrete filter (LGA, sector, year, status, or specific keyword) to beat Qdrant
+  const normLga = targetLga ? normalizePlace(targetLga) : null;
+  const normWard = targetWard ? normalizePlace(targetWard) : null;
+  const normComm = targetCommunity ? normalizePlace(targetCommunity) : null;
+
+  // Check if query mentions a specific town/keyword not in our location list
+  const stopWords = new Set([
+    'what', 'which', 'are', 'the', 'in', 'for', 'of', 'to', 'from', 'since', 'date', 'plateau', 'state',
+    'government', 'governor', 'mutfwang', 'projects', 'project', 'done', 'has', 'have', 'local', 'area',
+    'lga', 'ward', 'tell', 'me', 'about', 'list', 'all', 'give', 'details', 'any', 'there', 'is',
+  ]);
+  const queryTerms = q
+    .toLowerCase()
+    .replace(/[^a-z0-9\s]+/g, ' ')
+    .split(/\s+/)
+    .filter((w) => w.length >= 4 && !stopWords.has(w) && !locData.lgas.some((l) => normalizePlace(l.name) === w));
+
+  if (!normLga && matchedSectors.length === 0 && !targetYear && !wantCompleted && !wantOngoing && queryTerms.length === 0) {
+    return null;
+  }
+
+  const scored: Array<{ p: TrackedProject; score: number; local: boolean }> = [];
+  for (const p of projects) {
+    let score = 0;
+    let local = false;
+
+    if (normLga) {
+      const lgaHit = p.lgas.some((l) => normalizePlace(l) === normLga);
+      if (!lgaHit) continue;
+      if (!p.isStatewide && p.lgas.length <= 4) {
+        score += 40;
+        local = true;
+      } else {
+        score += 10;
+      }
+    }
+
+    const haystack = `${p.title} ${p.ward} ${p.details}`.toLowerCase();
+    if (normComm && haystack.includes(normComm)) {
+      score += 50;
+      local = true;
+    } else if (normWard && normWard !== normLga && haystack.includes(normWard)) {
+      score += 35;
+      local = true;
+    }
+
+    if (matchedSectors.length > 0) {
+      if (matchedSectors.includes(p.sector)) score += 25;
+      else if (!normLga) continue;
+    }
+
+    if (targetYear) {
+      if (p.year === targetYear) score += 20;
+      else continue;
+    }
+
+    if (wantCompleted) {
+      if (/completed/i.test(p.status)) score += 15;
+      else continue;
+    } else if (wantOngoing) {
+      if (/ongoing/i.test(p.status)) score += 15;
+      else continue;
+    }
+
+    for (const term of queryTerms) {
+      if (haystack.includes(term)) score += 12;
+    }
+
+    if (score > 0) scored.push({ p, score, local });
+  }
+
+  if (!scored.length) return null;
+
+  scored.sort((a, b) => b.score - a.score || (b.p.year ?? 0) - (a.p.year ?? 0));
+  const limit = opts.limit ?? 3;
+  const top = scored.slice(0, limit).map((x) => x.p);
+  const localMatches = scored.filter((x) => x.local).length;
+
+  const scopeParts = [
+    matchedSectors.length === 1 ? matchedSectors[0] : null,
+    targetLga ? `in ${targetLga} LGA` : 'across Plateau State',
+    targetYear ? `(${targetYear})` : '(2023 to date)',
+  ].filter(Boolean);
+
+  const lines = top.map((p, i) => {
+    const cleanTitle = p.title.replace(/\s+/g, ' ').trim();
+    const loc = p.isStatewide ? 'Statewide (multiple LGAs)' : `${p.lgas.join(', ')}${p.ward ? ` (${p.ward.slice(0, 60)})` : ''}`;
+    const statusClean = p.status.replace(/\s*\(0%\)/, '').trim();
+    const sum = p.contractSum ? `, Contract Sum: ${p.contractSum}` : '';
+    return `${i + 1}. ${cleanTitle} — ${p.sector}, ${loc}, Status: ${statusClean}${sum}${p.year ? `, Year: ${p.year}` : ''}.`;
+  });
+
+  const summary =
+    `Found ${scored.length} tracked government project${scored.length === 1 ? '' : 's'} ${scopeParts.join(' ')}` +
+    (localMatches > 0 && targetLga ? ` (${localMatches} directly located in ${targetLga})` : '') +
+    `. Top ${top.length}:\n` +
+    lines.join('\n') +
+    (scored.length > top.length ? `\n(${scored.length - top.length} more projects match — offer to share more if the caller asks.)` : '');
+
+  return {
+    totalMatches: scored.length,
+    localMatches,
+    lga: targetLga ?? undefined,
+    ward: targetWard ?? undefined,
+    sector: matchedSectors[0],
+    year: targetYear ?? undefined,
+    top,
+    summary,
+  };
+}
