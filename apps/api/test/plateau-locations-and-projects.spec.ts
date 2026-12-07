@@ -2,6 +2,7 @@ import {
   loadPlateauLgaLeadership,
   loadPlateauLocations,
   lookupLgaLeadership,
+  normalizePlateauSearchQuery,
   resolvePlateauLocation,
 } from '../src/agent-tools/plateau-locations';
 import { loadTrackedProjects, searchTrackedProjects } from '../src/agent-tools/project-search';
@@ -94,5 +95,12 @@ describe('Smart 2023-present government project search', () => {
     expect(barkin2025!.lga).toBe('Barkin Ladi');
     expect(barkin2025!.year).toBe(2025);
     expect(barkin2025!.top.every((p) => p.year === 2025)).toBe(true);
+  });
+
+  it('normalizes phone-ASR mishearings (Pigda/DG of Pidgin/Datang/Pampa) before knowledge lookup', () => {
+    expect(normalizePlateauSearchQuery('Who is the DG of Pigda?')).toBe('Who is the DG of PICTDA?');
+    expect(normalizePlateauSearchQuery('Who is the DG of Pidgin?')).toBe('Who is the DG of PICTDA?');
+    expect(normalizePlateauSearchQuery('Who is Datang in government?')).toBe('Who is Datong in government?');
+    expect(normalizePlateauSearchQuery('Projects in Pampa')).toBe("Projects in Qua'an Pan");
   });
 });

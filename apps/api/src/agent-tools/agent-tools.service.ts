@@ -63,7 +63,7 @@ import { CrmService } from '../crm/crm.service';
 import { KnowledgeService } from '../knowledge/knowledge.service';
 import { ElevenLabsTakeoverService } from './elevenlabs-takeover.service';
 import { OnboardingService } from '../onboarding/onboarding.service';
-import { lookupLgaLeadership, resolvePlateauLocation } from './plateau-locations';
+import { lookupLgaLeadership, normalizePlateauSearchQuery, resolvePlateauLocation } from './plateau-locations';
 import { searchTrackedProjects } from './project-search';
 
 /**
@@ -1907,10 +1907,13 @@ export class AgentToolsService implements OnModuleInit, OnModuleDestroy {
         prisma.organization.findUnique({ where: { id: organizationId }, select: { name: true, slug: true } }),
       ]);
 
+      const isPlateau = !!(org && isPlateauStateOrg(org));
+      const searchQ = isPlateau ? normalizePlateauSearchQuery(q) : q;
+
       // Plateau State-only fast paths (multi-tenant safe: never leak Plateau data to non-Plateau orgs).
-      if (org && isPlateauStateOrg(org)) {
+      if (isPlateau) {
         // 1. Verified Plateau State LGA Chairmen & Ward Councillors (instant, deterministic, zero hallucination).
-        const lgaLeader = lookupLgaLeadership(q);
+        const lgaLeader = lookupLgaLeadership(searchQ);
         if (lgaLeader) {
           return {
             ok: true,
@@ -1926,7 +1929,7 @@ export class AgentToolsService implements OnModuleInit, OnModuleDestroy {
 
         // 2. Smart structured search over Plateau State's 545+ tracked government projects (2023 to date).
         // Prioritises exact community/ward and single-LGA projects over 17-LGA statewide entries.
-        const projectHit = searchTrackedProjects(q);
+        const projectHit = searchTrackedProjects(searchQ);
         if (projectHit) {
           return {
             ok: true,
@@ -1951,7 +1954,7 @@ export class AgentToolsService implements OnModuleInit, OnModuleDestroy {
       // "state" — so "What events are happening in Plateau State in December?"
       // was read the PLASCHEMA premium FAQ and the knowledge base holding the
       // December lineup was never searched.
-      const faq = bestFaqMatch(faqs, q, org?.name);
+      const faq = bestFaqMatch(faqs, searchQ, org?.name);
 
       // The knowledge base is searched EVEN WHEN an FAQ matched: the FAQ is
       // the agency's short answer and the knowledge base often holds the
@@ -1959,7 +1962,7 @@ export class AgentToolsService implements OnModuleInit, OnModuleDestroy {
       // Strip markdown before speaking.
       // The passage that answers the question, not the first 500 characters
       // of whichever document ranked first. See relevant-passage.ts.
-      const searchPromise = this.knowledge.searchPlayground(organizationId, q).catch(() => null);
+      const searchPromise = this.knowledge.searchPlayground(organizationId, searchQ).catch(() => null);
       const results = faq
         ? await (() => {
             let timer: NodeJS.Timeout | undefined;
@@ -1978,7 +1981,7 @@ export class AgentToolsService implements OnModuleInit, OnModuleDestroy {
       // 1,200 characters stopped part-way through one, and the caller was given
       // the first few as if they were all. The COMPLETE ANSWERS guardrail paces
       // a long one on the call.
-      const passage = relevantPassage(contents, q, SEARCH_KNOWLEDGE_PASSAGE_CHARS);
+      const passage = relevantPassage(contents, searchQ, SEARCH_KNOWLEDGE_PASSAGE_CHARS);
       if (faq) {
         const combined = combineFaqAndKnowledge(plainSpokenText(faq.answer), passage);
         return {
@@ -2016,7 +2019,12 @@ export class AgentToolsService implements OnModuleInit, OnModuleDestroy {
       return {
         ok: true,
         speak: "I don't have that detail to hand. Would you like me to pass you to someone who does?",
-        data: { source: 'none' },
+        data: {
+          source: 'none',
+          instruction:
+            'Never put unfamiliar or possibly misheard words in quotation marks to decline them. ' +
+            'If a word sounded unclear, politely ask the caller to repeat or spell it; otherwise say plainly you do not have that information and offer a desk-officer callback.',
+        },
       };
     } catch (e) {
       return this.failed('search_knowledge', e);
