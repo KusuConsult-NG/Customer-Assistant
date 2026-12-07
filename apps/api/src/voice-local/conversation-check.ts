@@ -22,6 +22,7 @@
  *   - a new caller: each detail saved as it is confirmed, never asked twice.
  */
 import { isPlateauStateOrg, TEAM_PERSONAS, type AgentOrganization, type TeamPersona } from '../agent-tools/agent-tool-catalog';
+import { normalizePlateauSearchQuery } from '../agent-tools/plateau-locations';
 import { askLanguageEnabled, callOpening, callSystemPrompt, callWelcome, type CallVariables } from './call-setup';
 import { chatCompletionsUrl, llmConfig } from '@ace/orchestrator';
 import { streamChat, voiceModel, type LlmUsage } from './llm';
@@ -796,11 +797,19 @@ function standIn(sc: Scenario, name: string, args: Record<string, any>): unknown
     return { ok: true, data: { saved: true, fields: Object.keys(args) } };
   }
   if (name === 'search-knowledge') {
-    const q = String(args.query ?? '');
+    const q = normalizePlateauSearchQuery(String(args.query ?? ''));
     if (/information/i.test(q)) {
       return { ok: true, speak: 'The Commissioner for Information and Communication is Rt. Hon. Joyce Lohya Ramnap, M N I.', data: { found: true } };
     }
     if (/commissioner|health/i.test(q)) return { ok: true, speak: "The Commissioner for Health is Dr. Nicholas Ba'amlong.", data: { found: true } };
+    if (/\bpictda\b/i.test(q)) {
+      return {
+        ok: true,
+        speak:
+          'The Director-General of the Plateau State Information and Communication Technology Development Agency (PICTDA) is Engr. Dominic Datong Gwaman. His predecessor was Mr. Daser David (2018 to 2023).',
+        data: { found: true },
+      };
+    }
     if (/december|event/i.test(q)) {
       return {
         ok: true,
@@ -813,7 +822,15 @@ function standIn(sc: Scenario, name: string, args: Record<string, any>): unknown
         data: { found: true },
       };
     }
-    return { ok: true, speak: '', data: { found: false } };
+    return {
+      ok: true,
+      speak: '',
+      data: {
+        found: false,
+        instruction:
+          'No record matched. Do NOT repeat or put quotation marks around any unclear or misheard words from the caller; briefly ask them to clarify or repeat the name/agency, or state you do not have that information and offer a desk-officer callback.',
+      },
+    };
   }
   if (name === 'request-callback') {
     return /^(true|yes)$/i.test(String(args.numberConfirmed))

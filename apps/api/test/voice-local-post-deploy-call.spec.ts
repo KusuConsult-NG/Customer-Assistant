@@ -111,6 +111,32 @@ describe('the post-deploy test call', () => {
     }
   }, 20_000);
 
+  it('fails cleanly when synthesising test caller speech times out', async () => {
+    const line = await fakeLine({ opening: 20, reply: 20 });
+    try {
+      const stages = await testCall(
+        {
+          register: async () => `ok ${UUID}`,
+          outcome: async () => 'completed',
+          host: '127.0.0.1',
+          port: line.port,
+          speak: async () => {
+            throw new Error('The operation was aborted due to timeout');
+          },
+        },
+        FAST,
+      );
+      expect(stages.map((s) => [s.stage, s.ok])).toEqual([
+        ['register', true],
+        ['opening', true],
+        ['language', false],
+      ]);
+      expect(stages[stages.length - 1].detail).toContain('The operation was aborted due to timeout');
+    } finally {
+      line.close();
+    }
+  }, 20_000);
+
   it('fails when the line reports the call went to the backup line', async () => {
     const line = await fakeLine({ opening: 20, reply: 20 });
     try {
