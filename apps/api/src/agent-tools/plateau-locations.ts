@@ -242,13 +242,36 @@ export function lookupLgaLeadership(query: string, callerLga?: string | null, ca
 
   const locData = loadPlateauLocations();
   const leadData = loadPlateauLgaLeadership();
+  const embeddedLga = extractEmbeddedLga(query, locData);
+
+  if (asksChairman && !embeddedLga) {
+    if (/\bjos\b(?!\s+(?:north|south|east))/i.test(low)) {
+      const josList = leadData.lgas
+        .filter((l) => /^jos\s+/i.test(l.lga) && l.chairman)
+        .map((l) => `${l.lga}: ${l.chairman!.title} ${l.chairman!.name}`)
+        .join('; ');
+      if (josList) {
+        return `Plateau State has three Jos Local Government Areas (Chairmen sworn in October 2024): ${josList}.`;
+      }
+    }
+    if (/\blangtang\b(?!\s+(?:north|south))/i.test(low)) {
+      const langtangList = leadData.lgas
+        .filter((l) => /^langtang\s+/i.test(l.lga) && l.chairman)
+        .map((l) => `${l.lga}: ${l.chairman!.title} ${l.chairman!.name}`)
+        .join('; ');
+      if (langtangList) {
+        return `Plateau State has two Langtang Local Government Areas (Chairmen sworn in October 2024): ${langtangList}.`;
+      }
+    }
+  }
+
   const resolved = resolvePlateauLocation(query, callerLga);
   const targetLga =
     resolved.kind === 'unique'
       ? resolved.match.lga
       : resolved.kind === 'lga_only'
         ? resolved.lga
-        : extractEmbeddedLga(query, locData)?.name ?? callerLga ?? null;
+        : embeddedLga?.name ?? callerLga ?? null;
 
   if (!targetLga) {
     if (asksChairman && /\b(all|list|17|chairmen)\b/i.test(low)) {
@@ -293,5 +316,7 @@ export function normalizePlateauSearchQuery(query: string): string {
     .replace(/\b(dg|director[\s-]+general)\s+of\s+(?:pidgin|pigeon|victor)\b/gi, '$1 of PICTDA')
     .replace(/\b(?:datang|that\s+tongue)\b/gi, 'Datong')
     .replace(/\b(?:kwan\s*pan|quan\s*pan|kwampan|pampa)\b/gi, "Qua'an Pan")
+    .replace(/\b(?:root|rude|rode|rote)\s+(project|projects|work|works|construction|rehabilitation|repair|repairs)\b/gi, 'road $1')
+    .replace(/\b(project|projects)\s+(?:on|for)\s+(?:root|rude|rode|rote)s?\b/gi, '$1 on roads')
     .trim();
 }

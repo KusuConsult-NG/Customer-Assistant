@@ -122,4 +122,38 @@ describe('Smart 2023-present government project search', () => {
     expect(res!.summary).toMatch(/Local Government Area/i);
     expect(res!.summary).toMatch(/roads, health, water, education, or agriculture/i);
   });
+
+  it('normalizes phone-ASR "root project" to "road project" and ranks real roads first (live call 7 Dec 2026)', () => {
+    const res = searchTrackedProjects('I want to know the root project that the governor has done in');
+    expect(res).not.toBeNull();
+    expect(res!.sector).toBe('Public Works & Roads');
+    expect(res!.top.length).toBe(3);
+    expect(res!.top.every((p) => p.sector === 'Public Works & Roads')).toBe(true);
+    expect(res!.top.every((p) => /\b(road|roads|highway|bridge|asphalt|flyover|interchange|culvert|junction)\b/i.test(p.title))).toBe(true);
+    expect(res!.summary).not.toMatch(/PEPSA Staff Health Check-up|Solar Grid/i);
+  });
+
+  it('does not let "administration" hijack the sector filter or let project search hijack FAQ/service questions', () => {
+    const adminQuery = searchTrackedProjects('What projects has the Mutfwang administration done in Jos South?');
+    expect(adminQuery).not.toBeNull();
+    expect(adminQuery!.sector).toBeUndefined();
+    expect(adminQuery!.totalMatches).toBeGreaterThan(20);
+
+    expect(searchTrackedProjects('How does PLASCHEMA work?')).toBeNull();
+    expect(searchTrackedProjects('Do you work on Saturdays?')).toBeNull();
+    expect(searchTrackedProjects('How do I register at a hospital?')).toBeNull();
+    expect(searchTrackedProjects('Where is Jos University Teaching Hospital?')).toBeNull();
+  });
+
+  it('lists all matching Chairmen when caller asks ambiguously for Jos or Langtang Chairman', () => {
+    const jos = lookupLgaLeadership('Who is the Chairman of Jos?');
+    expect(jos).toContain('Jos North');
+    expect(jos).toContain('Jos South');
+    expect(jos).toContain('Jos East');
+    expect(jos).toContain('Silas Patrick Dung');
+
+    const langtang = lookupLgaLeadership('Who is the Chairman of Langtang?');
+    expect(langtang).toContain('Langtang North');
+    expect(langtang).toContain('Langtang South');
+  });
 });

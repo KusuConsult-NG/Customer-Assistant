@@ -547,7 +547,17 @@ describe('the script sent per call', () => {
 
 describe('a caller who stops mid-sentence is not cut in on (30 Nov 2026: "the agent still interjects")', () => {
   it('knows a sentence that stops on a word sentences do not end on, in English, Hausa and Pidgin', () => {
-    for (const t of ['My road is bad because', 'I am calling about my', 'There is no water and', 'Hanyar mu ta lalace saboda', 'Ina kira game da', 'The thing wey', 'I wan tell you sey', 'Um, I want to report, uh']) {
+    for (const t of [
+      'My road is bad because',
+      'I am calling about my',
+      'There is no water and',
+      'I want to know the road projects the governor has done in.',
+      'Hanyar mu ta lalace saboda',
+      'Ina kira game da',
+      'The thing wey',
+      'I wan tell you sey',
+      'Um, I want to report, uh',
+    ]) {
       expect({ t, unfinished: soundsUnfinished(t) }).toEqual({ t, unfinished: true });
     }
     for (const t of ['Jos North.', 'Yes.', 'My road is bad.', 'There is no water in Rantya', 'Hausa', 'Na gode.', 'English please', 'Where is it?', 'I came because of it.']) {
