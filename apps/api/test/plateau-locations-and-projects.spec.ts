@@ -122,4 +122,14 @@ describe('Smart 2023-present government project search', () => {
     expect(res!.summary).toMatch(/Local Government Area/i);
     expect(res!.summary).toMatch(/roads, health, water, education, or agriculture/i);
   });
+
+  it('normalizes phone-ASR "root project" to "road project" and ranks real roads first (live call 7 Dec 2026)', () => {
+    const res = searchTrackedProjects('I want to know the root project that the governor has done in');
+    expect(res).not.toBeNull();
+    expect(res!.sector).toBe('Public Works & Roads');
+    expect(res!.top.length).toBe(3);
+    expect(res!.top.every((p) => p.sector === 'Public Works & Roads')).toBe(true);
+    expect(res!.top.every((p) => /\b(road|roads|highway|bridge|asphalt|flyover|interchange|culvert|junction)\b/i.test(p.title))).toBe(true);
+    expect(res!.summary).not.toMatch(/PEPSA Staff Health Check-up|Solar Grid/i);
+  });
 });

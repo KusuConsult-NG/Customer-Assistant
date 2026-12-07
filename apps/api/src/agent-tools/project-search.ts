@@ -1,6 +1,6 @@
 import * as fs from 'fs';
 import * as path from 'path';
-import { loadPlateauLocations, normalizePlace, resolvePlateauLocation } from './plateau-locations';
+import { loadPlateauLocations, normalizePlace, normalizePlateauSearchQuery, resolvePlateauLocation } from './plateau-locations';
 
 export interface TrackedProject {
   code: string;
@@ -114,7 +114,7 @@ export function searchTrackedProjects(
   query: string,
   opts: { callerLga?: string | null; callerWard?: string | null; limit?: number } = {},
 ): ProjectSearchResult | null {
-  const q = (query ?? '').trim();
+  const q = normalizePlateauSearchQuery(query);
   if (!q || !PROJECT_QUERY_RE.test(q)) return null;
 
   const projects = loadTrackedProjects();
@@ -151,17 +151,21 @@ export function searchTrackedProjects(
 
   // Check if query mentions a specific town/keyword not in our location list
   const stopWords = new Set([
-    'what', 'which', 'are', 'the', 'in', 'for', 'of', 'to', 'from', 'since', 'date', 'plateau', 'state',
-    'government', 'governor', 'mutfwang', 'caleb', 'manasseh', 'administration', 'projects', 'project',
-    'achievement', 'achievements', 'overview', 'summary', 'done', 'has', 'have', 'did', 'achieved',
-    'accomplished', 'delivered', 'built', 'local', 'area', 'lga', 'ward', 'tell', 'me', 'about', 'list',
-    'all', 'give', 'details', 'any', 'there', 'is',
+    'what', 'which', 'where', 'when', 'whose', 'whom', 'are', 'the', 'in', 'for', 'of', 'to', 'from', 'since', 'date',
+    'plateau', 'state', 'government', 'governor', 'mutfwang', 'caleb', 'manasseh', 'administration', 'projects', 'project',
+    'achievement', 'achievements', 'overview', 'summary', 'done', 'has', 'have', 'did', 'does', 'doing', 'achieved',
+    'accomplished', 'delivered', 'built', 'made', 'make', 'local', 'area', 'lga', 'ward', 'tell', 'me', 'about', 'list',
+    'all', 'give', 'details', 'any', 'there', 'is', 'want', 'know', 'that', 'this', 'they', 'them', 'their', 'with',
+    'been', 'were', 'will', 'would', 'could', 'should', 'please', 'kindly', 'hear', 'find', 'show', 'some', 'more',
+    'many', 'much', 'most', 'very', 'just', 'also', 'only', 'into', 'onto', 'over', 'under', 'road', 'roads', 'water',
+    'health', 'school', 'schools', 'education', 'agriculture', 'power', 'energy', 'work', 'works',
   ]);
   const queryTerms = q
     .toLowerCase()
     .replace(/[^a-z0-9\s]+/g, ' ')
     .split(/\s+/)
     .filter((w) => w.length >= 4 && !stopWords.has(w) && !locData.lgas.some((l) => normalizePlace(l.name) === w));
+  const asksSpecificallyForRoads = /\b(road|roads|highway|bridge|asphalt|flyover|interchange)\b/i.test(q) && !/\b(solar|grid|street\s*light)\b/i.test(q);
 
   if (!normLga && matchedSectors.length === 0 && !targetYear && !wantCompleted && !wantOngoing && queryTerms.length === 0) {
     // Broad overview query (e.g. "What has Governor Mutfwang done?", "Plateau State government projects"):
@@ -203,8 +207,14 @@ export function searchTrackedProjects(
     }
 
     if (matchedSectors.length > 0) {
-      if (matchedSectors.includes(p.sector)) score += 30;
-      else continue;
+      if (matchedSectors.includes(p.sector)) {
+        score += 30;
+        if (asksSpecificallyForRoads && /\b(road|roads|highway|bridge|asphalt|flyover|interchange|culvert|junction|bypass|expressway|corridor)\b/i.test(p.title)) {
+          score += 25;
+        }
+      } else {
+        continue;
+      }
     }
 
     if (targetYear) {
@@ -221,7 +231,8 @@ export function searchTrackedProjects(
     }
 
     for (const term of queryTerms) {
-      if (haystack.includes(term)) score += 12;
+      const escaped = term.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      if (new RegExp(`\\b${escaped}\\b`, 'i').test(haystack)) score += 12;
     }
 
     if (score > 0) scored.push({ p, score, local });

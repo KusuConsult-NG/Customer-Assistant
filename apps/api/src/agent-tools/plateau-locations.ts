@@ -293,5 +293,7 @@ export function normalizePlateauSearchQuery(query: string): string {
     .replace(/\b(dg|director[\s-]+general)\s+of\s+(?:pidgin|pigeon|victor)\b/gi, '$1 of PICTDA')
     .replace(/\b(?:datang|that\s+tongue)\b/gi, 'Datong')
     .replace(/\b(?:kwan\s*pan|quan\s*pan|kwampan|pampa)\b/gi, "Qua'an Pan")
+    .replace(/\b(?:root|rude|rode|rote)\s+(project|projects|work|works|construction|rehabilitation|repair|repairs)\b/gi, 'road $1')
+    .replace(/\b(project|projects)\s+(?:on|for)\s+(?:root|rude|rode|rote)s?\b/gi, '$1 on roads')
     .trim();
 }
