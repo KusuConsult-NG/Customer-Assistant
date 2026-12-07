@@ -11,7 +11,8 @@ import { TEAM_PERSONAS } from '../src/agent-tools/agent-tool-catalog';
 import { runScenario, type Turn } from '../src/voice-local/conversation-check';
 import type { ChatMessage, LlmEvent } from '../src/voice-local/llm';
 import { wavFile } from '../src/voice-local/pcm';
-import { callerChannel, gateVerdict, loadCases, recognise, replayCase, replayProblems } from '../src/voice-local/replay';
+import { callerChannel, gateVerdict, loadCases, recognise, recogniseHausa, replayCase, replayProblems } from '../src/voice-local/replay';
+import { enforceHausaSingular } from '../src/voice-local/voice-session';
 import type { SttEvents } from '../src/voice-local/stt';
 
 const org: any = {
@@ -199,6 +200,34 @@ describe('hearing a recording as the live line does', () => {
   it('fails, rather than passing silently, when recognition breaks mid-replay', async () => {
     const broken = async (events: SttEvents) => ({ send: () => events.onError(new Error('Speech recognition closed (1011)')), close: () => undefined });
     await expect(recognise(Buffer.alloc(640), broken, { frameMs: 0, tailMs: 0 })).rejects.toThrow('1011');
+  });
+
+  it('segments Hausa caller audio by VAD and transcribes each turn via Spitch STT', async () => {
+    const loud = Buffer.alloc(320);
+    for (let i = 0; i < 160; i++) loud.writeInt16LE(3000, i * 2);
+    const quiet = Buffer.alloc(320);
+    const audio = Buffer.concat([
+      ...Array.from({ length: 15 }, () => loud),
+      ...Array.from({ length: 60 }, () => quiet),
+      ...Array.from({ length: 20 }, () => loud),
+    ]);
+    const chunks: number[] = [];
+    const fakeSpitch = async (pcm: Buffer) => {
+      chunks.push(pcm.length);
+      return chunks.length === 1 ? 'Hausa.' : 'Wane ne Kwamishinan Yada Labarai?';
+    };
+    const turns = await recogniseHausa(audio, fakeSpitch);
+    expect(chunks.length).toBe(2);
+    expect(turns).toEqual(['Hausa.', 'Wane ne Kwamishinan Yada Labarai?']);
+  });
+
+  it('enforces singular Hausa 2nd-person pronouns matching caller gender', () => {
+    expect(enforceHausaSingular('Don Allah, mene ne cikakken sunanku? Za ku iya taimaka muku?', null)).toBe(
+      'Don Allah, mene ne cikakken sunanka? Za ka iya taimaka maka?',
+    );
+    expect(enforceHausaSingular('Don Allah, mene ne cikakken sunanku? Kuna lafiya? Ku yi haƙuri.', 'female')).toBe(
+      'Don Allah, mene ne cikakken sunanki? Kina lafiya? Ki yi haƙuri.',
+    );
   });
 });
 

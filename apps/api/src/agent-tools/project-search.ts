@@ -92,7 +92,7 @@ export function loadTrackedProjects(): TrackedProject[] {
 }
 
 const PROJECT_QUERY_RE =
-  /\b(project|projects|work|works|road|roads|bridge|borehole|water scheme|school|classroom|hospital|phc|solar|transformer|electrification|fertilizer|tractor|achievement|achievements|done in|built in|constructed|rehabilitat|contract|accountability)\b/i;
+  /\b(project|projects|work|works|road|roads|bridge|borehole|water scheme|school|classroom|hospital|phc|solar|transformer|electrification|fertilizer|tractor|achievement|achievements|done in|built in|constructed|rehabilitat|contract|accountability)\b|\bwhat\s+(?:has|have|did)\s+(?:the\s+)?(?:(?:governor|gov\.?)\s+)?(?:caleb\s+)?(?:manasseh\s+)?(?:mutfwang|governor|plateau\s+state\s+government|state\s+government|government|administration)\s+(?:done|achieved|accomplished|delivered|built)\b/i;
 
 export interface ProjectSearchResult {
   totalMatches: number;
@@ -153,8 +153,9 @@ export function searchTrackedProjects(
   const stopWords = new Set([
     'what', 'which', 'are', 'the', 'in', 'for', 'of', 'to', 'from', 'since', 'date', 'plateau', 'state',
     'government', 'governor', 'mutfwang', 'caleb', 'manasseh', 'administration', 'projects', 'project',
-    'achievement', 'achievements', 'overview', 'summary', 'done', 'has', 'have', 'local', 'area',
-    'lga', 'ward', 'tell', 'me', 'about', 'list', 'all', 'give', 'details', 'any', 'there', 'is',
+    'achievement', 'achievements', 'overview', 'summary', 'done', 'has', 'have', 'did', 'achieved',
+    'accomplished', 'delivered', 'built', 'local', 'area', 'lga', 'ward', 'tell', 'me', 'about', 'list',
+    'all', 'give', 'details', 'any', 'there', 'is',
   ]);
   const queryTerms = q
     .toLowerCase()

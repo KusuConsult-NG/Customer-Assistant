@@ -40,7 +40,8 @@ import { TEAM_PERSONAS, type TeamPersona } from '../agent-tools/agent-tool-catal
 import { CALL_RECORDING_BUCKET, downloadObject } from '../common/object-storage';
 import { localRecordingFrom } from '../common/call-recording';
 import { commonProblems, HAUSA, runScenario, type Scenario, type Turn } from './conversation-check';
-import { deepgramStt, type SttFactory } from './stt';
+import { createSpitchHausaTranscriber, deepgramStt, type HausaTurnTranscriber, type SttFactory } from './stt';
+import { rms } from './pcm';
 
 import type { CallLanguage } from './voice-session';
 export type { CallLanguage };
@@ -130,6 +131,70 @@ export async function recognise(
   stream.close();
   end();
   if (failed) throw new Error(`recognition failed during the replay: ${(failed as Error).message}`);
+  return turns;
+}
+
+/**
+ * What the live Hausa line would hear from caller audio: segments speech turns
+ * via RMS energy VAD and transcribes each turn through Spitch Hausa STT.
+ */
+export async function recogniseHausa(
+  slin: Buffer,
+  transcriber: HausaTurnTranscriber = createSpitchHausaTranscriber({ timeoutMs: 10_000 }),
+  opts: { rmsThreshold?: number; silenceEndMs?: number; minSpeechMs?: number; padMs?: number } = {},
+): Promise<string[]> {
+  const rmsThreshold = opts.rmsThreshold ?? 300;
+  const silenceEndFrames = Math.max(1, Math.round((opts.silenceEndMs ?? 1_000) / 20));
+  const minSpeechFrames = Math.max(1, Math.round((opts.minSpeechMs ?? 240) / 20));
+  const padFrames = Math.max(0, Math.round((opts.padMs ?? 140) / 20));
+  const totalFrames = Math.floor(slin.length / 320);
+
+  const segments: Array<{ start: number; end: number }> = [];
+  let inSpeech = false;
+  let segStart = 0;
+  let lastLoud = 0;
+  let loudCount = 0;
+  let quietCount = 0;
+
+  for (let i = 0; i < totalFrames; i++) {
+    const loud = rms(slin.subarray(i * 320, (i + 1) * 320)) >= rmsThreshold;
+    if (loud) {
+      if (!inSpeech) {
+        inSpeech = true;
+        segStart = i;
+        loudCount = 0;
+      }
+      loudCount++;
+      lastLoud = i;
+      quietCount = 0;
+    } else if (inSpeech) {
+      quietCount++;
+      if (quietCount >= silenceEndFrames) {
+        if (loudCount >= minSpeechFrames) {
+          segments.push({
+            start: Math.max(0, segStart - padFrames),
+            end: Math.min(totalFrames - 1, lastLoud + padFrames),
+          });
+        }
+        inSpeech = false;
+        loudCount = 0;
+        quietCount = 0;
+      }
+    }
+  }
+  if (inSpeech && loudCount >= minSpeechFrames) {
+    segments.push({
+      start: Math.max(0, segStart - padFrames),
+      end: Math.min(totalFrames - 1, lastLoud + padFrames),
+    });
+  }
+
+  const turns: string[] = [];
+  for (const seg of segments) {
+    const pcm = slin.subarray(seg.start * 320, Math.min(slin.length, (seg.end + 1) * 320));
+    const text = (await transcriber(pcm))?.trim();
+    if (text) turns.push(text);
+  }
   return turns;
 }
 
@@ -226,7 +291,11 @@ export async function replayCase(
   lookup: Record<string, unknown>,
   run: typeof runScenario = runScenario,
 ): Promise<ReplayResult> {
-  const sc: Scenario = { name: `replay ${c.callSid}`, vars, lookup, lines: callerTurns, check: () => [] };
+  const lines =
+    c.language === 'ha' && callerTurns.length > 0 && !/^(?:hausa)\b/i.test(callerTurns[0].trim())
+      ? ['Hausa.', ...callerTurns]
+      : callerTurns;
+  const sc: Scenario = { name: `replay ${c.callSid}`, vars, lookup, lines, check: () => [] };
   const runs: string[][] = [];
   for (let i = 0; i < 3; i++) {
     runs.push(replayProblems(await run(org, persona, sc), c));
@@ -262,9 +331,12 @@ async function main() {
       const stored = localRecordingFrom(call?.recordingUrl);
       if (!call || call.organizationId !== org.id) return { c, skip: 'no such call for this agency' };
       if (!stored) return { c, skip: 'no recording kept for this call' };
-      if (c.language === 'ha') return { c, skip: 'Hausa calls are not replayed yet (live Hausa turns are transcribed by Spitch)' };
+      if (c.language === 'ha' && !process.env.SPITCH_API_KEY?.trim()) {
+        return { c, skip: 'SPITCH_API_KEY is not set for Hausa replay' };
+      }
       try {
-        const turns = await recognise(callerChannel(await downloadObject(CALL_RECORDING_BUCKET, stored)));
+        const audio = callerChannel(await downloadObject(CALL_RECORDING_BUCKET, stored));
+        const turns = c.language === 'ha' ? await recogniseHausa(audio) : await recognise(audio);
         const vars = callerVariablesFor(profileOf(call.contact as any)) as unknown as Record<string, string>;
         const m = ((call.contact?.metadata as any) ?? {}) as Record<string, any>;
         const lookup = call.contact

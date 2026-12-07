@@ -1875,8 +1875,9 @@ export class VoiceSession {
 
   /** Queue a sentence: synthesised in parallel, pre-buffered so multi-sentence replies play seamlessly without mid-speech gaps. */
   private say(sentence: string, signal: AbortSignal): void {
-    const text = speakable(sentence);
-    if (!text) return;
+    const raw = speakable(sentence);
+    if (!raw) return;
+    const text = this.activeLanguage === 'ha' ? enforceHausaSingular(raw, this.callerGender) : raw;
     splitLongSentence(text).forEach((part, i) => this.sayPart(part, i > 0, signal));
   }
 
@@ -2427,6 +2428,40 @@ export function openingSegments(opening: string): OpeningSegment[] {
     last = re.lastIndex;
   }
   pushText(opening.slice(last));
+  return out;
+}
+
+/**
+ * Enforce singular 2nd-person Hausa address on outgoing Hausa replies so the
+ * model never slips into plural pronouns ("sunanku", "muku", "kuke", "kuna",
+ * "naku", "za ku") when speaking to a single caller. Uses feminine singular
+ * when callerGender === 'female', and masculine singular by default.
+ */
+export function enforceHausaSingular(text: string, gender: CallerGender | null = null): string {
+  const fem = gender === 'female';
+  const matchCase = (src: string, rep: string) =>
+    src[0] && src[0] === src[0].toUpperCase() ? rep[0].toUpperCase() + rep.slice(1) : rep;
+  const rules: Array<[RegExp, string]> = [
+    [/\bsunanku\b/gi, fem ? 'sunanki' : 'sunanka'],
+    [/\blambarku\b/gi, fem ? 'lambarki' : 'lambarka'],
+    [/\bunguwarku\b/gi, fem ? 'unguwarki' : 'unguwarka'],
+    [/\bhukumarku\b/gi, fem ? 'hukumarki' : 'hukumarka'],
+    [/\bmuku\b/gi, fem ? 'miki' : 'maka'],
+    [/\bkuke\b/gi, fem ? 'kike' : 'kake'],
+    [/\bkuna\b/gi, fem ? 'kina' : 'kana'],
+    [/\bnaku\b/gi, fem ? 'naki' : 'naka'],
+    [/\btaku\b/gi, fem ? 'taki' : 'taka'],
+    [/\bgare\s+ku\b/gi, fem ? 'gare ki' : 'gare ka'],
+    [/\bza\s+ku\b/gi, fem ? 'za ki' : 'za ka'],
+    [/\bku\s+(yi|ba|faɗa|fada|gaya|turo|kira|sake|maimaita|sanar|taimaka|jira)\b/gi, fem ? 'ki $1' : 'ka $1'],
+  ];
+  let out = text;
+  for (const [re, rep] of rules) {
+    out = out.replace(re, (m, ...args) => {
+      const replaced = rep.replace(/\$1/g, typeof args[0] === 'string' ? args[0] : '');
+      return matchCase(m, replaced);
+    });
+  }
   return out;
 }
 
