@@ -18,7 +18,7 @@ export interface TrackedProject {
 
 const SECTOR_FILES: Array<{ file: string; sector: string; keywords: RegExp }> = [
   { file: '01-Projects-public-works-development.md', sector: 'Public Works & Roads', keywords: /\b(road|roads|bridge|bridges|highway|asphalt|pothole|public works|infrastructure|construction)\b/i },
-  { file: '02-Projects-administration.md', sector: 'Administration', keywords: /\b(administration|secretariat|civil service|governance|palace|office)\b/i },
+  { file: '02-Projects-administration.md', sector: 'Administration', keywords: /\b(secretariat|civil service|governance|palace|government house|administrative block)\b/i },
   { file: '03-Projects-health.md', sector: 'Health', keywords: /\b(health|hospital|clinic|phc|medical|plaschema|diagnostic|ambulance)\b/i },
   { file: '04-Projects-economic.md', sector: 'Economic', keywords: /\b(economic|market|commerce|trade|tourism|business|investment|revenue)\b/i },
   { file: '05-Projects-education.md', sector: 'Education', keywords: /\b(education|school|schools|classroom|university|polytechnic|college|bursary|psubeb|student)\b/i },
@@ -27,9 +27,9 @@ const SECTOR_FILES: Array<{ file: string; sector: string; keywords: RegExp }> = 
   { file: '08-Projects-water.md', sector: 'Water', keywords: /\b(water|borehole|boreholes|wash|sanitation|dam|treatment plant|toilet)\b/i },
   { file: '09-Projects-agriculture.md', sector: 'Agriculture', keywords: /\b(agriculture|farm|farmer|fertilizer|tractor|livestock|crop|astc)\b/i },
   { file: '10-Projects-environment.md', sector: 'Environment', keywords: /\b(environment|tree|waste|erosion|acress?al|wildlife|mining|climate)\b/i },
-  { file: '11-Projects-energy.md', sector: 'Energy', keywords: /\b(energy|solar|electricity|power|transformer|mini-?grid|electrification|light)\b/i },
+  { file: '11-Projects-energy.md', sector: 'Energy', keywords: /\b(energy|solar|electricity|power|transformer|mini-?grid|electrification|street\s*light)\b/i },
   { file: '12-Projects-sports.md', sector: 'Sports', keywords: /\b(sport|sports|stadium|football|pitch)\b/i },
-  { file: '13-Projects-law-and-justice.md', sector: 'Law & Justice', keywords: /\b(law|justice|court|judicial|legal|security)\b/i },
+  { file: '13-Projects-law-and-justice.md', sector: 'Law & Justice', keywords: /\b(law|justice|court|judicial|judiciary|legal|magistrate)\b/i },
   { file: '14-Projects-transport.md', sector: 'Transport', keywords: /\b(transport|bus|buses|metro|train|rail|airport|flight|riders)\b/i },
   { file: '15-Projects-ict.md', sector: 'ICT', keywords: /\b(ict|technology|digital|internet|fiber|fibre|pictda|innovation)\b/i },
 ];
@@ -92,7 +92,11 @@ export function loadTrackedProjects(): TrackedProject[] {
 }
 
 const PROJECT_QUERY_RE =
-  /\b(project|projects|work|works|road|roads|bridge|borehole|water scheme|school|classroom|hospital|phc|solar|transformer|electrification|fertilizer|tractor|achievement|achievements|done in|built in|constructed|rehabilitat|contract|accountability)\b|\bwhat\s+(?:has|have|did)\s+(?:the\s+)?(?:(?:governor|gov\.?)\s+)?(?:caleb\s+)?(?:manasseh\s+)?(?:mutfwang|governor|plateau\s+state\s+government|state\s+government|government|administration)\s+(?:done|achieved|accomplished|delivered|built)\b/i;
+  /\b(project|projects|public works|road works?|road|roads|bridge|borehole|water scheme|school|classroom|hospital|phc|solar|transformer|electrification|fertilizer|tractor|achievement|achievements|done in|built in|constructed|rehabilitat|contract|accountability)\b|\bwhat\s+(?:has|have|did)\s+(?:the\s+)?(?:(?:governor|gov\.?)\s+)?(?:caleb\s+)?(?:manasseh\s+)?(?:mutfwang|governor|plateau\s+state\s+government|state\s+government|government|administration)\s+(?:done|achieved|accomplished|delivered|built)\b/i;
+
+/** Service/FAQ questions (how-to, hours, contact, registration, fees) should NOT be hijacked by tracked project search unless the caller explicitly asks for projects/contracts. */
+const NON_PROJECT_SERVICE_RE =
+  /\b(how do i|how does|how can i|how to (?:register|enrol|enroll|apply|pay|renew|get|contact)|opening hours|working hours|office hours|work on saturdays?|phone number|hotline|contact number|email|website|where is|fee|fees|cost to)\b/i;
 
 export interface ProjectSearchResult {
   totalMatches: number;
@@ -116,6 +120,7 @@ export function searchTrackedProjects(
 ): ProjectSearchResult | null {
   const q = normalizePlateauSearchQuery(query);
   if (!q || !PROJECT_QUERY_RE.test(q)) return null;
+  if (NON_PROJECT_SERVICE_RE.test(q) && !/\b(project|projects|contract|accountability)\b/i.test(q)) return null;
 
   const projects = loadTrackedProjects();
   if (!projects.length) return null;

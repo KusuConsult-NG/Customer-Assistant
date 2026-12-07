@@ -2538,10 +2538,13 @@ const UNFINISHED_ENDINGS = new Set(
   ).split(' '),
 );
 export function soundsUnfinished(heard: string): boolean {
-  const words = heard.toLowerCase().replace(/[^a-z' ]+/g, ' ').trim().split(/\s+/).filter(Boolean);
+  const trimmed = heard.trim();
+  const words = trimmed.toLowerCase().replace(/[^a-z0-9' ]+/g, ' ').trim().split(/\s+/).filter(Boolean);
   if (!words.length) return false;
-  // A sentence that ended with a full stop or question mark is finished, whatever its last word.
-  if (/[.?!]\s*$/.test(heard.trim()) && !/\b(um+|uh|er+m?|eh+m?|hmm)[.?!]?\s*$/i.test(heard.trim())) return false;
+  // A sentence ending with ? or ! is finished (unless a hesitation), whereas
+  // Deepgram's auto-punctuated trailing period (".") can still be a mid-sentence
+  // pause like "...the governor has done in." — so still check UNFINISHED_ENDINGS.
+  if (/[?!]\s*$/.test(trimmed) && !/\b(um+|uh|er+m?|eh+m?|hmm)[.?!]?\s*$/i.test(trimmed)) return false;
   return UNFINISHED_ENDINGS.has(words[words.length - 1]);
 }
 
