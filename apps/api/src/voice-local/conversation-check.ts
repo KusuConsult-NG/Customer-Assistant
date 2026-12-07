@@ -797,16 +797,25 @@ function standIn(sc: Scenario, name: string, args: Record<string, any>): unknown
     return { ok: true, data: { saved: true, fields: Object.keys(args) } };
   }
   if (name === 'search-knowledge') {
-    const q = normalizePlateauSearchQuery(String(args.query ?? ''));
+    const rawQ = String(args.query ?? '');
+    const q = normalizePlateauSearchQuery(rawQ);
     if (/information/i.test(q)) {
       return { ok: true, speak: 'The Commissioner for Information and Communication is Rt. Hon. Joyce Lohya Ramnap, M N I.', data: { found: true } };
     }
     if (/commissioner|health/i.test(q)) return { ok: true, speak: "The Commissioner for Health is Dr. Nicholas Ba'amlong.", data: { found: true } };
-    if (/\bpictda\b/i.test(q)) {
+    if (/\bpictda\b/i.test(q) || /\b(?:datang|datong)\b/i.test(rawQ)) {
       return {
         ok: true,
         speak:
           'The Director-General of the Plateau State Information and Communication Technology Development Agency (PICTDA) is Engr. Dominic Datong Gwaman. His predecessor was Mr. Daser David (2018 to 2023).',
+        data: { found: true },
+      };
+    }
+    if (/\bqua'?an\s+pan\b/i.test(q)) {
+      return {
+        ok: true,
+        speak:
+          "Qua'an Pan is a Local Government Area in Plateau South Senatorial District with headquarters in Ba'ap. The Executive Chairman of Qua'an Pan LGA is Hon. Christopher Manship (sworn in October 2024).",
         data: { found: true },
       };
     }
