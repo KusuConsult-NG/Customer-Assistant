@@ -114,4 +114,12 @@ describe('Smart 2023-present government project search', () => {
     expect(normalizePlateauSearchQuery('Who is Datang in government?')).toBe('Who is Datong in government?');
     expect(normalizePlateauSearchQuery('Projects in Pampa')).toBe("Projects in Qua'an Pan");
   });
+
+  it('routes broad "What has Governor Mutfwang done?" queries to the 15-second guided highlight', () => {
+    const res = searchTrackedProjects('What has Governor Mutfwang done?');
+    expect(res).not.toBeNull();
+    expect(res!.totalMatches).toBeGreaterThan(200);
+    expect(res!.summary).toMatch(/Local Government Area/i);
+    expect(res!.summary).toMatch(/roads, health, water, education, or agriculture/i);
+  });
 });
