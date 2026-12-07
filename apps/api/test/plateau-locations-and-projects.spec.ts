@@ -143,6 +143,8 @@ describe('Smart 2023-present government project search', () => {
     expect(searchTrackedProjects('Do you work on Saturdays?')).toBeNull();
     expect(searchTrackedProjects('How do I register at a hospital?')).toBeNull();
     expect(searchTrackedProjects('Where is Jos University Teaching Hospital?')).toBeNull();
+    expect(searchTrackedProjects('My road is bad in Rantya')).toBeNull();
+    expect(searchTrackedProjects('Our borehole is broken in Kabong')).toBeNull();
   });
 
   it('lists all matching Chairmen when caller asks ambiguously for Jos or Langtang Chairman', () => {

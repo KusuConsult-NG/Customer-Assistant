@@ -94,9 +94,9 @@ export function loadTrackedProjects(): TrackedProject[] {
 const PROJECT_QUERY_RE =
   /\b(project|projects|public works|road works?|road|roads|bridge|borehole|water scheme|school|classroom|hospital|phc|solar|transformer|electrification|fertilizer|tractor|achievement|achievements|done in|built in|constructed|rehabilitat|contract|accountability)\b|\bwhat\s+(?:has|have|did)\s+(?:the\s+)?(?:(?:governor|gov\.?)\s+)?(?:caleb\s+)?(?:manasseh\s+)?(?:mutfwang|governor|plateau\s+state\s+government|state\s+government|government|administration)\s+(?:done|achieved|accomplished|delivered|built)\b/i;
 
-/** Service/FAQ questions (how-to, hours, contact, registration, fees) should NOT be hijacked by tracked project search unless the caller explicitly asks for projects/contracts. */
+/** Service/FAQ questions and citizen defect reports should NOT be hijacked by tracked project search unless the caller explicitly asks for projects/contracts. */
 const NON_PROJECT_SERVICE_RE =
-  /\b(how do i|how does|how can i|how to (?:register|enrol|enroll|apply|pay|renew|get|contact)|opening hours|working hours|office hours|work on saturdays?|phone number|hotline|contact number|email|website|where is|fee|fees|cost to)\b/i;
+  /\b(how do i|how does|how can i|how to (?:register|enrol|enroll|apply|pay|renew|get|contact)|opening hours|working hours|office hours|work on saturdays?|phone number|hotline|contact number|email|website|where is|fee|fees|cost to|is bad|are bad|is broken|are broken|is spoilt|is damaged|not working|burst pipe|no water|collapsed|report a|complain)\b/i;
 
 export interface ProjectSearchResult {
   totalMatches: number;
