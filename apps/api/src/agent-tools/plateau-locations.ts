@@ -246,21 +246,25 @@ export function lookupLgaLeadership(query: string, callerLga?: string | null, ca
 
   if (asksChairman && !embeddedLga) {
     if (/\bjos\b(?!\s+(?:north|south|east))/i.test(low)) {
-      const josList = leadData.lgas
-        .filter((l) => /^jos\s+/i.test(l.lga) && l.chairman)
+      const order = ['Jos North', 'Jos South', 'Jos East'];
+      const josList = order
+        .map((name) => leadData.lgas.find((l) => l.lga === name))
+        .filter((l): l is NonNullable<typeof l> => Boolean(l?.chairman))
         .map((l) => `${l.lga}: ${l.chairman!.title} ${l.chairman!.name}`)
         .join('; ');
       if (josList) {
-        return `Plateau State has three Jos Local Government Areas (Chairmen sworn in October 2024): ${josList}.`;
+        return `There is no single Jos Local Government Area — Jos is divided into Jos North, Jos South, and Jos East (Chairmen sworn in October 2024): ${josList}.`;
       }
     }
     if (/\blangtang\b(?!\s+(?:north|south))/i.test(low)) {
-      const langtangList = leadData.lgas
-        .filter((l) => /^langtang\s+/i.test(l.lga) && l.chairman)
+      const order = ['Langtang North', 'Langtang South'];
+      const langtangList = order
+        .map((name) => leadData.lgas.find((l) => l.lga === name))
+        .filter((l): l is NonNullable<typeof l> => Boolean(l?.chairman))
         .map((l) => `${l.lga}: ${l.chairman!.title} ${l.chairman!.name}`)
         .join('; ');
       if (langtangList) {
-        return `Plateau State has two Langtang Local Government Areas (Chairmen sworn in October 2024): ${langtangList}.`;
+        return `There is no single Langtang Local Government Area — Langtang is divided into Langtang North and Langtang South (Chairmen sworn in October 2024): ${langtangList}.`;
       }
     }
   }
