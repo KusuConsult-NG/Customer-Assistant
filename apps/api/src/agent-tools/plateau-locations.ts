@@ -281,3 +281,17 @@ export function lookupLgaLeadership(query: string, callerLga?: string | null, ca
   }
   return null;
 }
+
+/**
+ * Normalize frequent 8 kHz phone-ASR mishearings of Plateau State acronyms,
+ * names, and LGAs before running knowledge/FAQ/project search so callers get
+ * real grounded answers instead of "no information" declines.
+ */
+export function normalizePlateauSearchQuery(query: string): string {
+  return (query ?? '')
+    .replace(/\b(?:pigda|pigga|picda|pikda)\b/gi, 'PICTDA')
+    .replace(/\b(dg|director[\s-]+general)\s+of\s+(?:pidgin|pigeon|victor)\b/gi, '$1 of PICTDA')
+    .replace(/\b(?:datang|that\s+tongue)\b/gi, 'Datong')
+    .replace(/\b(?:kwan\s*pan|quan\s*pan|kwampan|pampa)\b/gi, "Qua'an Pan")
+    .trim();
+}

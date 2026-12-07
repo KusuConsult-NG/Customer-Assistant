@@ -2,6 +2,7 @@ import {
   loadPlateauLgaLeadership,
   loadPlateauLocations,
   lookupLgaLeadership,
+  normalizePlateauSearchQuery,
   resolvePlateauLocation,
 } from '../src/agent-tools/plateau-locations';
 import { loadTrackedProjects, searchTrackedProjects } from '../src/agent-tools/project-search';
@@ -94,5 +95,23 @@ describe('Smart 2023-present government project search', () => {
     expect(barkin2025!.lga).toBe('Barkin Ladi');
     expect(barkin2025!.year).toBe(2025);
     expect(barkin2025!.top.every((p) => p.year === 2025)).toBe(true);
+
+    const barkinRoads = searchTrackedProjects('What road projects has Governor Mutfwang done in Barkin Ladi?');
+    expect(barkinRoads).not.toBeNull();
+    expect(barkinRoads!.lga).toBe('Barkin Ladi');
+    expect(barkinRoads!.top.every((p) => p.sector === 'Public Works & Roads')).toBe(true);
+
+    // Broad overview query returns a crisp 15-second highlight + guided LGA/sector menu.
+    const overview = searchTrackedProjects("What projects has Governor Mutfwang done in Plateau State?");
+    expect(overview).not.toBeNull();
+    expect(overview!.totalMatches).toBeGreaterThanOrEqual(500);
+    expect(overview!.summary).toContain('Would you like to hear projects in a specific Local Government Area, or by sector');
+  });
+
+  it('normalizes phone-ASR mishearings (Pigda/DG of Pidgin/Datang/Pampa) before knowledge lookup', () => {
+    expect(normalizePlateauSearchQuery('Who is the DG of Pigda?')).toBe('Who is the DG of PICTDA?');
+    expect(normalizePlateauSearchQuery('Who is the DG of Pidgin?')).toBe('Who is the DG of PICTDA?');
+    expect(normalizePlateauSearchQuery('Who is Datang in government?')).toBe('Who is Datong in government?');
+    expect(normalizePlateauSearchQuery('Projects in Pampa')).toBe("Projects in Qua'an Pan");
   });
 });
