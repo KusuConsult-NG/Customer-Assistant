@@ -92,7 +92,7 @@ describe('a garbled fragment is asked again, never left in silence', () => {
   it('the approved lines', () => {
     expect(REPEAT_LINES).toEqual({
       en: "Sorry, I didn't catch that. Could you please say it again?",
-      ha: 'Yi hakuri, ban ji sosai ba. Don Allah ku sake faɗa?',
+      ha: 'Yi hakuri, ban ji sosai ba. Don Allah ka sake faɗa?',
       pcm: 'Sorry, I no hear am well. Abeg talk am again?',
     });
   });

@@ -57,7 +57,7 @@ export const HOLD_LINES = [
  * says goodbye (owner-approved 1 Dec 2026). Fixed lines, never the model: on
  * 1 Dec 2026 a caller who had said nothing was told what they were calling for.
  */
-export const CHECK_IN_LINES = { en: 'Hello, are you still there? Please go ahead, I am listening.', ha: 'Sannu, kuna nan? Ina sauraro, ku ci gaba.', pcm: 'Hello, you still dey there? Abeg talk, I dey hear you.' } as const;
+export const CHECK_IN_LINES = { en: 'Hello, are you still there? Please go ahead, I am listening.', ha: 'Sannu, kana nan? Ina sauraro, ka ci gaba.', pcm: 'Hello, you still dey there? Abeg talk, I dey hear you.' } as const;
 
 /**
  * Added by the line when an answer from the records ends with no question
@@ -66,8 +66,8 @@ export const CHECK_IN_LINES = { en: 'Hello, are you still there? Please go ahead
  * caller with no name on file; `more` for everyone else.
  */
 export const FOLLOW_UP_LINES = {
-  name: { en: 'To get started, may I kindly know your full name?', ha: 'Don Allah, mene ne cikakken sunanku?', pcm: 'Abeg, wetin be your full name?' },
-  more: { en: 'Is there anything else I can assist you with today?', ha: 'Akwai wani abu kuma da zan iya taimaka muku da shi?', pcm: 'Anything else wey I fit help you with today?' },
+  name: { en: 'To get started, may I kindly know your full name?', ha: 'Don Allah, mene ne cikakken sunanka?', pcm: 'Abeg, wetin be your full name?' },
+  more: { en: 'Is there anything else I can assist you with today?', ha: 'Akwai wani abu kuma da zan iya taimaka maka da shi?', pcm: 'Anything else wey I fit help you with today?' },
 } as const;
 
 /**
@@ -76,7 +76,7 @@ export const FOLLOW_UP_LINES = {
  */
 export const REPEAT_LINES = {
   en: "Sorry, I didn't catch that. Could you please say it again?",
-  ha: 'Yi hakuri, ban ji sosai ba. Don Allah ku sake faɗa?',
+  ha: 'Yi hakuri, ban ji sosai ba. Don Allah ka sake faɗa?',
   pcm: 'Sorry, I no hear am well. Abeg talk am again?',
 } as const;
 

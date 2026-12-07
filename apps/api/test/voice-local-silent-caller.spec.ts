@@ -101,7 +101,7 @@ describe('a silent caller hears fixed lines in their language, never the model',
   it('the approved lines', () => {
     expect(CHECK_IN_LINES).toEqual({
       en: 'Hello, are you still there? Please go ahead, I am listening.',
-      ha: 'Sannu, kuna nan? Ina sauraro, ku ci gaba.',
+      ha: 'Sannu, kana nan? Ina sauraro, ka ci gaba.',
       pcm: 'Hello, you still dey there? Abeg talk, I dey hear you.',
     });
   });
@@ -135,7 +135,7 @@ describe('a silent caller hears fixed lines in their language, never the model',
     offset += 12_500;
     await wait(1_500);
     expect(modelCalls).toBe(0);
-    expect(spoken.join(' ')).toContain(lang === 'ha' ? 'Sannu, kuna nan?' : 'Hello, you still dey there?');
+    expect(spoken.join(' ')).toContain(lang === 'ha' ? 'Sannu, kana nan?' : 'Hello, you still dey there?');
     await s.finish('completed');
   });
 });

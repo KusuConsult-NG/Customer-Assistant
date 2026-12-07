@@ -153,8 +153,8 @@ describe('an answer from the records never ends in silence', () => {
 
   it('the approved lines', () => {
     expect(FOLLOW_UP_LINES).toEqual({
-      name: { en: 'To get started, may I kindly know your full name?', ha: 'Don Allah, mene ne cikakken sunanku?', pcm: 'Abeg, wetin be your full name?' },
-      more: { en: 'Is there anything else I can assist you with today?', ha: 'Akwai wani abu kuma da zan iya taimaka muku da shi?', pcm: 'Anything else wey I fit help you with today?' },
+      name: { en: 'To get started, may I kindly know your full name?', ha: 'Don Allah, mene ne cikakken sunanka?', pcm: 'Abeg, wetin be your full name?' },
+      more: { en: 'Is there anything else I can assist you with today?', ha: 'Akwai wani abu kuma da zan iya taimaka maka da shi?', pcm: 'Anything else wey I fit help you with today?' },
     });
   });
 });
