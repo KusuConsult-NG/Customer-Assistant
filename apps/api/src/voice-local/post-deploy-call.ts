@@ -22,8 +22,10 @@
  *   node apps/api/dist/voice-local/post-deploy-call.js
  */
 import * as net from 'net';
+import * as path from 'path';
 import { encodeFrame, FRAME_BYTES, FrameReader, KIND, uuidToPayload } from './audiosocket';
-import { assistantTtsFromEnv } from './tts';
+import { assistantTtsFromEnv, CachedSpeech } from './tts';
+import { TtsCache } from './tts-cache';
 
 export interface Thresholds {
   /** A frame louder than this (RMS of 16-bit samples) is sound. */
@@ -159,13 +161,25 @@ export async function testCall(deps: CallDeps, t: Thresholds = DEFAULTS): Promis
     if (!stage('opening', opened, opened ? `${(soundSince(started) / 1000).toFixed(1)} s of opening heard` : closed ? 'the line hung up during the opening' : `only ${(soundSince(started) / 1000).toFixed(1)} s of sound in ${t.openingTimeoutMs / 1000} s`, started)) return out;
 
     // 3. The language answer, through real recognition.
-    await say('English.');
+    started = now();
+    try {
+      await say('English.');
+    } catch (e: any) {
+      stage('language', false, `could not synthesise test caller speech: ${e?.message ?? e}`, started);
+      return out;
+    }
     started = now();
     const answered = await waitFor(() => soundSince(started) >= t.replySoundMs && quietFor() >= t.pauseMs, t.replyTimeoutMs);
     if (!stage('language', answered, answered ? `answered with ${(soundSince(started) / 1000).toFixed(1)} s of sound` : 'no reply to "English."', started)) return out;
 
     // 4. A question the model must answer (search, model, voice).
-    await say('Who is the Commissioner for Information?');
+    started = now();
+    try {
+      await say('Who is the Commissioner for Information?');
+    } catch (e: any) {
+      stage('answer', false, `could not synthesise test caller speech: ${e?.message ?? e}`, started);
+      return out;
+    }
     started = now();
     const replied = await waitFor(() => soundSince(started) >= t.answerSoundMs && quietFor() >= t.pauseMs, t.replyTimeoutMs + 15_000);
     if (!stage('answer', replied, replied ? `answered with ${(soundSince(started) / 1000).toFixed(1)} s of sound` : `only ${(soundSince(started) / 1000).toFixed(1)} s of sound: no real answer`, started)) return out;
@@ -193,6 +207,11 @@ async function main() {
   if (!secret) throw new Error('LOCAL_VOICE_SECRET is not set: the test call cannot register.');
   const engine = assistantTtsFromEnv('male');
   if (!engine) throw new Error('No speech engine is configured: the test call cannot speak.');
+  // Cache the two static test-caller phrases on disk (not PII) so a slow Spitch
+  // response synthesising the caller's side does not fail a healthy deploy.
+  const cacheDir = process.env.VOICE_CACHE_DIR?.trim() || path.join(process.env.STORAGE_DIR?.trim() || process.cwd(), 'tts-cache');
+  const cache = new TtsCache(cacheDir);
+  const cachedSpeaker = new CachedSpeech(engine, cache);
   const stages = await testCall({
     register: async () => {
       const r = await fetch(`${api}/api/voice-local/register`, {
@@ -207,8 +226,9 @@ async function main() {
     // The listener binds 0.0.0.0 in the container; this call comes from inside it.
     host: '127.0.0.1',
     port: Number(process.env.AUDIOSOCKET_PORT || 9092),
-    speak: (text) => engine.synthesize(text),
+    speak: async (text) => (await cachedSpeaker.speak(text)).audio,
   });
+  await cache.flush();
   for (const s of stages) console.log(`${s.ok ? 'PASS' : 'FAIL'} ${s.stage.padEnd(9)} ${(s.ms / 1000).toFixed(1).padStart(5)} s  ${s.detail}`);
   const ok = stages.length === 5 && stages.every((s) => s.ok);
   console.log(ok ? 'TEST CALL PASSED: a caller is answered, heard and replied to.' : 'TEST CALL FAILED.');

@@ -36,6 +36,8 @@ ok='{"name":"build-and-test","status":"completed","conclusion":"success"},{"name
 # 1. CI's verdict for the commit.
 answer 200 "$(run "$ok")"
 [ "$(ci_state)" = green ] || fail "all checks passed, read as: $(ci_state)"
+answer 200 "$(run "$ok,{\"name\":\"check\",\"status\":\"completed\",\"conclusion\":\"failure\"}")"
+[ "$(ci_state)" = green ] || fail "a red production-monitor check run should not fail CI, read as: $(ci_state)"
 answer 200 "$(run '{"name":"build-and-test","status":"completed","conclusion":"failure"},{"name":"disaster-recovery-drill","status":"completed","conclusion":"success"}')"
 [ "$(ci_state)" = "red:build-and-test" ] || fail "a failed check, read as: $(ci_state)"
 answer 200 "$(run '{"name":"build-and-test","status":"in_progress","conclusion":null},{"name":"disaster-recovery-drill","status":"completed","conclusion":"success"}')"

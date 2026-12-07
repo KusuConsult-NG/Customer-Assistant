@@ -71,7 +71,10 @@ ci_state() {
   fi
   python3 -c '
 import json, sys
-runs = json.loads(sys.argv[1]).get("check_runs", [])
+# Ignore the 5-minute external Production monitor cron job ("check"): a transient
+# ping during a container restart/rollback attaches a red "check" run to HEAD even
+# when CI (build-and-test, disaster-recovery-drill) is green.
+runs = [r for r in json.loads(sys.argv[1]).get("check_runs", []) if r.get("name") != "check"]
 if not runs: print("pending:no CI results yet"); sys.exit()
 waiting = [r["name"] for r in runs if r.get("status") != "completed"]
 bad = [r["name"] for r in runs if r.get("status") == "completed" and r.get("conclusion") not in ("success", "skipped", "neutral")]
