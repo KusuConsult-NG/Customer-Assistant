@@ -191,8 +191,8 @@ export function searchTrackedProjects(
     }
 
     if (matchedSectors.length > 0) {
-      if (matchedSectors.includes(p.sector)) score += 25;
-      else if (!normLga) continue;
+      if (matchedSectors.includes(p.sector)) score += 30;
+      else continue;
     }
 
     if (targetYear) {

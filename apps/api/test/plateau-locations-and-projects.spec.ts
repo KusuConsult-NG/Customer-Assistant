@@ -95,6 +95,11 @@ describe('Smart 2023-present government project search', () => {
     expect(barkin2025!.lga).toBe('Barkin Ladi');
     expect(barkin2025!.year).toBe(2025);
     expect(barkin2025!.top.every((p) => p.year === 2025)).toBe(true);
+
+    const barkinRoads = searchTrackedProjects('What road projects has Governor Mutfwang done in Barkin Ladi?');
+    expect(barkinRoads).not.toBeNull();
+    expect(barkinRoads!.lga).toBe('Barkin Ladi');
+    expect(barkinRoads!.top.every((p) => p.sector === 'Public Works & Roads')).toBe(true);
   });
 
   it('normalizes phone-ASR mishearings (Pigda/DG of Pidgin/Datang/Pampa) before knowledge lookup', () => {
