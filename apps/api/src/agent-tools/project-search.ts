@@ -152,7 +152,8 @@ export function searchTrackedProjects(
   // Check if query mentions a specific town/keyword not in our location list
   const stopWords = new Set([
     'what', 'which', 'are', 'the', 'in', 'for', 'of', 'to', 'from', 'since', 'date', 'plateau', 'state',
-    'government', 'governor', 'mutfwang', 'projects', 'project', 'done', 'has', 'have', 'local', 'area',
+    'government', 'governor', 'mutfwang', 'caleb', 'manasseh', 'administration', 'projects', 'project',
+    'achievement', 'achievements', 'overview', 'summary', 'done', 'has', 'have', 'local', 'area',
     'lga', 'ward', 'tell', 'me', 'about', 'list', 'all', 'give', 'details', 'any', 'there', 'is',
   ]);
   const queryTerms = q
@@ -162,7 +163,17 @@ export function searchTrackedProjects(
     .filter((w) => w.length >= 4 && !stopWords.has(w) && !locData.lgas.some((l) => normalizePlace(l.name) === w));
 
   if (!normLga && matchedSectors.length === 0 && !targetYear && !wantCompleted && !wantOngoing && queryTerms.length === 0) {
-    return null;
+    // Broad overview query (e.g. "What has Governor Mutfwang done?", "Plateau State government projects"):
+    // return a crisp 15-second highlight + guided LGA/sector menu instead of a long monologue.
+    const summary =
+      `Since May 2023, the Plateau State Government has tracked ${projects.length} projects across all 17 LGAs — including major roads and bridges like the Bisichi–Fan–Mangu Halle highway and Utonkon Bridge, Tin City Metro buses and commuter rail, and over 105 revitalised Primary Healthcare Centres with free PLASCHEMA coverage. ` +
+      `Would you like to hear projects in a specific Local Government Area, or by sector — such as roads, health, water, education, or agriculture?`;
+    return {
+      totalMatches: projects.length,
+      localMatches: 0,
+      top: [],
+      summary,
+    };
   }
 
   const scored: Array<{ p: TrackedProject; score: number; local: boolean }> = [];

@@ -100,6 +100,12 @@ describe('Smart 2023-present government project search', () => {
     expect(barkinRoads).not.toBeNull();
     expect(barkinRoads!.lga).toBe('Barkin Ladi');
     expect(barkinRoads!.top.every((p) => p.sector === 'Public Works & Roads')).toBe(true);
+
+    // Broad overview query returns a crisp 15-second highlight + guided LGA/sector menu.
+    const overview = searchTrackedProjects("What projects has Governor Mutfwang done in Plateau State?");
+    expect(overview).not.toBeNull();
+    expect(overview!.totalMatches).toBeGreaterThanOrEqual(500);
+    expect(overview!.summary).toContain('Would you like to hear projects in a specific Local Government Area, or by sector');
   });
 
   it('normalizes phone-ASR mishearings (Pigda/DG of Pidgin/Datang/Pampa) before knowledge lookup', () => {
