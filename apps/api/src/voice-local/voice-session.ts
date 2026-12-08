@@ -566,6 +566,8 @@ export class VoiceSession {
   private pendingGenderNote: string | null = null;
   /** Last language persisted via update-caller-profile in this session (avoids duplicate writes). */
   private savedLanguage: CallLanguage | null = null;
+  /** In-flight prefetch search that outlasted PREFETCH_MAX_MS, reused if the model calls search-knowledge next. */
+  private pendingPrefetch: { query: string; promise: Promise<any> } | null = null;
   /** Buffered 20 ms caller PCM frames for the current Hausa turn (sent to Spitch on end-of-turn). */
   private turnAudio: Buffer[] = [];
   private transcribing = false;
@@ -1431,22 +1433,31 @@ export class VoiceSession {
           this.deps.log('voice_local_hausa_yes', { heard: lastMsg.content.slice(0, 20) });
         }
       }
+      this.pendingPrefetch = null;
       if (!searched && prefetchSearchEnabled() && this.messages[this.messages.length - 1]?.role === 'user') {
         const words = lastCallerWords(this.messages);
         if (asksForInformation(words)) {
           const started = this.now();
-          const result: any = await Promise.race([
-            this.deps.runTool('search-knowledge', { query: words }).catch(() => null),
-            new Promise((r) => setTimeout(() => r(null), PREFETCH_MAX_MS)),
+          const prefetchPromise = this.deps.runTool('search-knowledge', { query: words }).catch(() => null);
+          const TIMED_OUT = Symbol('prefetch_timeout');
+          const raced: any = await Promise.race([
+            prefetchPromise,
+            new Promise((r) => setTimeout(() => r(TIMED_OUT), PREFETCH_MAX_MS)),
           ]);
           if (abort.signal.aborted || this.outcome) return;
-          const found = !!result && result.ok !== false && result?.data?.found !== false && String(result?.speak ?? '').trim() !== '';
-          this.deps.log('voice_local_prefetched_search', { ms: this.now() - started, found });
-          if (found) {
-            const content = JSON.stringify({ ...result, howToSpeakIt: knowledgeGuidance(result, { prefetched: true }) }).slice(0, 12_000);
-            this.messages.push({ role: 'user', content: `${PREFETCHED_SEARCH_NOTE}\n${content}` });
-            searched = true;
-            searchText += ` ${content}`;
+          if (raced === TIMED_OUT) {
+            this.pendingPrefetch = { query: words, promise: prefetchPromise };
+            this.deps.log('voice_local_prefetched_search', { ms: this.now() - started, found: false, timedOut: true });
+          } else {
+            const result = raced;
+            const found = !!result && result.ok !== false && result?.data?.found !== false && String(result?.speak ?? '').trim() !== '';
+            this.deps.log('voice_local_prefetched_search', { ms: this.now() - started, found });
+            if (found) {
+              const content = JSON.stringify({ ...result, howToSpeakIt: knowledgeGuidance(result, { prefetched: true }) }).slice(0, 12_000);
+              this.messages.push({ role: 'user', content: `${PREFETCHED_SEARCH_NOTE}\n${content}` });
+              searched = true;
+              searchText += ` ${content}`;
+            }
           }
         }
       }
@@ -1809,7 +1820,13 @@ export class VoiceSession {
       const started = this.now();
       let result: unknown;
       try {
-        result = await this.deps.runTool(call.function.name, args);
+        const pending = call.function.name === 'search-knowledge' ? this.pendingPrefetch : null;
+        if (pending && prefetchMatchesToolQuery(pending.query, String(args.query ?? ''))) {
+          this.pendingPrefetch = null;
+          result = (await pending.promise) ?? (await this.deps.runTool(call.function.name, args));
+        } else {
+          result = await this.deps.runTool(call.function.name, args);
+        }
         if (call.function.name === 'search-knowledge') searched = true;
       } finally {
         if (filler) clearTimeout(filler);
@@ -2645,7 +2662,27 @@ export function asksForInformation(said: string): boolean {
 }
 
 /** The search the line makes before the model answers is given up after this long (the model then searches itself). */
-export const PREFETCH_MAX_MS = 1_500;
+export const PREFETCH_MAX_MS = 900;
+
+/**
+ * Whether an in-flight prefetch query is close enough to the model's own
+ * search-knowledge query to reuse its already-running result instead of
+ * firing a duplicate vector search.
+ */
+export function prefetchMatchesToolQuery(prefetchQuery: string, toolQuery: string): boolean {
+  const norm = (s: string) =>
+    s
+      .toLowerCase()
+      .replace(/[^a-z0-9\s]+/g, ' ')
+      .split(/\s+/)
+      .filter((w) => w.length >= 3);
+  const a = new Set(norm(prefetchQuery));
+  const b = norm(toolQuery);
+  if (!a.size || !b.length) return false;
+  let shared = 0;
+  for (const w of b) if (a.has(w)) shared++;
+  return shared >= Math.max(1, Math.ceil(b.length * 0.5));
+}
 /** LOCAL_VOICE_PREFETCH_SEARCH=0 turns the line's own search off. */
 export function prefetchSearchEnabled(): boolean {
   return !/^(0|off|false|no)$/i.test(process.env.LOCAL_VOICE_PREFETCH_SEARCH?.trim() ?? '');
