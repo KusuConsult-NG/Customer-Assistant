@@ -6,6 +6,8 @@ import {
   resolvePlateauLocation,
 } from '../src/agent-tools/plateau-locations';
 import { loadTrackedProjects, searchTrackedProjects } from '../src/agent-tools/project-search';
+import { loadPlateauMdas, searchPlateauMda } from '../src/agent-tools/mda-search';
+import { prefetchMatchesToolQuery } from '../src/voice-local/voice-session';
 
 describe('Plateau State location resolver (communities, wards, LGAs, postal codes)', () => {
   it('loads all 17 LGAs with verified wards and NIPOST postal codes', () => {
@@ -143,6 +145,8 @@ describe('Smart 2023-present government project search', () => {
     expect(searchTrackedProjects('Do you work on Saturdays?')).toBeNull();
     expect(searchTrackedProjects('How do I register at a hospital?')).toBeNull();
     expect(searchTrackedProjects('Where is Jos University Teaching Hospital?')).toBeNull();
+    expect(searchTrackedProjects('My road is bad in Rantya')).toBeNull();
+    expect(searchTrackedProjects('Our borehole is broken in Kabong')).toBeNull();
   });
 
   it('lists all matching Chairmen when caller asks ambiguously for Jos or Langtang Chairman', () => {
@@ -155,5 +159,62 @@ describe('Smart 2023-present government project search', () => {
     const langtang = lookupLgaLeadership('Who is the Chairman of Langtang?');
     expect(langtang).toContain('Langtang North');
     expect(langtang).toContain('Langtang South');
+  });
+
+  it('returns full project metadata (% completion, agency, contract sum, RAAMP bundle note) for specific project follow-ups (live call 7 Dec 2026)', () => {
+    const chibi = searchTrackedProjects('What is the contract sum and percentage completion of Da Chibi Rwang Street?');
+    expect(chibi).not.toBeNull();
+    expect(chibi!.top[0].title).toMatch(/Da Chibi Rwang Street/i);
+    expect(chibi!.summary).toContain('0%');
+    expect(chibi!.summary).toContain('₦1.25 billion');
+    expect(chibi!.summary).toContain('Plateau State Roads Maintenance Agency');
+    expect(chibi!.summary).toContain('2.205 km');
+
+    const kwatas = searchTrackedProjects('What is the value of the Bod Washen Mabong Kwatas Road project?');
+    expect(kwatas).not.toBeNull();
+    expect(kwatas!.top[0].title).toMatch(/Kwatas/i);
+    expect(kwatas!.summary).toContain('0%');
+    expect(kwatas!.summary).toContain('Rural Access and Agricultural Marketing Project');
+    expect(kwatas!.summary).toContain('₦5.54 billion');
+    expect(kwatas!.summary).toContain('PL-2023-022');
+  });
+
+  it('answers Plateau State MDA leadership, location, and citizen service queries deterministically without hijacking unrelated topics', () => {
+    const mdas = loadPlateauMdas();
+    expect(mdas.length).toBeGreaterThanOrEqual(55);
+
+    const moh = searchPlateauMda('Who is the Commissioner for Health?');
+    expect(moh).not.toBeNull();
+    expect(moh!.mda.acronym).toBe('MOH');
+    expect(moh!.summary).toContain("Dr. Nicholas Ba'amlong");
+
+    const ssg = searchPlateauMda('Who is the SSG?');
+    expect(ssg).not.toBeNull();
+    expect(ssg!.mda.acronym).toBe('OSGS');
+    expect(ssg!.summary).toContain('Samuel Nanchang Jatau');
+
+    const plaschema = searchPlateauMda('How does PLASCHEMA work?');
+    expect(plaschema).not.toBeNull();
+    expect(plaschema!.mda.acronym).toBe('PLASCHEMA');
+    expect(plaschema!.summary).toContain('₦12,000/year');
+    expect(plaschema!.summary).toContain('+2347007001111');
+    expect(plaschema!.summary).toContain('info@plaschema.org');
+
+    const pictda = searchPlateauMda('Where is PICTDA located?');
+    expect(pictda).not.toBeNull();
+    expect(pictda!.mda.acronym).toBe('PICTDA');
+    expect(pictda!.summary).toContain('Little Rayfield');
+    expect(pictda!.summary).toContain('Dominic Datong Gwaman');
+
+    // Never hijack December events, House of Assembly, or citizen defect reports
+    expect(searchPlateauMda('What events are happening in December Tourism Month?')).toBeNull();
+    expect(searchPlateauMda('Who is the Speaker of the Plateau State House of Assembly?')).toBeNull();
+    expect(searchPlateauMda('My road is bad in Rantya')).toBeNull();
+  });
+
+  it('matches overlapping in-flight prefetch queries so slow vector searches are reused rather than duplicated', () => {
+    expect(prefetchMatchesToolQuery('What events are happening in December in Plateau State?', 'December events Plateau State')).toBe(true);
+    expect(prefetchMatchesToolQuery('How do I get a building permit in Jos?', 'building permit JMDB Jos')).toBe(true);
+    expect(prefetchMatchesToolQuery('Who is the Commissioner for Health?', 'December Tourism Month events')).toBe(false);
   });
 });

@@ -92,11 +92,11 @@ export function loadTrackedProjects(): TrackedProject[] {
 }
 
 const PROJECT_QUERY_RE =
-  /\b(project|projects|public works|road works?|road|roads|bridge|borehole|water scheme|school|classroom|hospital|phc|solar|transformer|electrification|fertilizer|tractor|achievement|achievements|done in|built in|constructed|rehabilitat|contract|accountability)\b|\bwhat\s+(?:has|have|did)\s+(?:the\s+)?(?:(?:governor|gov\.?)\s+)?(?:caleb\s+)?(?:manasseh\s+)?(?:mutfwang|governor|plateau\s+state\s+government|state\s+government|government|administration)\s+(?:done|achieved|accomplished|delivered|built)\b/i;
+  /\b(project|projects|public works|road works?|road|roads|street|bridge|borehole|water scheme|school|classroom|hospital|phc|solar|transformer|electrification|fertilizer|tractor|achievement|achievements|done in|built in|constructed|rehabilitat|contract|completion|percentage|accountability)\b|\bwhat\s+(?:has|have|did)\s+(?:the\s+)?(?:(?:governor|gov\.?)\s+)?(?:caleb\s+)?(?:manasseh\s+)?(?:mutfwang|governor|plateau\s+state\s+government|state\s+government|government|administration)\s+(?:done|achieved|accomplished|delivered|built)\b/i;
 
-/** Service/FAQ questions (how-to, hours, contact, registration, fees) should NOT be hijacked by tracked project search unless the caller explicitly asks for projects/contracts. */
+/** Service/FAQ questions and citizen defect reports should NOT be hijacked by tracked project search unless the caller explicitly asks for projects/contracts. */
 const NON_PROJECT_SERVICE_RE =
-  /\b(how do i|how does|how can i|how to (?:register|enrol|enroll|apply|pay|renew|get|contact)|opening hours|working hours|office hours|work on saturdays?|phone number|hotline|contact number|email|website|where is|fee|fees|cost to)\b/i;
+  /\b(how do i|how does|how can i|how to (?:register|enrol|enroll|apply|pay|renew|get|contact)|opening hours|working hours|office hours|work on saturdays?|phone number|hotline|contact number|email|website|where is|fee|fees|cost to|is bad|are bad|is broken|are broken|is spoilt|is damaged|not working|burst pipe|no water|collapsed|report a|complain)\b/i;
 
 export interface ProjectSearchResult {
   totalMatches: number;
@@ -163,7 +163,8 @@ export function searchTrackedProjects(
     'all', 'give', 'details', 'any', 'there', 'is', 'want', 'know', 'that', 'this', 'they', 'them', 'their', 'with',
     'been', 'were', 'will', 'would', 'could', 'should', 'please', 'kindly', 'hear', 'find', 'show', 'some', 'more',
     'many', 'much', 'most', 'very', 'just', 'also', 'only', 'into', 'onto', 'over', 'under', 'road', 'roads', 'water',
-    'health', 'school', 'schools', 'education', 'agriculture', 'power', 'energy', 'work', 'works',
+    'health', 'school', 'schools', 'education', 'agriculture', 'power', 'energy', 'work', 'works', 'street', 'cost',
+    'value', 'worth', 'price', 'amount', 'contract', 'percentage', 'percent', 'completion', 'status', 'agency', 'budget',
   ]);
   const queryTerms = q
     .toLowerCase()
@@ -235,9 +236,12 @@ export function searchTrackedProjects(
       else continue;
     }
 
+    const titleLower = p.title.toLowerCase();
     for (const term of queryTerms) {
       const escaped = term.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-      if (new RegExp(`\\b${escaped}\\b`, 'i').test(haystack)) score += 12;
+      const re = new RegExp(`\\b${escaped}\\b`, 'i');
+      if (re.test(titleLower)) score += 30;
+      else if (re.test(haystack)) score += 12;
     }
 
     if (score > 0) scored.push({ p, score, local });
@@ -256,12 +260,25 @@ export function searchTrackedProjects(
     targetYear ? `(${targetYear})` : '(2023 to date)',
   ].filter(Boolean);
 
+  const raampBundle = projects.find((x) => x.code === 'PL-2023-022' && x.contractSum);
   const lines = top.map((p, i) => {
     const cleanTitle = p.title.replace(/\s+/g, ' ').trim();
     const loc = p.isStatewide ? 'Statewide (multiple LGAs)' : `${p.lgas.join(', ')}${p.ward ? ` (${p.ward.slice(0, 60)})` : ''}`;
-    const statusClean = p.status.replace(/\s*\(0%\)/, '').trim();
-    const sum = p.contractSum ? `, Contract Sum: ${p.contractSum}` : '';
-    return `${i + 1}. ${cleanTitle} — ${p.sector}, ${loc}, Status: ${statusClean}${sum}${p.year ? `, Year: ${p.year}` : ''}.`;
+    const statusClean = p.status.trim();
+    const agencyPart = p.agency ? `, Agency: ${p.agency}` : '';
+    let sum = p.contractSum ? `, Contract Sum: ${p.contractSum}` : '';
+    if (!sum && raampBundle && /rural access/i.test(p.agency)) {
+      const normTitle = cleanTitle.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+      const distinctive = normTitle.split(/\s+/).filter((w) => w.length >= 5 && !/^(road|with|spur|junction|market|bridge|culvert)$/.test(w));
+      if (distinctive.length > 0 && distinctive.some((w) => raampBundle.ward.toLowerCase().includes(w))) {
+        sum = `, Contract Sum: not listed individually (part of the ${raampBundle.contractSum} RAAMP rural roads bundle, ${raampBundle.code})`;
+      }
+    }
+    const detailPart =
+      p.details && (scored.length <= 3 || i === 0)
+        ? `, Details: ${p.details.replace(/\s+/g, ' ').trim().slice(0, 140)}`
+        : '';
+    return `${i + 1}. ${cleanTitle} — ${p.sector}, ${loc}${agencyPart}, Status: ${statusClean}${sum}${p.year ? `, Year: ${p.year}` : ''}${detailPart}.`;
   });
 
   const summary =

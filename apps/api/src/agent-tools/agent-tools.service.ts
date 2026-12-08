@@ -65,6 +65,7 @@ import { ElevenLabsTakeoverService } from './elevenlabs-takeover.service';
 import { OnboardingService } from '../onboarding/onboarding.service';
 import { lookupLgaLeadership, normalizePlateauSearchQuery, resolvePlateauLocation } from './plateau-locations';
 import { searchTrackedProjects } from './project-search';
+import { searchPlateauMda } from './mda-search';
 
 /**
  * The body ElevenLabs expects back from the conversation-start webhook — the
@@ -1945,6 +1946,23 @@ export class AgentToolsService implements OnModuleInit, OnModuleDestroy {
               instruction:
                 'Answer concisely using the top 3 projects listed here (no markdown bullets). ' +
                 'If there are more matching projects, mention the total count and ask if the caller would like to hear more.',
+            },
+          };
+        }
+
+        // 3. Verified Plateau State MDA Directory, Leadership & Citizen Services (~5ms deterministic lookup).
+        const mdaHit = searchPlateauMda(searchQ);
+        if (mdaHit) {
+          return {
+            ok: true,
+            speak: speakableHonours(mdaHit.summary),
+            data: {
+              source: 'mda-directory',
+              acronym: mdaHit.mda.acronym,
+              name: mdaHit.mda.name,
+              instruction:
+                'Answer concisely and directly from the verified MDA profile here. ' +
+                'Say every name and title exactly as written. Never invent details not present here.',
             },
           };
         }
