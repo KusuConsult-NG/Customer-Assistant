@@ -32,7 +32,7 @@ const EXTRA_ALIASES: Record<string, string[]> = {
   MARD: ['commissioner for agriculture', 'commissioner of agriculture', 'ministry of agriculture'],
   MLSTP: ['commissioner for lands', 'commissioner of lands', 'ministry of lands', 'town planning'],
   MOT: ['commissioner for transport', 'commissioner of transport', 'ministry of transport'],
-  'MTC-H': ['commissioner for tourism', 'commissioner of tourism', 'ministry of tourism'],
+  'MTC&H': ['commissioner for tourism', 'commissioner of tourism', 'ministry of tourism'],
   MECCMD: ['commissioner for environment', 'commissioner of environment', 'ministry of environment'],
   MWASD: ['commissioner for women affairs', 'commissioner of women affairs', 'ministry of women affairs'],
   MYSD: ['commissioner for youth', 'commissioner for sports', 'ministry of youth', 'ministry of sports'],
@@ -99,7 +99,8 @@ function sectionBody(md: string, heading: string): string {
 }
 
 function parseMdaMarkdown(md: string): PlateauMdaProfile | null {
-  const titleMatch = /^#\s+([^\n—–-]+?)\s+[—–-]\s+(.+)$/m.exec(md);
+  // The acronym may itself contain a hyphen ("SDGs-PSU"): split on the spaced dash.
+  const titleMatch = /^#\s+(.+?)\s+[—–-]\s+(.+)$/m.exec(md);
   if (!titleMatch) return null;
   const acronym = titleMatch[1].trim();
   const name = titleMatch[2].trim();
@@ -206,12 +207,13 @@ function lookupServingCommissioners(query: string, mdas: PlateauMdaProfile[]): M
   const seenNames = new Set<string>();
   const entries: Array<{ line: string; female: boolean }> = [];
   for (const mda of mdas) {
-    if (mda.acronym === 'MTC-H') continue; // Already covered under MOIC (Joyce Ramnap oversees both)
     const commLine = mda.leadership.find((l) => /commissioner/i.test(l) && !/former/i.test(l));
     if (!commLine) continue;
-    const norm = commLine.toLowerCase();
-    if (seenNames.has(norm)) continue;
-    seenNames.add(norm);
+    // One entry per person: Joyce Ramnap holds Information and also oversees
+    // Tourism (MOIC and MTC&H), and must not be counted twice.
+    const person = commLine.slice(commLine.indexOf(':') + 1).trim().toLowerCase();
+    if (seenNames.has(person)) continue;
+    seenNames.add(person);
     entries.push({ line: commLine, female: FEMALE_COMMISSIONER_RE.test(commLine) });
   }
   if (!entries.length) return null;
