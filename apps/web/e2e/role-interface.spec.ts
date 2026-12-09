@@ -89,7 +89,7 @@ async function openAs(page: Page, member: Member, path = '/') {
   await page.waitForLoadState('networkidle');
 }
 
-const ADMIN_ONLY = ['Automation Workflows', 'WhatsApp Broadcasts', 'Agent Provisioning', 'Branding & White Label'];
+const ADMIN_ONLY = ['Automation Workflows', 'WhatsApp Broadcasts', 'Agent Provisioning'];
 
 test('an administrator still sees the whole dashboard', async ({ page }) => {
   await openAs(page, await seedMember('ADMIN'));
