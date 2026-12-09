@@ -322,5 +322,8 @@ export function normalizePlateauSearchQuery(query: string): string {
     .replace(/\b(?:kwan\s*pan|quan\s*pan|kwampan|pampa)\b/gi, "Qua'an Pan")
     .replace(/\b(?:root|rude|rode|rote)\s+(project|projects|work|works|construction|rehabilitation|repair|repairs)\b/gi, 'road $1')
     .replace(/\b(project|projects)\s+(?:on|for)\s+(?:root|rude|rode|rote)s?\b/gi, '$1 on roads')
+    .replace(/\b(?:anamo|anamu)\b/gi, 'Namu')
+    .replace(/\b(?:governor|gov\.?)\s+langtang\b/gi, 'Governor Lalong')
+    .replace(/\bbokkno\s+lalong\b/gi, 'Governor Lalong')
     .trim();
 }

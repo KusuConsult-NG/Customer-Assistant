@@ -19,8 +19,8 @@ import { localSttModel } from '../voice-local/stt';
 
 /** Thresholds, in one place. */
 export const ALERTS = {
-  /** The outside monitor runs every 5 minutes; GitHub can delay a scheduled run by several. */
-  externalSilentMinutes: 20,
+  /** The outside monitor runs every 15 minutes; GitHub can delay a scheduled run by several. */
+  externalSilentMinutes: 45,
   /** Calls handed to the backup line in the last hour before it is an alert. */
   failoversPerHour: 3,
   /** A nightly backup older than this is missing. */

@@ -191,6 +191,57 @@ function escapeRe(s: string): string {
   return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
+const CABINET_LIST_RE =
+  /\b(?:(?:list|names?|give\s+me|tell\s+me|how\s+many|who\s+are|all|serving|current|female|women|\d+|five|ten)\b[^.?!]{0,45}\b(commissioners?|political\s+appointees?|cabinet\s+members?|executive\s+council)\b|\bcommissioners?\b[^.?!]{0,30}\b(ministries|ministry|serving|names?|list)\b)/i;
+
+const FEMALE_COMMISSIONER_RE = /\b(mrs\.?|hajiya|joyce\s+lohya\s+ramnap|gloria\s+samuel\s+karuri|kachollom\s+pyam\s+gang|caroline\s+panglang\s+dafur|grace\s+dongkum\s+shwarta)\b/i;
+
+function lookupServingCommissioners(query: string, mdas: PlateauMdaProfile[]): MdaSearchResult | null {
+  if (!CABINET_LIST_RE.test(query)) return null;
+  // Don't intercept a question about one specific ministry's commissioner (e.g. "Who is the current Commissioner for Health?")
+  if (/\bcommissioner\s+(?:for|of)\s+[a-z]/i.test(query) && !/\b(commissioners|ministries|female|women|five|ten|\d+)\b/i.test(query)) {
+    return null;
+  }
+
+  const seenNames = new Set<string>();
+  const entries: Array<{ line: string; female: boolean }> = [];
+  for (const mda of mdas) {
+    if (mda.acronym === 'MTC-H') continue; // Already covered under MOIC (Joyce Ramnap oversees both)
+    const commLine = mda.leadership.find((l) => /commissioner/i.test(l) && !/former/i.test(l));
+    if (!commLine) continue;
+    const norm = commLine.toLowerCase();
+    if (seenNames.has(norm)) continue;
+    seenNames.add(norm);
+    entries.push({ line: commLine, female: FEMALE_COMMISSIONER_RE.test(commLine) });
+  }
+  if (!entries.length) return null;
+
+  const wantsFemale = /\b(female|women|woman)\b/i.test(query);
+  const selected = wantsFemale ? entries.filter((e) => e.female) : entries;
+  if (!selected.length) return null;
+
+  const heading = wantsFemale
+    ? `Plateau State has ${selected.length} verified female serving Commissioners in Governor Caleb Mutfwang's Executive Council (as of August 2026):`
+    : `Plateau State has ${selected.length} verified serving Commissioners in Governor Caleb Mutfwang's Executive Council (as of August 2026):`;
+
+  const summary =
+    `${heading} ` +
+    selected.map((e, i) => `${i + 1}. ${e.line}`).join('; ') +
+    '.';
+
+  return {
+    mda: {
+      acronym: 'EXCO',
+      name: wantsFemale ? 'Plateau State Female Commissioners' : 'Plateau State Serving Commissioners',
+      aliases: [],
+      leadership: selected.map((e) => e.line),
+      mandate: '',
+      services: [],
+    },
+    summary,
+  };
+}
+
 /**
  * Deterministic ~5ms fast-path over Plateau State's 58 verified MDA profiles
  * (leadership, mandate, citizen services, and contact details).
@@ -201,6 +252,9 @@ export function searchPlateauMda(query: string): MdaSearchResult | null {
 
   const mdas = loadPlateauMdas();
   if (!mdas.length) return null;
+
+  const cabinetHit = lookupServingCommissioners(q, mdas);
+  if (cabinetHit) return cabinetHit;
 
   const qLower = q.toLowerCase().replace(/\s+/g, ' ').trim();
   let best: { mda: PlateauMdaProfile; score: number } | null = null;
