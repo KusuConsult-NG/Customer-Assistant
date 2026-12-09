@@ -13,6 +13,7 @@
  * data/voice-replay-cases.json, so it is tested on every release after.
  */
 import type { Turn } from './conversation-check';
+import { CHECK_IN_LINES } from './fillers';
 import { ruleBreaks, type CallLanguage } from './replay';
 import type { TranscriptTurn } from './voice-session';
 
@@ -67,6 +68,14 @@ export function turnsFromTranscript(
 
 const normalised = (q: string) => q.toLowerCase().replace(/[^a-z ]+/g, ' ').replace(/\s+/g, ' ').trim();
 
+/** Built-in silence check-in questions are repeated by design (12s + 12s before hangup). */
+const CHECK_IN_QUESTIONS = new Set(
+  Object.values(CHECK_IN_LINES).flatMap((line) => (line.match(/[^.?!]*\?/g) ?? []).map(normalised)),
+);
+
+/** Caller asking whether the line is live or to repeat: re-asking the question is expected, not a defect. */
+const LINE_CHECK_CALLER = /^\s*(hello|hallo|hi|hey|pardon|excuse me|come again|say that again|what did you say|can you hear me)\s*[.?!]*\s*$/i;
+
 /** Codes and turns only. `startLanguage` is the call's language before any switch: English unless their saved one is set. */
 export function callFlags(
   transcript: TranscriptTurn[],
@@ -80,11 +89,13 @@ export function callFlags(
   const asked = new Set<string>();
   turns.forEach((t, i) => {
     if (CALLER_NOT_HEARD.test(t.caller)) flags.push({ turn: i + 1, code: 'caller_not_heard' });
+    const callerAskedRepeat = LINE_CHECK_CALLER.test(t.caller);
     for (const r of t.replies) {
       for (const q of r.match(/[^.?!]*\?/g) ?? []) {
         const k = normalised(q);
         if (k.split(' ').length < 4) continue; // "Is that correct?" is asked more than once by design
-        if (asked.has(k)) flags.push({ turn: i + 1, code: 'repeated_question' });
+        if (CHECK_IN_QUESTIONS.has(k)) continue; // Silence check-ins repeat twice by design
+        if (asked.has(k) && !callerAskedRepeat) flags.push({ turn: i + 1, code: 'repeated_question' });
         asked.add(k);
       }
     }

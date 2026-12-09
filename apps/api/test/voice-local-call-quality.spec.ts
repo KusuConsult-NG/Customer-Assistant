@@ -93,6 +93,29 @@ describe('the flags on a finished call', () => {
     const asked = [a('Hello.'), u('Please speak Pidgin.'), a('Wetin I fit do for you?')];
     expect(callFlags(asked, [{ atTranscript: 2, language: 'pcm' }])).toEqual([]);
   });
+
+  it('does not flag silence check-ins or re-asking after "Hello?" as repeated_question (live calls f685a24f & 0d2a1271)', () => {
+    const checkIns = [
+      a('Which language would you prefer: English, Hausa, or Pidgin?'),
+      u('English.'),
+      a('How may the Plateau State Government assist you today?'),
+      a('Hello, are you still there? Please go ahead, I am listening.'),
+      a('Hello, are you still there? Please go ahead, I am listening.'),
+      a('Thank you for calling. Goodbye.'),
+    ];
+    expect(callFlags(checkIns, [])).toEqual([]);
+
+    const lineCheck = [
+      a('Which language would you prefer?'),
+      u('English.'),
+      a('Welcome back, Dattong. Are you still calling from Miyadico, Rayfield ward, Jos South?'),
+      u('Hello?'),
+      a('Yes, I can hear you clearly, sir. Are you still calling from Miyadico, Rayfield ward, Jos South?'),
+      u('Yes, please.'),
+      a('Thank you for confirming that, sir.'),
+    ];
+    expect(callFlags(lineCheck, [])).toEqual([]);
+  });
 });
 
 describe('on the System Health page', () => {

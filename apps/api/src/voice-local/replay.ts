@@ -249,8 +249,12 @@ export function ruleBreaks(turns: Turn[], c: Pick<ReplayCase, 'language'>): Rule
     const text = t.replies.join(' ');
     if (t.failed) add(n, 'call_failed', `the call failed (${t.failed}): a caller would have been sent to the backup line`);
     if (t.switchedTo && t.switchedTo !== lang) {
-      if (ASKS_TO_SWITCH.test(t.caller)) lang = t.switchedTo as CallLanguage;
-      else add(n, 'unrequested_language_switch', `the call switched to ${t.switchedTo} though the caller did not ask: "${t.caller}"`);
+      const prevUnanswered = i > 0 && !turns[i - 1].replies.length ? turns[i - 1].caller : '';
+      if (ASKS_TO_SWITCH.test(t.caller) || (prevUnanswered && ASKS_TO_SWITCH.test(prevUnanswered))) {
+        lang = t.switchedTo as CallLanguage;
+      } else {
+        add(n, 'unrequested_language_switch', `the call switched to ${t.switchedTo} though the caller did not ask: "${t.caller}"`);
+      }
     }
     if (lang === 'en' && text) {
       if (PIDGIN.test(text)) add(n, 'wrong_language', `replied in Pidgin in an English call: "${text}"`);

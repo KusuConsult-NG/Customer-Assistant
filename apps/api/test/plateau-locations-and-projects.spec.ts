@@ -217,4 +217,35 @@ describe('Smart 2023-present government project search', () => {
     expect(prefetchMatchesToolQuery('How do I get a building permit in Jos?', 'building permit JMDB Jos')).toBe(true);
     expect(prefetchMatchesToolQuery('Who is the Commissioner for Health?', 'December Tourism Month events')).toBe(false);
   });
+
+  it('answers serving commissioners and female commissioners directory queries from verified MDA profiles (live call 62a77c22)', () => {
+    const allComms = searchPlateauMda('Give me 10 names of serving commissioners and their ministries in Plateau State');
+    expect(allComms).not.toBeNull();
+    expect(allComms!.mda.acronym).toBe('EXCO');
+    expect(allComms!.mda.leadership.length).toBeGreaterThanOrEqual(18);
+    expect(allComms!.summary).toContain('Joyce Lohya Ramnap');
+    expect(allComms!.summary).toContain('Nicholas Ba\'amlong');
+
+    const femaleComms = searchPlateauMda('Tell me five names of female political appointees and the ministries they occupy');
+    expect(femaleComms).not.toBeNull();
+    expect(femaleComms!.mda.leadership.length).toBeGreaterThanOrEqual(5);
+    expect(femaleComms!.summary).toContain('Joyce Lohya Ramnap');
+    expect(femaleComms!.summary).toContain('Grace Dongkum Shwarta');
+    expect(femaleComms!.summary).toContain('Gloria Samuel Karuri');
+    expect(femaleComms!.summary).toContain('Kachollom Pyam Gang');
+    expect(femaleComms!.summary).toContain('Caroline Panglang Dafur');
+  });
+
+  it('normalizes phone-ASR "Anamo/Anamu" to Namu and "Governor Langtang/Bokkno Lalong" to Governor Lalong (live calls 5ae950ef & 0d2a1271)', () => {
+    expect(normalizePlateauSearchQuery('Anamo Community project governor Mutfwang')).toBe('Namu Community project governor Mutfwang');
+    expect(normalizePlateauSearchQuery('projects in Anamu community')).toBe('projects in Namu community');
+    expect(normalizePlateauSearchQuery('Which are the projects that were started by Governor Langtang?')).toBe(
+      'Which are the projects that were started by Governor Lalong?',
+    );
+    expect(normalizePlateauSearchQuery('projects started by Bokkno Lalong')).toBe('projects started by Governor Lalong');
+
+    const namuProjects = searchTrackedProjects('projects in Anamu community');
+    expect(namuProjects).not.toBeNull();
+    expect(namuProjects!.summary).toMatch(/Namu/i);
+  });
 });
