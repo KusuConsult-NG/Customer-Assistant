@@ -236,6 +236,23 @@ describe('Smart 2023-present government project search', () => {
     expect(femaleComms!.summary).toContain('Caroline Panglang Dafur');
   });
 
+  it('loads all 58 MDA profiles (incl. hyphenated SDGs-PSU) and counts each commissioner once', () => {
+    const mdas = loadPlateauMdas();
+    expect(mdas).toHaveLength(58);
+    expect(mdas.map((m) => m.acronym)).toEqual(expect.arrayContaining(['SDGs-PSU', 'MTC&H']));
+    expect(searchPlateauMda('Who heads the Plateau SDGs Unit?')?.mda.acronym).toBe('SDGs-PSU');
+
+    const all = searchPlateauMda('Who are the serving commissioners and their ministries?')!;
+    const people = all.mda.leadership.map((l) => l.slice(l.indexOf(':') + 1).trim());
+    expect(new Set(people).size).toBe(people.length);
+    expect(all.mda.leadership.filter((l) => l.includes('Joyce Lohya Ramnap'))).toHaveLength(1);
+    expect(all.mda.leadership).toHaveLength(20);
+
+    const female = searchPlateauMda('Who are the female commissioners?')!;
+    expect(female.mda.leadership).toHaveLength(5);
+    expect(female.summary).toContain('has 5 verified female serving Commissioners');
+  });
+
   it('normalizes phone-ASR "Anamo/Anamu" to Namu and "Governor Langtang/Bokkno Lalong" to Governor Lalong (live calls 5ae950ef & 0d2a1271)', () => {
     expect(normalizePlateauSearchQuery('Anamo Community project governor Mutfwang')).toBe('Namu Community project governor Mutfwang');
     expect(normalizePlateauSearchQuery('projects in Anamu community')).toBe('projects in Namu community');
