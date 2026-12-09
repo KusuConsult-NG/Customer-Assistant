@@ -71,7 +71,7 @@ ci_state() {
   fi
   python3 -c '
 import json, sys
-# Ignore the 5-minute external Production monitor cron job ("check"): a transient
+# Ignore the 15-minute external Production monitor cron job ("check"): a transient
 # ping during a container restart/rollback attaches a red "check" run to HEAD even
 # when CI (build-and-test, disaster-recovery-drill) is green.
 runs = [r for r in json.loads(sys.argv[1]).get("check_runs", []) if r.get("name") != "check"]
