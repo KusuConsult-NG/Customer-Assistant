@@ -59,6 +59,8 @@ echo "$r" | grep -q '"status":"failed"' && echo "$r" | grep -q 'the site does no
 echo "$ok" | grep -q '"server_alerts":"not checked (MONITOR_TOKEN unset)"' || fail "without a token the server's alerts must be reported as not checked"
 r="$(MONITOR_TOKEN=test-monitor-token-0123456789 SERVER_ALERTS='[{"id":"disk","severity":"critical","title":"Disk 3% free"},{"id":"backup-local-only","severity":"warning","title":"The last backup is on this server only"}]' run 30 200 ok)"; echo "server alerts: $r"
 echo "$r" | grep -q '"status":"failed"' && echo "$r" | grep -q 'critical: Disk 3% free' && echo "$r" | grep -q 'warning: The last backup is on this server only' && echo "$r" | grep -q '"server_alerts":"2"' || fail "the server's own alerts were not reported"
+r="$(MONITOR_TOKEN=test-monitor-token-0123456789 SERVER_ALERTS='[{"id":"backup-local-only","severity":"warning","title":"The last backup is on this server only"}]' run 30 200 ok)"; echo "warning only: $r"
+echo "$r" | grep -q '"status":"ok"' && echo "$r" | grep -q 'warning: The last backup is on this server only' && echo "$r" | grep -q '"server_alerts":"1"' || fail "warning-only alerts should keep status ok: $r"
 r="$(MONITOR_TOKEN=test-monitor-token-0123456789 run 30 200 ok)"
 echo "$r" | grep -q '"status":"ok"' && echo "$r" | grep -q '"server_alerts":"0"' || fail "a server with no alerts was not ok: $r"
 r="$(MONITOR_TOKEN=wrong-token-0123456789012345 run 30 200 ok)"

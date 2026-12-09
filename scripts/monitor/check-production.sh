@@ -12,6 +12,7 @@ CURL_EXTRA="${MONITOR_CURL_EXTRA:-}"   # tests only (e.g. -k for a self-signed c
 
 declare -A result
 problems=()
+warnings=()
 
 # Fetch $1, retrying; sets code, body and ms.
 fetch() {
@@ -42,9 +43,13 @@ fi
 if [ -n "${MONITOR_TOKEN:-}" ]; then
   acode="$(curl -s $CURL_EXTRA -H "x-monitor-token: $MONITOR_TOKEN" --max-time 20 -o /tmp/monitor-alerts -w '%{http_code}' "$BASE/api/monitoring/alerts" 2>/dev/null || echo 000)"
   if [ "$acode" = 200 ]; then
-    alerts="$(python3 -I -c 'import json,sys; d=json.load(open(sys.argv[1])); [print(a.get("severity","warning")+": "+str(a.get("title",""))[:160]) for a in d.get("alerts",[])]' /tmp/monitor-alerts 2>/dev/null || echo "warning: the server's alert list could not be read")"
+    alerts="$(python3 -I -c 'import json,sys; d=json.load(open(sys.argv[1])); [print(a.get("severity","warning")+": "+str(a.get("title",""))[:160]) for a in d.get("alerts",[])]' /tmp/monitor-alerts 2>/dev/null || echo "critical: the server's alert list could not be read")"
     n=0
-    while IFS= read -r line; do [ -n "$line" ] || continue; problems+=("$line"); n=$((n + 1)); done <<< "$alerts"
+    while IFS= read -r line; do
+      [ -n "$line" ] || continue
+      if [[ "$line" == critical:* ]]; then problems+=("$line"); else warnings+=("$line"); fi
+      n=$((n + 1))
+    done <<< "$alerts"
     result[server_alerts]="$n"
   else
     result[server_alerts]="HTTP $acode"; problems+=("the server's own alerts could not be read (HTTP $acode)")
@@ -65,6 +70,12 @@ else
 fi
 
 status=ok; summary="All checks passed."
-if [ "${#problems[@]}" -gt 0 ]; then status=failed; summary="$(IFS=';'; echo "${problems[*]}" | sed 's/;/; /g')."; fi
+if [ "${#problems[@]}" -gt 0 ]; then
+  all_issues=("${problems[@]}")
+  if [ "${#warnings[@]}" -gt 0 ]; then all_issues+=("${warnings[@]}"); fi
+  status=failed; summary="$(IFS=';'; echo "${all_issues[*]}" | sed 's/;/; /g')."
+elif [ "${#warnings[@]}" -gt 0 ]; then
+  summary="All critical checks passed ($(IFS=';'; echo "${warnings[*]}" | sed 's/;/; /g'))."
+fi
 checks="$(for k in "${!result[@]}"; do printf '"%s":"%s",' "$k" "${result[$k]//\"/}"; done)"
 printf '{"status":"%s","summary":"%s","checks":{%s},"run":"%s"}\n' "$status" "${summary//\"/}" "${checks%,}" "${MONITOR_RUN_URL:-}"
