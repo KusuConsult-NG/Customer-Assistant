@@ -30,7 +30,7 @@ import { speakableHonours } from './spoken-names';
 import { BadRequestException, HttpException, HttpStatus, Injectable, Logger, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
 import { plainSpokenText } from './spoken-text';
 import { SPOKEN_FORM_INSTRUCTION } from './agent-tool-catalog';
-import { relevantPassage } from './relevant-passage';
+import { mergeHybridResults, queryTerms, relevantPassage } from './relevant-passage';
 import { AgentKeyGuard } from './agent-key.guard';
 import { caseClassFor } from './call-report';
 import { genderFrom } from '../voice-local/voice-gender';
@@ -1847,6 +1847,50 @@ export class AgentToolsService implements OnModuleInit, OnModuleDestroy {
    * The same widening the WhatsApp engine applies (wholeShortDocuments in the
    * orchestrator), with the same limit. Any failure keeps the chunks as found.
    */
+  /**
+   * Fast keyword/heading rescue over APPROVED, INDEXED document chunks in Postgres.
+   * Runs in parallel with Qdrant vector search so exact names, acronyms, and
+   * multi-item lists are never missed by pure vector similarity.
+   */
+  private async keywordChunkRescue(
+    organizationId: string,
+    query: string,
+    limit = 5,
+  ): Promise<Array<{ documentId: string; content: string; score: number }>> {
+    const terms = queryTerms(query).slice(0, 5);
+    if (!terms.length) return [];
+    try {
+      const candidates = await prisma.documentChunk.findMany({
+        where: {
+          organizationId,
+          document: { status: 'INDEXED', publicationStatus: 'APPROVED' },
+          OR: terms.map((t) => ({ content: { contains: t, mode: 'insensitive' as const } })),
+        },
+        select: { documentId: true, content: true, document: { select: { title: true } } },
+        take: 40,
+      });
+      if (!candidates.length) return [];
+      const scored = candidates.map((c) => {
+        const low = c.content.toLowerCase();
+        const titleLow = (c.document?.title ?? '').toLowerCase();
+        let distinctHits = 0;
+        for (const t of terms) {
+          if (low.includes(t) || titleLow.includes(t)) distinctHits++;
+        }
+        const titleBonus = terms.some((t) => titleLow.includes(t)) ? 0.5 : 0;
+        return { documentId: c.documentId, content: c.content, score: distinctHits + titleBonus };
+      });
+      // Keep only chunks that match at least half the distinctive query terms (capped at 2)
+      const minHits = Math.min(2, Math.max(1, Math.ceil(terms.length / 2)));
+      return scored
+        .filter((s) => s.score >= minHits)
+        .sort((a, b) => b.score - a.score)
+        .slice(0, limit);
+    } catch {
+      return [];
+    }
+  }
+
   private async wholeShortDocuments(results: any[]): Promise<string[]> {
     const chunkText = (r: any) => (r?.content ? String(r.content) : '');
     try {
@@ -1980,19 +2024,23 @@ export class AgentToolsService implements OnModuleInit, OnModuleDestroy {
       // Strip markdown before speaking.
       // The passage that answers the question, not the first 500 characters
       // of whichever document ranked first. See relevant-passage.ts.
-      const searchPromise = this.knowledge.searchPlayground(organizationId, searchQ).catch(() => null);
+      const vectorPromise = this.knowledge.searchPlayground(organizationId, searchQ).catch(() => null);
+      const keywordPromise = this.keywordChunkRescue(organizationId, searchQ, 5).catch(() => []);
+      const hybridPromise = Promise.all([vectorPromise, keywordPromise]).then(([vec, kw]) =>
+        mergeHybridResults(Array.isArray(vec) ? vec : [], Array.isArray(kw) ? kw : [], 8),
+      );
       const results = faq
         ? await (() => {
             let timer: NodeJS.Timeout | undefined;
             return Promise.race([
-              searchPromise,
+              hybridPromise,
               new Promise<null>((resolve) => {
                 timer = setTimeout(() => resolve(null), 1_500);
               }),
             ]).finally(() => clearTimeout(timer));
           })()
-        : await searchPromise;
-      const contents = (await this.wholeShortDocuments(Array.isArray(results) ? results.slice(0, 5) : []))
+        : await hybridPromise;
+      const contents = (await this.wholeShortDocuments(Array.isArray(results) ? results.slice(0, 8) : []))
         .map((c) => stripMd(c))
         .filter(Boolean);
       // Room for a whole list (every event of a lineup, every commissioner):
@@ -2034,6 +2082,7 @@ export class AgentToolsService implements OnModuleInit, OnModuleDestroy {
         };
       }
 
+      this.log.log(`knowledge_search_miss org=${organizationId} query=${JSON.stringify(searchQ.slice(0, 120))}`);
       return {
         ok: true,
         speak: "I don't have that detail to hand. Would you like me to pass you to someone who does?",

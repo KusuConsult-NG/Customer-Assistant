@@ -1,4 +1,4 @@
-import { relevantPassage } from '../src/agent-tools/relevant-passage';
+import { mergeHybridResults, relevantPassage } from '../src/agent-tools/relevant-passage';
 
 // Shaped like the "Master Leadership Directory" a live call retrieved. The old
 // tool returned its first 500 characters (Agriculture) for every question, and
@@ -45,5 +45,46 @@ describe('search-knowledge returns the passage that answers the question', () =>
     ].join('\n');
     const p = relevantPassage([lineup], 'What can I do in Jos this Christmas?', 4_000)!;
     for (const e of ['Tree Lighting', 'Unity Christmas Carols', 'Jos Family Christmas Festival', 'New Year Crossover']) expect(p).toContain(e);
+  });
+
+  it('keeps the entire section beneath a matching sub-heading for long conversational queries', () => {
+    const multiSectionDoc = [
+      'Plateau State Government Leadership & Assembly Guide',
+      'Overview of executive and legislative officials.',
+      'House of Assembly',
+      'Speaker: Rt. Hon. Naanlong Daniel',
+      'Current State Commissioners (Executive Council)',
+      'Commissioner for Agriculture: Hon. Peter Nyam Gai',
+      'Commissioner for Finance: Mrs. Grace Dongkum Shwarta',
+      'Commissioner for Health: Dr. Nicholas Baamlong',
+      'Commissioner for Information: Rt. Hon. Joyce Lohya Ramnap',
+      'Local Government Chairmen',
+      'Jos South: Hon. Silas Patrick Dung',
+    ].join('\n');
+
+    const p = relevantPassage(
+      [multiSectionDoc],
+      'Give me 10 names of serving commissioners and their ministries in Plateau State',
+      4_000,
+    )!;
+    expect(p).not.toBeNull();
+    expect(p).toContain('Hon. Peter Nyam Gai');
+    expect(p).toContain('Mrs. Grace Dongkum Shwarta');
+    expect(p).toContain("Dr. Nicholas Baamlong");
+    expect(p).toContain('Rt. Hon. Joyce Lohya Ramnap');
+    expect(p).not.toContain('Silas Patrick Dung');
+  });
+
+  it('merges Qdrant vector hits and Postgres keyword rescue hits via Reciprocal Rank Fusion', () => {
+    const vectorHits = [
+      { documentId: 'doc-a', content: 'General overview', score: 0.72 },
+      { documentId: 'doc-b', content: 'Commissioners list', score: 0.68 },
+    ];
+    const keywordHits = [
+      { documentId: 'doc-b', content: 'Commissioners list', score: 3.5 },
+      { documentId: 'doc-c', content: 'Exact acronym match', score: 2.0 },
+    ];
+    const merged = mergeHybridResults(vectorHits, keywordHits, 5);
+    expect(merged.map((m) => m.documentId)).toEqual(['doc-b', 'doc-a', 'doc-c']);
   });
 });

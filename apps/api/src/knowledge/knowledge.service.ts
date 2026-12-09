@@ -473,7 +473,7 @@ export class KnowledgeService {
    */
   async searchPlayground(organizationId: string, query: string) {
     if (!query?.trim()) throw new BadRequestException('Search query cannot be empty');
-    return this.ragService.searchKnowledgeBase(organizationId, query.trim(), 5);
+    return this.ragService.searchKnowledgeBase(organizationId, query.trim(), 8);
   }
 
   /**
