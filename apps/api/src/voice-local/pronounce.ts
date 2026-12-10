@@ -55,9 +55,9 @@ export const PRONUNCIATIONS: Pronunciation[] = [
   },
   {
     written: 'Kachollom',
-    say: 'KahChoLlom',
+    say: 'Ka-cho-lom',
     confirmed:
-      'Confirmed by ear by the owner on 10 Dec 2026 in spitch-lucy-4.wav (Option 4: "KahChoLlom") for "The Commissioner for Humanitarian Affairs is Doctor Kachollom Pyam Gang.". Permanent entry.',
+      'Confirmed by ear by the owner on 10 Dec 2026 in spitch-lucy-2.wav (Option 2: "Ka-cho-lom") for "The Commissioner for Humanitarian Affairs is Doctor Kachollom Pyam Gang.". Permanent entry.',
   },
 ];
 
