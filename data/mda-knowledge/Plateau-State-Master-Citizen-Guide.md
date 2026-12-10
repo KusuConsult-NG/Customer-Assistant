@@ -8,7 +8,7 @@
 - **Secretary to the Government of the State (SGS)**: Arc. Samuel Nanchang Jatau (as of October 2026).
 - **Head of Civil Service**: Mr. Stephen Pam Gadong (as of July 2026).
 - **Permanent Secretary, Government House**: Mrs. Helen Chundusu (as of November 2026).
-- **Attorney-General and Commissioner for Justice**: Barr. Philemon Audu Daffi, SAN (as at December 2026).
+- **Attorney-General and Commissioner for Justice**: Barr. Philemon Audu Daffi, SAN (as of August 2026).
 - **Director-General, PLASCHEMA**: Dr. Dawal Solomon Kwande (as of 2025).
 
 ---

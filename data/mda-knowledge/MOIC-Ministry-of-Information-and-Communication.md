@@ -2,7 +2,7 @@
 Also known as: Ministry of Information
 
 ## Current Leadership
-- **Commissioner for Information and Communication (also oversees Tourism, Culture and Hospitality)**: Right Honourable Joyce Lohya Ramnap, mni (as at December 2026)
+- **Commissioner for Information and Communication (also oversees Tourism, Culture and Hospitality)**: Right Honourable Joyce Lohya Ramnap, mni (as of August 2026)
 - **Permanent Secretary**: Mr. Nanman Jonah Kparbong (as of 2026)
 
 ## About the Commissioner

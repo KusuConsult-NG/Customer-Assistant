@@ -2,7 +2,7 @@
 Also known as: Plateau State Ministry of Health (MOH)
 
 ## Current Leadership
-- **Commissioner for Health**: Dr. Nicholas Ba'amlong (as at December 2026)
+- **Commissioner for Health**: Dr. Nicholas Ba'amlong (as of August 2026)
 - **Permanent Secretary**: Bitrus Hosea (as of December 2025)
 
 ## Past Leadership & Administrative History

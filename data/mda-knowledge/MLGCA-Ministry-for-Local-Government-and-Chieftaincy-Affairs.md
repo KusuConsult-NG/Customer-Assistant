@@ -2,7 +2,7 @@
 Also known as: Ministry of Local Government and Chieftaincy Affairs (MLGCA), Ministry of Local Government
 
 ## Current Leadership
-- **Commissioner for Local Government and Chieftaincy Affairs**: Hon. Ephraim Usman (as at December 2026)
+- **Commissioner for Local Government and Chieftaincy Affairs**: Hon. Ephraim Usman (as of August 2026)
 - **Permanent Secretary**: Yakubu Ishaya Mallo (as of 2026)
 
 ## Past Leadership & Administrative History

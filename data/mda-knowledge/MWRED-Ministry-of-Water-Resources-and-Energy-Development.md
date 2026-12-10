@@ -2,7 +2,7 @@
 Also known as: Ministry of Water Resources, Ministry of Water Resources and Energy
 
 ## Current Leadership
-- **Commissioner for Water Resources and Energy**: Hon. Bashir Lawandi Datti (as at December 2026)
+- **Commissioner for Water Resources and Energy**: Hon. Bashir Lawandi Datti (as of August 2026)
 - **Permanent Secretary**: Mr. Lohnan Vongjen Gambo (as of 2026)
 
 ## Past Leadership & Administrative History

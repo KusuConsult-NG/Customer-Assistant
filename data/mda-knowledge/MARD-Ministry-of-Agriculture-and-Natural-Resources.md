@@ -2,7 +2,7 @@
 Also known as: Ministry of Agriculture, Ministry of Agriculture and Rural Development
 
 ## Current Leadership
-- **Commissioner for Agriculture**: Hon. Peter Nyam Gai (as at December 2026)
+- **Commissioner for Agriculture**: Hon. Peter Nyam Gai (as of August 2026)
 
 ## Past Leadership & Administrative History
 - **Former Commissioner**: Dr. Hosea Finangwai (2019 – 2023 (Lalong administration))

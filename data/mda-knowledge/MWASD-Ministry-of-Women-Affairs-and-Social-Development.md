@@ -2,7 +2,7 @@
 Also known as: Ministry of Women Affairs
 
 ## Current Leadership
-- **Commissioner for Women Affairs**: Mrs. Caroline Panglang Dafur (as at December 2026)
+- **Commissioner for Women Affairs**: Mrs. Caroline Panglang Dafur (as of August 2026)
 - **Permanent Secretary**: Rebecca Shasset (as of 2026)
 
 ## Past Leadership & Administrative History

@@ -2,7 +2,7 @@
 Also known as: Ministry of Livestock Development, Ministry of Livestock and Fisheries
 
 ## Current Leadership
-- **Commissioner for Livestock and Fisheries**: Hon. Samson Ishaku Bugama (as at December 2026)
+- **Commissioner for Livestock and Fisheries**: Hon. Samson Ishaku Bugama (as of August 2026)
 
 ## Past Leadership & Administrative History
 - **Former Supervisory Commissioner (as Agric)**: Hon. Samson Ishaku Bugama (2023 – 2025)

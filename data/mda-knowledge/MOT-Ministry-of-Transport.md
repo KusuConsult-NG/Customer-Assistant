@@ -2,7 +2,7 @@
 Also known as: Plateau State Ministry of Transport
 
 ## Current Leadership
-- **Commissioner for Transport**: Hon. Jatau Davou Gyang (as at December 2026)
+- **Commissioner for Transport**: Hon. Jatau Davou Gyang (as of August 2026)
 
 ## Past Leadership & Administrative History
 - **Former Commissioner**: Hon. Muhammad Muhammad (2019 – 2023 (Lalong administration))

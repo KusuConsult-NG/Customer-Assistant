@@ -2,7 +2,7 @@
 Also known as: Ministry of Tourism and Culture, Ministry of Tourism
 
 ## Current Leadership
-- **Commissioner overseeing Tourism, Culture and Hospitality (also Commissioner for Information)**: Right Honourable Joyce Lohya Ramnap, mni (as at December 2026)
+- **Commissioner overseeing Tourism, Culture and Hospitality (also Commissioner for Information)**: Right Honourable Joyce Lohya Ramnap, mni (as of August 2026)
 - **Permanent Secretary**: Nyam M. Agwom (as of 2026)
 
 ## Past Leadership & Administrative History
