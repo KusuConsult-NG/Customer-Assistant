@@ -1,6 +1,6 @@
 import { FRAME_BYTES, FRAME_MS } from './audiosocket';
 import { CallRecorder, forPlayback, rms, silence, toFrames } from './pcm';
-import { ALL_FILLERS, ALL_HAUSA_FILLERS, ALL_PIDGIN_FILLERS, agentAskedSomething, CHECK_IN_LINES, FOLLOW_UP_LINES, REPEAT_LINES, isDistress, pickFiller, thanksPool, withoutEchoedAck } from './fillers';
+import { ALL_FILLERS, ALL_HAUSA_FILLERS, ALL_PIDGIN_FILLERS, agentAskedSomething, CHECK_IN_LINES, FOLLOW_UP_LINES, REPEAT_LINES, isCallerEnquiry, isDistress, pickFiller, thanksPool, withoutEchoedAck } from './fillers';
 import { SentenceSplitter, type ChatMessage, type LlmEvent, type LlmUsage, type OnUsage, type ToolCall } from './llm';
 import type { CachedSpeech } from './tts';
 import type { HausaTurnTranscriber, SttEvents, SttFactory, SttLanguage, SttStream } from './stt';
@@ -1273,9 +1273,10 @@ export class VoiceSession {
     if (this.ackTimer) clearTimeout(this.ackTimer);
     const delay = ackAfterMs();
     if (delay <= 0) return;
-    // Only a reply to a question the agent asked is thanked, and never words of distress (owner, 2 Dec 2026).
+    // Only a reply to a question the agent asked is thanked — never words of distress or a caller enquiry (owner, 2 & 10 Dec 2026).
     if (!agentAskedSomething(agentWordsBeforeCaller(this.messages))) return;
-    if (isDistress(lastCallerWords(this.messages))) return;
+    const callerWords = lastCallerWords(this.messages);
+    if (isDistress(callerWords) || isCallerEnquiry(callerWords)) return;
     this.ackTimer = setTimeout(() => {
       this.ackTimer = null;
       if (this.turnFirstAudio || this.outcome || this.playQueue.length || this.ackPlayedThisTurn || this.fillerAwaitingAnswer) return;
