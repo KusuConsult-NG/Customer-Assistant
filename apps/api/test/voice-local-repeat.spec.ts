@@ -135,7 +135,25 @@ describe('on a call (after the 30 Nov 2026 revert of #193)', () => {
     await t.cleanup();
   });
 
-  it('one filler per reply: a slow lookup adds no second line, and the one line is a thank-you', async () => {
+  it('one filler per reply when caller answers a question: a slow tool adds no second line, and the one line is a thank-you', async () => {
+    let round = 0;
+    const t = await call(800, {
+      toolMs: 3_000,
+      reply: (m) => {
+        round++;
+        if (m[m.length - 1].role === 'tool') return [{ type: 'text', delta: 'You are in Zawan A ward, Jos South. Is that correct?' }];
+        return [{ type: 'tool_calls', calls: [{ id: `k${round}`, type: 'function', function: { name: 'update-caller-profile', arguments: '{"community":"Zawan"}' } }] }];
+      },
+    });
+    t.stt().onFinal('I am calling from Zawan in Jos South.', true);
+    await wait(6_000);
+    const fillers = [...t.events('voice_local_ack'), ...t.events('voice_local_lookup_line'), ...t.events('voice_local_hold_line')];
+    expect(fillers.map((f) => f.event)).toEqual(['voice_local_ack']);
+    expect(THANKS_LINES.en).toContain(fillers[0].data?.text);
+    await t.cleanup();
+  });
+
+  it('no filler on a caller enquiry: gives the response directly (owner, 10 Dec 2026)', async () => {
     let round = 0;
     const t = await call(800, {
       toolMs: 3_000,
@@ -148,8 +166,7 @@ describe('on a call (after the 30 Nov 2026 revert of #193)', () => {
     t.stt().onFinal('Where is the water board office?', true);
     await wait(6_000);
     const fillers = [...t.events('voice_local_ack'), ...t.events('voice_local_lookup_line'), ...t.events('voice_local_hold_line')];
-    expect(fillers.map((f) => f.event)).toEqual(['voice_local_ack']);
-    expect(THANKS_LINES.en).toContain(fillers[0].data?.text);
+    expect(fillers).toEqual([]);
     await t.cleanup();
   });
 
