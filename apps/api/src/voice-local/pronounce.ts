@@ -102,8 +102,28 @@ export function pronounced(
   table: Pronunciation[] = activePronunciations(),
   lang: 'en' | 'ha' | 'pcm' = 'en',
 ): string {
-  // Always expand "Rt. Hon." / "Rt Hon" to "Right Honourable" so the voice never spells "R-T Hon".
-  let out = text.replace(/(?<![\p{L}\p{N}'])Rt\.?\s+Hon\.?(?![\p{L}\p{N}'])/giu, 'Right Honourable');
+  // Always expand abbreviated official titles before TTS so Spitch speaks them in full
+  // ("Honourable", "Right Honourable", "Barrister", "Engineer", etc.) regardless of how
+  // the knowledge base or model wrote them. Transcripts and stored records stay unchanged.
+  let out = text
+    .replace(/(?<![\p{L}\p{N}'])Rt\.?\s+Hon\.?(?![\p{L}\p{N}'])/giu, 'Right Honourable')
+    .replace(/(?<![\p{L}\p{N}'])Hon\.(?![\p{L}\p{N}'])/giu, 'Honourable')
+    .replace(/(?<![\p{L}\p{N}'])Hon(?=\s+[A-Z])/gu, 'Honourable')
+    .replace(/(?<![\p{L}\p{N}'])Barr\.(?![\p{L}\p{N}'])/giu, 'Barrister')
+    .replace(/(?<![\p{L}\p{N}'])Barr(?=\s+[A-Z])/gu, 'Barrister')
+    .replace(/(?<![\p{L}\p{N}'])Engr\.(?![\p{L}\p{N}'])/giu, 'Engineer')
+    .replace(/(?<![\p{L}\p{N}'])Engr(?=\s+[A-Z])/gu, 'Engineer')
+    .replace(/(?<![\p{L}\p{N}'])Comr\.(?![\p{L}\p{N}'])/giu, 'Comrade')
+    .replace(/(?<![\p{L}\p{N}'])Comr(?=\s+[A-Z])/gu, 'Comrade')
+    .replace(/(?<![\p{L}\p{N}'])Prof\.(?![\p{L}\p{N}'])/giu, 'Professor')
+    .replace(/(?<![\p{L}\p{N}'])Prof(?=\s+[A-Z])/gu, 'Professor')
+    .replace(/(?<![\p{L}\p{N}'])Dr\.(?![\p{L}\p{N}'])/giu, 'Doctor')
+    .replace(/(?<![\p{L}\p{N}'])Arc\.(?![\p{L}\p{N}'])/giu, 'Architect')
+    .replace(/(?<![\p{L}\p{N}'])Surv\.(?![\p{L}\p{N}'])/giu, 'Surveyor')
+    .replace(/(?<![\p{L}\p{N}'])Pharm\.(?![\p{L}\p{N}'])/giu, 'Pharmacist')
+    .replace(/(?<![\p{L}\p{N}'])Rev\.(?![\p{L}\p{N}'])/giu, 'Reverend')
+    .replace(/(?<![\p{L}\p{N}'])Ven\.(?![\p{L}\p{N}'])/giu, 'Venerable')
+    .replace(/(?<![\p{L}\p{N}'])Amb\.(?![\p{L}\p{N}'])/giu, 'Ambassador');
   if (lang === 'ha') {
     out = out
       .replace(/(?<![\p{L}\p{N}'])Plateau\s+State(?![\p{L}\p{N}'])/giu, 'Jihar-Filato')

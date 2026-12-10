@@ -370,7 +370,7 @@ describe('The Contact Centre script on the phone line', () => {
       it('does not move on to the reason for the call while the location is incomplete', async () => {
         const res = await post('update-caller-profile', { phoneNumber: phone(), fullName: 'Ladi Gyang', lga: 'Bokkos' });
         expect(res.body.speak).toBe('');
-        expect(res.body.data.instruction).toMatch(/Next: Ask for their ward and community/);
+        expect(res.body.data.instruction).toMatch(/Next: Ask which community or area they are calling from/);
       });
 
       it('saves another follow-up number only after it was read back and confirmed', async () => {

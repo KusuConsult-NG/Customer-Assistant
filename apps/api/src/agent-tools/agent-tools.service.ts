@@ -845,6 +845,7 @@ export class AgentToolsService implements OnModuleInit, OnModuleDestroy {
           : !body.lga?.trim() && !contact.city && autoResolved?.kind === 'lga_only'
             ? autoResolved.lga
             : '';
+      const autoPostalCode = autoResolved?.kind === 'unique' ? autoResolved.match.postalCode : '';
       const next = {
         community: body.community?.trim() || prevMeta.community || '',
         ward: body.ward?.trim() || autoWard || prevMeta.ward || '',
@@ -889,6 +890,9 @@ export class AgentToolsService implements OnModuleInit, OnModuleDestroy {
       }
       if (body.community?.trim()) {
         metaUpdates.community = body.community.trim();
+      }
+      if (autoPostalCode) {
+        metaUpdates.postalCode = autoPostalCode;
       }
       if (!shown) {
         // The record IS the number they gave, so that is the one to use.
@@ -975,14 +979,16 @@ export class AgentToolsService implements OnModuleInit, OnModuleDestroy {
       const nextQuestion = ambiguousList
         ? `That place matches more than one location (${ambiguousList}). Ask which one they are calling from.`
         : !profile.values.lga && !profile.values.community
-          ? 'Ask where in Plateau State they are calling from (their community or area) — pass it as community so the ward and LGA are mapped automatically.'
+          ? 'Ask which community or area in Plateau State they are calling from — pass it as community so the postal code, ward, and LGA are mapped automatically.'
           : !profile.values.lga
             ? 'Ask which Local Government Area of Plateau State they are calling from.'
-            : location
-              ? `Ask for their ${location}.`
-              : !profile.followUp
-                  ? `${mappedPrefix}${mappedPrefix ? 'ask' : 'Ask'} whether they are comfortable with us using the number they are calling from for follow-up; if not, take another number and read it back.`
-                  : null;
+            : !profile.values.community && !profile.values.ward
+              ? 'Ask which community or area they are calling from — pass it as community so the ward and postal code are mapped automatically.'
+              : location
+                ? `Ask for their ${location}.`
+                : !profile.followUp
+                    ? `${mappedPrefix}${mappedPrefix ? 'ask' : 'Ask'} whether they are comfortable with us using the number they are calling from for follow-up; if not, take another number and read it back.`
+                    : null;
       const updatedMeta = (updated.metadata as Record<string, any>) || {};
 
       return {

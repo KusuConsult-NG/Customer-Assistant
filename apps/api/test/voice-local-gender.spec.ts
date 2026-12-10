@@ -39,8 +39,8 @@ describe('the caller\'s voice says man or woman', () => {
     [95, 'male'],
     [120, 'male'],
     [145, 'male'],
-    [195, 'female'],
-    [220, 'female'],
+    [215, 'female'],
+    [230, 'female'],
     [250, 'female'],
   ] as const)('a voice at %i Hz is %s', (f0, gender) => {
     const g = new VoiceGender();
@@ -51,7 +51,7 @@ describe('the caller\'s voice says man or woman', () => {
   });
 
   it('leaves it undecided between the two ranges, on too little speech, and on noise', () => {
-    for (const f0 of [165, 175]) {
+    for (const f0 of [165, 175, 185, 195, 200]) {
       const g = new VoiceGender();
       for (const f of voice(f0, 3)) g.add(f);
       expect({ f0, gender: g.verdict().gender }).toEqual({ f0, gender: null });
