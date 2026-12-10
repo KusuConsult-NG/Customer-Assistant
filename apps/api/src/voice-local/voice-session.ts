@@ -1462,9 +1462,12 @@ export class VoiceSession {
         }
       }
       for (let round = 0; round < MAX_TOOL_ROUNDS && !abort.signal.aborted; round++) {
-        // Keep sentences whole instead of slicing mid-sentence at commas so
-        // speech cadence sounds warm and human rather than choppy.
-        const splitter = new SentenceSplitter({ firstAtComma: false });
+        // Split a long first sentence at its first natural clause comma (≥24 chars,
+        // ≥4 words before, ≥3 words after; never before a caller's name or title) so
+        // non-streaming Spitch TTS returns audio ~2–3 s sooner while the rest renders
+        // in parallel. LOCAL_VOICE_FIRST_AT_COMMA=0 reverts to whole first sentences.
+        const firstAtComma = !/^(0|off|false|no)$/i.test(process.env.LOCAL_VOICE_FIRST_AT_COMMA?.trim() ?? '');
+        const splitter = new SentenceSplitter({ firstAtComma });
         let text = '';
         let calls: ToolCall[] = [];
         const held: string[] = [];

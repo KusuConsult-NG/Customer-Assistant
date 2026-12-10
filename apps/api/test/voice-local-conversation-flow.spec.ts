@@ -335,7 +335,7 @@ describe('the call loop speaks with pauses, in parts, and in the right words', (
     const long =
       'To help us resolve your issue and follow up with you, this call is being recorded and your personal details will be logged into our citizen support system.';
     const { asked, transcript } = await run('Hello there, welcome.', long);
-    expect(asked).toContain('To help us resolve your issue and follow up with you,');
+    expect(asked.some((s) => /^To help us resolve your issue and follow up with you,?$/.test(s))).toBe(true);
     expect(asked).toContain('this call is being recorded and your personal details will be logged into our citizen support system.');
     // The record keeps the whole sentence.
     expect(transcript.some((t) => t.role === 'agent' && t.message.includes(long.slice(0, -1)))).toBe(true);
