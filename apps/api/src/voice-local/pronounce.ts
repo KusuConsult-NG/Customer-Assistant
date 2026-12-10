@@ -53,6 +53,12 @@ export const PRONUNCIATIONS: Pronunciation[] = [
     confirmed:
       'Confirmed by ear by the owner (Steven) on 28 Nov 2026 from the pronunciation takes of "You are in Gyel B ward." (spelling "Gyell"; the ward is said "Gyell-B"). Permanent entry.',
   },
+  {
+    written: 'Kachollom',
+    say: 'Ka-cho-lom',
+    confirmed:
+      'Confirmed by ear by the owner on 10 Dec 2026 in spitch-lucy-2.wav (Option 2: "Ka-cho-lom") for "The Commissioner for Humanitarian Affairs is Doctor Kachollom Pyam Gang.". Permanent entry.',
+  },
 ];
 
 /** The code table with any word the server setting also lists replaced by the server's spelling. */

@@ -223,12 +223,13 @@ function lookupServingCommissioners(query: string, mdas: PlateauMdaProfile[]): M
   if (!selected.length) return null;
 
   const heading = wantsFemale
-    ? `Plateau State has ${selected.length} verified female serving Commissioners in Governor Caleb Mutfwang's Executive Council (as of August 2026):`
-    : `Plateau State has ${selected.length} verified serving Commissioners in Governor Caleb Mutfwang's Executive Council (as of August 2026):`;
+    ? `Plateau State has ${selected.length} verified female serving Commissioners in Governor Caleb Mutfwang's Executive Council (as at December 2026):`
+    : `Plateau State has ${selected.length} verified serving Commissioners in Governor Caleb Mutfwang's Executive Council (as at December 2026):`;
 
+  const stripAsOf = (s: string) => s.replace(/\s*\(as (?:of|at) [^)]+\)/gi, '').trim();
   const summary =
     `${heading} ` +
-    selected.map((e, i) => `${i + 1}. ${e.line}`).join('; ') +
+    selected.map((e, i) => `${i + 1}. ${stripAsOf(e.line)}`).join('; ') +
     '.';
 
   return {
@@ -305,16 +306,19 @@ export function searchPlateauMda(query: string): MdaSearchResult | null {
     mda.website ? `Website: ${mda.website}` : null,
   ].filter(Boolean);
 
+  const stripAsOf = (s: string) => s.replace(/\s*\(as (?:of|at) [^)]+\)/gi, '').trim();
+  const cleanLeadership = mda.leadership.map(stripAsOf);
+
   const parts: string[] = [`${mda.name} (${mda.acronym}).`];
 
-  if (asksLeadership && mda.leadership.length) {
-    parts.push(`Current Leadership: ${mda.leadership.join('; ')}.`);
+  if (asksLeadership && cleanLeadership.length) {
+    parts.push(`Current Leadership (as at December 2026): ${cleanLeadership.join('; ')}.`);
     if (asksContact && contactBits.length) parts.push(`${contactBits.join(' | ')}.`);
   } else if (asksContact && !asksServices && contactBits.length) {
     parts.push(`${contactBits.join(' | ')}.`);
-    if (mda.leadership.length) parts.push(`Current Leadership: ${mda.leadership[0]}.`);
+    if (cleanLeadership.length) parts.push(`Current Leadership (as at December 2026): ${cleanLeadership[0]}.`);
   } else {
-    if (mda.leadership.length) parts.push(`Current Leadership: ${mda.leadership.join('; ')}.`);
+    if (cleanLeadership.length) parts.push(`Current Leadership (as at December 2026): ${cleanLeadership.join('; ')}.`);
     if (mda.mandate) parts.push(`Mandate: ${mda.mandate}`);
     if (mda.services.length) {
       parts.push(`Key Services: ${mda.services.slice(0, 4).join('; ')}.`);
