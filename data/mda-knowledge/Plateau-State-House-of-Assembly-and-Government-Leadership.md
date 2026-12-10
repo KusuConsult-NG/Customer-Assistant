@@ -20,7 +20,7 @@
 - **Secretary to the Government of the State (SGS)**: Arc. Samuel Nanchang Jatau (as of October 2026).
 - **Head of Civil Service**: Mr. Stephen Pam Gadong (as of July 2026).
 - **Permanent Secretary, Government House**: Mrs. Helen Chundusu (as of November 2026).
-- **Attorney-General and Commissioner for Justice**: Barr. Philemon Audu Daffi, SAN (as of August 2026).
+- **Attorney-General and Commissioner for Justice**: Barr. Philemon Audu Daffi, SAN (as at December 2026).
 
 ---
 
@@ -61,27 +61,27 @@ Names below are confirmed by published sources dated 2025-2026 (checked 2026-11-
 
 ## Current State Commissioners (Executive Council)
 After the August 2026 cabinet reshuffle. Names below are confirmed by published sources dated 2025-2026 (checked 2026-11-17). Where an agency is not listed, its head's name is not confirmed in our records.
-- **Attorney-General and Commissioner for Justice**: Barr. Philemon Audu Daffi, SAN (as of August 2026)
-- **Commissioner for Agriculture**: Hon. Peter Nyam Gai (as of August 2026)
-- **Commissioner for Budget and Planning**: Hon. Ishaku Maren Yobo (as of August 2026)
-- **Commissioner for Commerce and Industry**: Hon. Musa Ibrahim Ashoms (as of August 2026)
-- **Commissioner for Education**: Prof. Gloria Samuel Karuri (as of August 2026)
-- **Commissioner for Environment**: Hon. Joshua Laven Ubandoma (as of August 2026)
-- **Commissioner for Finance**: Mrs. Grace Dongkum Shwarta (as of August 2026)
-- **Commissioner for Health**: Dr. Nicholas Ba'amlong (as of August 2026)
-- **Commissioner for Housing and Urban Development**: Hon. Sylvester Dongtoe (as of August 2026)
-- **Commissioner for Humanitarian Affairs**: Dr. (Mrs.) Kachollom Pyam Gang (as of August 2026)
-- **Commissioner for Information and Communication (also oversees Tourism, Culture and Hospitality)**: Right Honourable Joyce Lohya Ramnap, mni (as of August 2026)
-- **Commissioner for Lands, Survey and Town Planning**: Hon. Peter I. Gwom (as of August 2026)
-- **Commissioner for Livestock and Fisheries**: Hon. Samson Ishaku Bugama (as of August 2026)
-- **Commissioner for Local Government and Chieftaincy Affairs**: Hon. Ephraim Usman (as of August 2026)
-- **Commissioner for Science and Technology**: Hon. Nyalum M. Salihu (as of August 2026)
-- **Commissioner for Transport**: Hon. Jatau Davou Gyang (as of August 2026)
-- **Commissioner for Water Resources and Energy**: Hon. Bashir Lawandi Datti (as of August 2026)
-- **Commissioner for Women Affairs**: Mrs. Caroline Panglang Dafur (as of August 2026)
-- **Commissioner for Works**: Dr. Cletus Shurkuk (as of August 2026)
-- **Commissioner for Youth and Sports Development**: Comr. Prince Miaphen (as of August 2026)
-- **Commissioner overseeing Tourism, Culture and Hospitality (also Commissioner for Information)**: Right Honourable Joyce Lohya Ramnap, mni (as of August 2026)
+- **Attorney-General and Commissioner for Justice**: Barr. Philemon Audu Daffi, SAN (as at December 2026)
+- **Commissioner for Agriculture**: Hon. Peter Nyam Gai (as at December 2026)
+- **Commissioner for Budget and Planning**: Hon. Ishaku Maren Yobo (as at December 2026)
+- **Commissioner for Commerce and Industry**: Hon. Musa Ibrahim Ashoms (as at December 2026)
+- **Commissioner for Education**: Prof. Gloria Samuel Karuri (as at December 2026)
+- **Commissioner for Environment**: Hon. Joshua Laven Ubandoma (as at December 2026)
+- **Commissioner for Finance**: Mrs. Grace Dongkum Shwarta (as at December 2026)
+- **Commissioner for Health**: Dr. Nicholas Ba'amlong (as at December 2026)
+- **Commissioner for Housing and Urban Development**: Hon. Sylvester Dongtoe (as at December 2026)
+- **Commissioner for Humanitarian Affairs**: Dr. (Mrs.) Kachollom Pyam Gang (as at December 2026)
+- **Commissioner for Information and Communication (also oversees Tourism, Culture and Hospitality)**: Right Honourable Joyce Lohya Ramnap, mni (as at December 2026)
+- **Commissioner for Lands, Survey and Town Planning**: Hon. Peter I. Gwom (as at December 2026)
+- **Commissioner for Livestock and Fisheries**: Hon. Samson Ishaku Bugama (as at December 2026)
+- **Commissioner for Local Government and Chieftaincy Affairs**: Hon. Ephraim Usman (as at December 2026)
+- **Commissioner for Science and Technology**: Hon. Nyalum M. Salihu (as at December 2026)
+- **Commissioner for Transport**: Hon. Jatau Davou Gyang (as at December 2026)
+- **Commissioner for Water Resources and Energy**: Hon. Bashir Lawandi Datti (as at December 2026)
+- **Commissioner for Women Affairs**: Mrs. Caroline Panglang Dafur (as at December 2026)
+- **Commissioner for Works**: Dr. Cletus Shurkuk (as at December 2026)
+- **Commissioner for Youth and Sports Development**: Comr. Prince Miaphen (as at December 2026)
+- **Commissioner overseeing Tourism, Culture and Hospitality (also Commissioner for Information)**: Right Honourable Joyce Lohya Ramnap, mni (as at December 2026)
 
 ---
 

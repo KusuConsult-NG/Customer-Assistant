@@ -2,7 +2,7 @@
 Also known as: Plateau State Ministry of Works
 
 ## Current Leadership
-- **Commissioner for Works**: Dr. Cletus Shurkuk (as of August 2026)
+- **Commissioner for Works**: Dr. Cletus Shurkuk (as at December 2026)
 
 ## Past Leadership & Administrative History
 - **Former Commissioner**: Hon. Adams Bulus Lekshak (August 2023 – February 2025 (reassigned to Budget & Planning))

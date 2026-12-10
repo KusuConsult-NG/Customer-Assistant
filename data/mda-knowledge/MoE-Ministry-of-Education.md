@@ -2,7 +2,7 @@
 Also known as: Ministry of Education (MoE), Ministry of Basic and Secondary Education, Ministry of Higher Education
 
 ## Current Leadership
-- **Commissioner for Education**: Prof. Gloria Samuel Karuri (as of August 2026)
+- **Commissioner for Education**: Prof. Gloria Samuel Karuri (as at December 2026)
 - **Permanent Secretary**: Mr. Freeman Nanbol Kum (as of 2026)
 
 ## Past Leadership & Administrative History

@@ -2,7 +2,7 @@
 Also known as: Ministry of Science and Technology
 
 ## Current Leadership
-- **Commissioner for Science and Technology**: Hon. Nyalum M. Salihu (as of August 2026)
+- **Commissioner for Science and Technology**: Hon. Nyalum M. Salihu (as at December 2026)
 - **Permanent Secretary**: Mr. Lamba Peter Bot (as of 2026)
 
 ## Past Leadership & Administrative History

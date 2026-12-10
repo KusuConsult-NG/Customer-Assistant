@@ -2,7 +2,7 @@
 Also known as: Plateau State Ministry of Finance
 
 ## Current Leadership
-- **Commissioner for Finance**: Mrs. Grace Dongkum Shwarta (as of August 2026)
+- **Commissioner for Finance**: Mrs. Grace Dongkum Shwarta (as at December 2026)
 
 ## Past Leadership & Administrative History
 - **Former Commissioner**: Mrs. Grace Shwarka (August 2023 – February 2025 (Mutfwang cabinet))

@@ -2,7 +2,7 @@
 Also known as: Ministry of Humanitarian Affairs, Ministry of Humanitarian Affairs, Disaster Management and Social Development
 
 ## Current Leadership
-- **Commissioner for Humanitarian Affairs**: Dr. (Mrs.) Kachollom Pyam Gang (as of August 2026)
+- **Commissioner for Humanitarian Affairs**: Dr. (Mrs.) Kachollom Pyam Gang (as at December 2026)
 
 ## Past Leadership & Administrative History
 - **Former Supervisory Coordinator**: Hon. Caroline Panglang Dafur (2023 – 2025 (as Women Affairs & Social Welfare))

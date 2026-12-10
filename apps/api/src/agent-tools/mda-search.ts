@@ -223,12 +223,13 @@ function lookupServingCommissioners(query: string, mdas: PlateauMdaProfile[]): M
   if (!selected.length) return null;
 
   const heading = wantsFemale
-    ? `Plateau State has ${selected.length} verified female serving Commissioners in Governor Caleb Mutfwang's Executive Council (as of August 2026):`
-    : `Plateau State has ${selected.length} verified serving Commissioners in Governor Caleb Mutfwang's Executive Council (as of August 2026):`;
+    ? `Plateau State has ${selected.length} verified female serving Commissioners in Governor Caleb Mutfwang's Executive Council (as at December 2026):`
+    : `Plateau State has ${selected.length} verified serving Commissioners in Governor Caleb Mutfwang's Executive Council (as at December 2026):`;
 
+  const stripAsOf = (s: string) => s.replace(/\s*\(as (?:of|at) [^)]+\)/gi, '').trim();
   const summary =
     `${heading} ` +
-    selected.map((e, i) => `${i + 1}. ${e.line}`).join('; ') +
+    selected.map((e, i) => `${i + 1}. ${stripAsOf(e.line)}`).join('; ') +
     '.';
 
   return {

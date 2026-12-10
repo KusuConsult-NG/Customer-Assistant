@@ -2,7 +2,7 @@
 Also known as: Ministry of Budget and Planning
 
 ## Current Leadership
-- **Commissioner for Budget and Planning**: Hon. Ishaku Maren Yobo (as of August 2026)
+- **Commissioner for Budget and Planning**: Hon. Ishaku Maren Yobo (as at December 2026)
 
 ## Past Leadership & Administrative History
 - **Former Commissioner**: Hon. Chrysanthus Dawam (August 2023 – February 2025 (Mutfwang cabinet))

@@ -2,7 +2,7 @@
 Also known as: Ministry of Commerce, Ministry of Commerce and Industries, Ministry of Commerce and Energy
 
 ## Current Leadership
-- **Commissioner for Commerce and Industry**: Hon. Musa Ibrahim Ashoms (as of August 2026)
+- **Commissioner for Commerce and Industry**: Hon. Musa Ibrahim Ashoms (as at December 2026)
 
 ## Past Leadership & Administrative History
 - **Former Commissioner**: Hon. Abe Aku (2015 – 2023 (Lalong administration))
