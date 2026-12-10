@@ -163,10 +163,10 @@ export function alertsFor(s: HealthSnapshot): Alert[] {
   if (!s.external.last) {
     out.push({ id: 'external-never', severity: 'warning', title: 'The outside monitor has not reported yet', detail: 'Set MONITOR_TOKEN on the server and as a GitHub secret (see PRODUCTION_SIGNOFF.md §12). Until then nobody is told if this server goes down.' });
   } else {
-    if (ageMin(s.external.last.at) > ALERTS.externalSilentMinutes) {
+    const externalSilent = ageMin(s.external.last.at) > ALERTS.externalSilentMinutes;
+    if (externalSilent) {
       out.push({ id: 'external-silent', severity: 'critical', title: 'The outside monitor has gone quiet', detail: `Last report ${Math.round(ageMin(s.external.last.at))} minutes ago. Check the "Production monitor" workflow on GitHub.` });
-    }
-    if (s.external.last.status !== 'ok') {
+    } else if (s.external.last.status !== 'ok') {
       out.push({ id: 'external-failing', severity: 'critical', title: 'The outside monitor reports a problem', detail: String(s.external.last.detail?.summary ?? 'See the open "Production alert" issue on GitHub.') });
     }
   }

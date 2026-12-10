@@ -394,11 +394,18 @@ export class ProviderHealthService {
     const url = `${(process.env.SPITCH_API_URL?.trim() || 'https://api.spitch.app').replace(/\/+$/, '')}/v1/speech`;
     return cached(`spitch:${url}:${voice}`, async () => {
       // Spitch offers no free account endpoint: one word of speech is the check.
-      const r = await probe(url, {
+      // Retry once after 500 ms on transient network/5xx/429 blips so a brief
+      // hiccup or concurrent call slot does not raise a false critical outage.
+      const req = {
         method: 'POST',
         headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' },
         body: JSON.stringify({ text: 'Okay', language: process.env.SPITCH_LANGUAGE?.trim() || 'en', voice, format: 'wav' }),
-      });
+      };
+      let r = await probe(url, req);
+      if (!r.ok && (!r.status || r.status >= 500 || r.status === 429)) {
+        await new Promise((res) => setTimeout(res, 500));
+        r = await probe(url, req);
+      }
       return {
         ...base,
         state: r.ok ? 'ok' : 'failed',

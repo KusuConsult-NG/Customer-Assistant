@@ -44,6 +44,9 @@ describe('alerts on the System Health page', () => {
     expect(ids({ ...healthy(), external: { ...healthy().external, last: { at: minsAgo(ALERTS.externalSilentMinutes - 5), status: 'ok', detail: {} } } })).toEqual([]);
     const failing = { ...healthy(), external: { ...healthy().external, last: { at: minsAgo(2), status: 'failed', detail: { summary: 'the database is not reachable.' } } } };
     expect(alertsFor(failing)[0]).toMatchObject({ id: 'external-failing', detail: 'the database is not reachable.' });
+    // A stale failed report (hours old while GitHub cron paused) raises external-silent only, not a duplicate stale external-failing alert.
+    const staleFailing = { ...healthy(), external: { ...healthy().external, last: { at: minsAgo(ALERTS.externalSilentMinutes + 60), status: 'failed', detail: { summary: 'old transient blip' } } } };
+    expect(ids(staleFailing)).toEqual(['external-silent']);
   });
 
   it('the phone line: not ready, Spitch failing, calls going to the backup line', () => {
