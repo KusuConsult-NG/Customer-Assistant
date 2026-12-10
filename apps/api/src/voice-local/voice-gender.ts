@@ -22,10 +22,10 @@ const MIN_HZ = 70;
 const MAX_HZ = 350;
 /** How alike a window is to itself one period later for it to count as voiced speech (0–1). */
 const VOICED_CORRELATION = 0.6;
-/** About 1.2 s of voiced speech before deciding. */
-export const MIN_VOICED_WINDOWS = 60;
-export const MALE_MAX_HZ = 160;
-export const FEMALE_MIN_HZ = 180;
+/** About 2.0 s of voiced speech before deciding (avoids locking on a single short word). */
+export const MIN_VOICED_WINDOWS = 100;
+export const MALE_MAX_HZ = 155;
+export const FEMALE_MIN_HZ = 210;
 /** Enough to decide well; analysis stops after this much voiced speech. */
 const MAX_VOICED_WINDOWS = 600;
 

@@ -1301,7 +1301,7 @@ describe('voice-local: parts', () => {
     for (const q of SCRIPT_QUOTES) expect(SYSTEM_PROMPT).toContain(`"${q}"`);
     const lines = scriptLines();
     // Respelled as a reply is (Plateau → Platoe), never the written form.
-    expect(lines).toContain('Please, which Local Government Area of Platoe State are you calling from?');
+    expect(lines).toContain('Please, which community or area in Platoe State are you calling from?');
     expect(lines.some((t) => /\bPlateau\b/.test(t))).toBe(false);
     // A sentence with a blank to fill differs per call: left out. The rest of its quote is kept.
     expect(lines.some((t) => /[[\]{}]|\d/.test(t))).toBe(false);

@@ -18,6 +18,7 @@ import {
   RECENT_BLOCK,
   WARM_LINES,
   ackPool,
+  isCallerEnquiry,
   isDistress,
   lookupPool,
   pickFiller,
@@ -39,11 +40,22 @@ describe('fillers', () => {
     }
   });
 
-  it('a reply is thanked only when the agent asked something', () => {
+  it('a reply is thanked only when the agent asked something and the caller is not making an enquiry', () => {
     expect(agentAskedSomething('Which ward is that in?')).toBe(true);
     expect(agentAskedSomething('Could you spell your name for me, please?  ')).toBe(true);
     expect(agentAskedSomething('Your report has been noted.')).toBe(false);
     expect(agentAskedSomething('')).toBe(false);
+    expect(isCallerEnquiry('I also want to know the name of the Permanent Secretary of Youth and Sports.')).toBe(true);
+    expect(isCallerEnquiry('Who is the Commissioner for Health?')).toBe(true);
+    expect(isCallerEnquiry('Give me 10 names of commissioners')).toBe(true);
+    expect(isCallerEnquiry('Zawan in Jos South.')).toBe(false);
+    expect(isCallerEnquiry('Yes, that is correct.')).toBe(false);
+    expect(withoutEchoedAck('Thank you for that information. May we use this number for follow-up?')).toBe(
+      'May we use this number for follow-up?',
+    );
+    expect(withoutEchoedAck('Okay, thank you. Which community are you calling from?')).toBe(
+      'Which community are you calling from?',
+    );
   });
 
   it('are the lines the owner approved on 28 Nov 2026 (the three light-humour lines were removed)', () => {

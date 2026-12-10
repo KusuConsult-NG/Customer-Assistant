@@ -22,6 +22,14 @@ describe('Plateau State location resolver (communities, wards, LGAs, postal code
       kind: 'unique',
       match: expect.objectContaining({ lga: 'Jos South', ward: 'Gyel B', postalCode: '930104' }),
     });
+    expect(resolvePlateauLocation('Zawan')).toEqual({
+      kind: 'unique',
+      match: expect.objectContaining({ lga: 'Jos South', ward: 'Zawan A', postalCode: '930104' }),
+    });
+    expect(resolvePlateauLocation('Zawan', 'Jos South')).toEqual({
+      kind: 'unique',
+      match: expect.objectContaining({ lga: 'Jos South', ward: 'Zawan A', postalCode: '930104' }),
+    });
     expect(resolvePlateauLocation('Rantia State, Lagos')).toEqual({
       kind: 'unique',
       match: expect.objectContaining({ lga: 'Jos South', ward: 'Gyel B' }),

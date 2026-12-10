@@ -343,6 +343,17 @@ describe('one language rule for the model', () => {
       'The Commissioner is Right Honourable Joyce Lohya Ramnap.',
     );
     expect(pronounced('Rt. Hon. Na\'anlong Daniel', undefined, 'ha')).toBe("Right Honourable Na'anlong Daniel");
+    // 10 Dec 2026: expand abbreviated official titles before TTS so Spitch never says "Hon", "Barr", "Engr", etc.
+    expect(pronounced('The Commissioner for Youth is Hon. Musa Ibrahim Ashoms.', undefined, 'en')).toBe(
+      'The Commissioner for Youth is Honourable Musa Ibrahim Ashoms.',
+    );
+    expect(pronounced('Hon Musa Ibrahim Ashoms and Barr. Philemon Audu Daffi', undefined, 'en')).toBe(
+      'Honourable Musa Ibrahim Ashoms and Barrister Philemon Audu Daffi',
+    );
+    expect(pronounced('Engr. John, Comr. Musa, Prof. Ishaya, Dr. Kachollom, Arc. Bulus', undefined, 'en')).toBe(
+      'Engineer John, Comrade Musa, Professor Ishaya, Doctor Ka-cho-lom, Architect Bulus',
+    );
+    expect(pronounced('An honest person brought honey.', undefined, 'en')).toBe('An honest person brought honey.');
   });
 
   it('recognizes saved preferredLanguage, mid-call language switches, and re-asks on bare "Okay."', async () => {
