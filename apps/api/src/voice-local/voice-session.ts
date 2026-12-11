@@ -1426,6 +1426,23 @@ export class VoiceSession {
       searchText += ` ${earlier}`;
     }
     try {
+      // The caller is saying goodbye: the approved farewell plays from disk at once and the call ends, with no model
+      // call in between (live call 1abfbbaa, 10 Dec 2026: the caller said thanks and goodbye, a thank-you filler came
+      // 3 s later, the model's farewell 9 s later, and the caller hung up mid-sentence). The `finally` below speaks
+      // farewellFor() and ends the call, as it does when the model calls end_call without a goodbye.
+      if (this.messages[this.messages.length - 1]?.role === 'user') {
+        const words = lastCallerWords(this.messages);
+        if (callerIsLeaving(words, agentWordsBeforeCaller(this.messages))) {
+          if (this.ackTimer) {
+            clearTimeout(this.ackTimer);
+            this.ackTimer = null;
+          }
+          this.spokenThisTurn = '';
+          this.hangupRequested = true;
+          this.deps.log('voice_local_caller_goodbye', { words: words.split(/\s+/).filter(Boolean).length, ms: this.now() - this.turnStartedAt });
+          return;
+        }
+      }
       // A question the State's records may answer: the line searches with the caller's own words and gives the
       // model the result with the question, so it answers in ONE call. 30 Nov 2026: such turns took two model
       // calls in a row (about 2.5 s each: decide to search, then answer), 6-10 s in all, and callers repeated
@@ -2713,6 +2730,33 @@ export function spellingPatienceMs(): number {
 }
 
 /** The agent's most recent spoken words in the history. */
+/** Words that only ever close a call. */
+const FAREWELL_WORDS =
+  /\b(good\s*-?\s*bye|bye(?:[\s-]*bye)?|take\s+care|have\s+a\s+(?:nice|good|great|pleasant|blessed)\s+(?:day|evening|night|weekend)|good\s*night|sai\s+an\s*jima|sai\s+wani\s+lokaci|sai\s+anjima)\b/i;
+/** Answers that close a call only when the agent has just asked whether there is anything else. */
+const DONE_ANSWER =
+  /^(?:(?:no|nope|nah|okay|ok|alright|all\s+right)\b[\s,.!]*)*(?:thank(?:s| you)(?:\s+(?:so|very)\s+much)?[\s,.!]*)?(?:no|nope|nothing(?:\s+(?:else|more))?|that'?s\s+all|that\s+is\s+all|that'?s\s+it|i'?m\s+(?:fine|good|okay|ok|done)|i\s+am\s+(?:fine|good|okay|ok|done)|we(?:'re|\s+are)\s+(?:done|good)|(?:you\s+(?:can|may)\s+)?(?:end|drop)\s+(?:the\s+)?call|a'?a|babu|ba\s+komai|i\s+dey\s+okay|na\s+all)\b/i;
+/** The agent's closing question (PHASE 10, or the line's own FOLLOW_UP_LINES.more). */
+// Not "something else": the language check asks "…or did you say something else?" (confirmLanguageSwitchPrompt).
+const CLOSING_QUESTION = /\b(anything\s+else|any\s+other\s+(?:thing|matter|issue|question)|end\s+the\s+call|akwai\s+wani\s+abu\s+kuma)\b/i;
+/** Words that mean the caller is not finished, whatever else they say. */
+const NOT_FINISHED = /\b(but|before|wait|another|also|question|what|who|where|when|why|how|which|wetin|tell|can\s+you|could\s+you|one\s+more|again|still|problem\s+with|complain\w*|report\w*|help\s+me|please\s+help)\b/i;
+
+/**
+ * Whether the caller is ending the call: a short reply with a farewell word ("Thank you, bye."), or, after the
+ * agent asked whether there is anything else, a reply that says no ("No, that's all, thank you."). Never a
+ * question, distress, or words that add something ("Okay bye, but one more thing"). A read-back the caller is
+ * confirming ("Is that correct?") is left to the model, which still has to record the report.
+ */
+export function callerIsLeaving(callerWords: string, agentWordsBefore: string): boolean {
+  const words = callerWords.trim();
+  if (!words || words.split(/\s+/).length > 14) return false;
+  if (isCallerEnquiry(words) || isDistress(words) || NOT_FINISHED.test(words)) return false;
+  if (/\b(correct|right|confirm|did\s+i\s+get)\b/i.test(agentWordsBefore) && !CLOSING_QUESTION.test(agentWordsBefore)) return false;
+  if (FAREWELL_WORDS.test(words)) return true;
+  return agentAskedSomething(agentWordsBefore) && CLOSING_QUESTION.test(agentWordsBefore) && DONE_ANSWER.test(words);
+}
+
 export function lastAgentWords(messages: ChatMessage[]): string {
   for (let i = messages.length - 1; i >= 0; i--) {
     const m = messages[i];
