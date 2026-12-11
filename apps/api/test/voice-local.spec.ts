@@ -253,10 +253,12 @@ describe('voice-local: a whole call over AudioSocket', () => {
       expect(toolReply ?? note).toBeTruthy();
       expect(JSON.parse(toolReply ? toolReply.content : String(note.content).slice(PREFETCHED_SEARCH_NOTE.length + 1))).toHaveProperty('ok');
 
-      // The caller is done; the model says goodbye and calls end_call.
+      // The caller is done: the line plays the approved farewell itself, with no model call, and hangs up.
+      const asked = modelCalls.length;
       stt.events!.onFinal('No thank you, goodbye.', true);
       await pbx.closed; // the server ended the AudioSocket leg
-      expect(assistant.said.slice(-2)).toEqual(['Thank you for calling.', 'Goodbye.']);
+      expect(modelCalls.length).toBe(asked);
+      expect(assistant.said.slice(-2)).toEqual(['We wish you a pleasant day.', 'Goodbye.']);
     } finally {
       pbx.stop();
     }

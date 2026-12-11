@@ -11,7 +11,7 @@ import * as path from 'path';
 import type { ChatMessage, LlmEvent } from '../src/voice-local/llm';
 import { CachedSpeech } from '../src/voice-local/tts';
 import { TtsCache } from '../src/voice-local/tts-cache';
-import { PREFETCHED_SEARCH_NOTE, VoiceSession } from '../src/voice-local/voice-session';
+import { PREFETCHED_SEARCH_NOTE, VoiceSession, callerIsLeaving } from '../src/voice-local/voice-session';
 import { ALL_FILLERS, ALL_HAUSA_FILLERS } from '../src/voice-local/fillers';
 
 jest.setTimeout(40_000);
@@ -21,7 +21,7 @@ const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 type Model = (m: ChatMessage[], call: number, signal?: AbortSignal) => AsyncGenerator<LlmEvent>;
 
-async function call(model: Model, opts: { lang?: 'ha'; opening?: string } = {}) {
+async function call(model: Model, opts: { lang?: 'ha'; opening?: string; nameOnFile?: boolean } = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ace-live10dec-'));
   const cache = new TtsCache(dir);
   const said: string[] = [];
@@ -65,7 +65,7 @@ async function call(model: Model, opts: { lang?: 'ha'; opening?: string } = {}) 
       },
       log: (event: string, data?: any) => logs.push({ event, data }),
     } as any,
-    { systemPrompt: 'test', opening: opts.opening ?? 'Hello. How can I help you?', personal: [], ...(opts.lang ? { initialLanguage: opts.lang } : {}) },
+    { systemPrompt: 'test', opening: opts.opening ?? 'Hello. How can I help you?', personal: [], ...(opts.nameOnFile ? { nameOnFile: true } : {}), ...(opts.lang ? { initialLanguage: opts.lang } : {}) },
   );
   await s.start();
   await wait(400);
@@ -128,5 +128,92 @@ describe('a caller who carries on after speaking over the agent', () => {
     expect(t.tools.some((x) => x.startsWith('search-knowledge:') && /water projects/.test(x))).toBe(true);
     expect(t.said).toContain('There are several water projects in Jos South.');
     await t.cleanup();
+  });
+});
+
+describe('a caller who says goodbye', () => {
+  const savedPrebuffer = process.env.LOCAL_VOICE_PREBUFFER_WAIT_MS;
+  const savedAck = process.env.LOCAL_VOICE_ACK_AFTER_MS;
+  beforeAll(() => {
+    process.env.LOCAL_VOICE_PREBUFFER_WAIT_MS = '0';
+    process.env.LOCAL_VOICE_ACK_AFTER_MS = '3000'; // as on the live server
+  });
+  afterAll(() => {
+    if (savedPrebuffer === undefined) delete process.env.LOCAL_VOICE_PREBUFFER_WAIT_MS;
+    else process.env.LOCAL_VOICE_PREBUFFER_WAIT_MS = savedPrebuffer;
+    if (savedAck === undefined) delete process.env.LOCAL_VOICE_ACK_AFTER_MS;
+    else process.env.LOCAL_VOICE_ACK_AFTER_MS = savedAck;
+  });
+
+  const ANSWER = 'There are several water projects in Jos South. Is there anything else I can assist you with today?';
+
+  it('replays 1abfbbaa: "thank you, goodbye" gets the farewell at once, with no model call and no thank-you filler', async () => {
+    const t = await call(slowly(2_500, ANSWER), { nameOnFile: true });
+    t.stt().onFinal('Do you know the water projects in Jos South?', true);
+    await wait(3_500);
+    expect(t.said.join(' ')).toContain('anything else');
+    const before = t.requests.length;
+    t.said.length = 0;
+
+    t.stt().onFinal('Okay. Thank you so much. Goodbye.', true);
+    await wait(1_500);
+    expect(t.requests.length).toBe(before); // the model was not asked
+    expect(t.said.join(' ')).toMatch(/We wish you a pleasant day/);
+    expect(t.events('voice_local_caller_goodbye')).toHaveLength(1);
+    await wait(2_500); // past LOCAL_VOICE_ACK_AFTER_MS
+    expect(t.events('voice_local_ack')).toHaveLength(0);
+    expect((t.s as any).outcome).toBe('completed');
+    await t.cleanup();
+  });
+
+  it('a "no, that is all" to "anything else?" also ends the call; a caller who adds something does not', async () => {
+    const t = await call(slowly(300, ANSWER), { nameOnFile: true });
+    t.stt().onFinal('Do you know the water projects in Jos South?', true);
+    await wait(1_500);
+    const before = t.requests.length;
+    t.stt().onFinal('Okay bye, but before you go, one more thing.', true);
+    await wait(1_200);
+    expect(t.requests.length).toBe(before + 1); // answered by the model as usual
+    expect(t.events('voice_local_caller_goodbye')).toHaveLength(0);
+    await t.cleanup();
+
+    const u = await call(slowly(300, ANSWER), { nameOnFile: true });
+    u.stt().onFinal('Do you know the water projects in Jos South?', true);
+    await wait(1_500);
+    const asked = u.requests.length;
+    u.stt().onFinal('No, that is all. Thank you.', true);
+    await wait(1_200);
+    expect(u.requests.length).toBe(asked);
+    expect((u.s as any).outcome).toBe('completed');
+    await u.cleanup();
+  });
+});
+
+describe('callerIsLeaving', () => {
+  const anythingElse = 'Is there anything else I can assist you with today?';
+  it.each([
+    ['Thank you. Bye.', 'The office is open from eight.'],
+    ['Okay, goodbye.', anythingElse],
+    ['Thanks, have a nice day.', anythingElse],
+    ['No.', anythingElse],
+    ['No, that is all, thank you.', anythingElse],
+    ["Nothing else, I'm fine.", anythingElse],
+    ['You can end the call.', 'Is there anything else I can assist you with today, or may I go ahead and end the call?'],
+    ['Na gode, sai an jima.', 'Akwai wani abu kuma da zan iya taimaka maka da shi?'],
+  ])('leaving: %s', (caller, agent) => {
+    expect(callerIsLeaving(caller, agent)).toBe(true);
+  });
+  it.each([
+    ['No.', 'Your report is about the broken borehole in Du ward. Is that correct?'],
+    ['Okay.', anythingElse],
+    ['Yes.', anythingElse],
+    ['No, what about the hospital in Bokkos?', anythingElse],
+    ['Bye the way, who is the Commissioner for Health?', anythingElse],
+    ['Okay bye, but one more question.', anythingElse],
+    ['No, my street light is still off.', anythingElse],
+    ['Please help, there is a fire, bye.', anythingElse],
+    ['No, thank you.', 'What is your full name?'],
+  ])('not leaving: %s', (caller, agent) => {
+    expect(callerIsLeaving(caller, agent)).toBe(false);
   });
 });
