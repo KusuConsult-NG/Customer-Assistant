@@ -489,6 +489,8 @@ export class VoiceSession {
   private responding = false;
   private pendingTurn = false;
   private queuedUser: string[] = [];
+  /** The call-record line of the newest queued words: it becomes the turn's line when they are answered. */
+  private queuedUserTranscript = -1;
   private lastCallerSpeech: number;
   /** When recognition last returned the caller's words during this turn (0: none since the last turn began). */
   private lastWordsAt = 0;
@@ -1010,6 +1012,7 @@ export class VoiceSession {
       this.turnAudio = [];
       this.transcript.push({ role: 'user', message: said, atSecs: this.secs() });
       this.queuedUser.push(said);
+      this.queuedUserTranscript = this.transcript.length - 1;
       this.pendingTurn = true;
       return;
     }
@@ -1021,6 +1024,7 @@ export class VoiceSession {
       this.turnAudio = [];
       this.transcript.push({ role: 'user', message: said, atSecs: this.secs() });
       this.queuedUser.push(said);
+      this.queuedUserTranscript = this.transcript.length - 1;
       this.interrupt(said);
       this.pendingTurn = true;
       return;
@@ -1717,6 +1721,15 @@ export class VoiceSession {
           // Handled as explicit switch, confirmation prompt, or confirmed switch.
         } else {
           for (const said of queued) this.messages.push({ role: 'user', content: said });
+          if (queued.length) {
+            // These words are the turn now. Left pointing at the previous turn, a caller who carried on
+            // ("Hello?" … "Do you know the water projects in Jos South?") had the question added to their
+            // EARLIER message: the line's search read only "Hello?" and never ran, and the model saw the
+            // question placed before its own last reply (live call 1abfbbaa, 10 Dec 2026: 6.8 s of silence).
+            this.turnUserMessage = this.messages.length - 1;
+            this.turnUserTranscript = this.queuedUserTranscript;
+          }
+          this.queuedUserTranscript = -1;
           this.beginTurnClock();
           void this.respond();
         }
