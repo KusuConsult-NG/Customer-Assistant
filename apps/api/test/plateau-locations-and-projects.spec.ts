@@ -273,4 +273,16 @@ describe('Smart 2023-present government project search', () => {
     expect(namuProjects).not.toBeNull();
     expect(namuProjects!.summary).toMatch(/Namu/i);
   });
+  it('answers a Jos South water question with water projects, not transformers or electricity (live call, 11 Dec 2026)', () => {
+    const r = searchTrackedProjects('Do you know the water project in Jos South under this administration of Caleb Mutfwang?')!;
+    expect(r).not.toBeNull();
+    expect(r.top).toHaveLength(3);
+    for (const p of r.top) {
+      expect(p.title).toMatch(/water|borehole|pipeline|wash/i);
+      expect(p.title).not.toMatch(/transformer|electricity/i);
+    }
+    const kwang = loadTrackedProjects().find((p) => p.code === 'PL-2025-044')!;
+    expect(kwang.sector).toBe('Energy');
+    expect(searchTrackedProjects('electricity projects in Jos South')!.top.map((p) => p.code)).toContain('PL-2025-044');
+  });
 });

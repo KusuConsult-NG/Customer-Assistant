@@ -162,6 +162,7 @@ export const SCRIPT_QUOTES = [
   'Are you comfortable with us using the telephone number you are calling from for subsequent communication?',
   'Could you please give me a telephone number we can reach you on for subsequent communication?',
   'Thank you for providing those details. Now, how may the Plateau State Government assist you today? Please state the reason for your call.',
+  'Please, go ahead with your question.',
   'Thank you for sharing this information with us. I appreciate you taking the time to bring this matter to our attention. Where necessary, I would like to ask you a few additional questions so that we can properly understand the situation and ensure that your report is directed to the appropriate government office.',
   'Could you please identify the exact location of the affected road or infrastructure?',
   'When did you first notice this problem?',
