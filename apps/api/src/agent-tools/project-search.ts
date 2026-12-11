@@ -72,6 +72,9 @@ function parseMarkdownProjects(md: string, sector: string): TrackedProject[] {
   return out;
 }
 
+const WATER_TITLE_RE = /\b(water|borehole|boreholes|hand\s*pumps?|pipe|pipes|pipeline|dam|dams|tank|reservoir|well|wells|wash|treatment)\b/i;
+const ENERGY_TITLE_RE = /\b(electricity|electrification|electric|transformers?|power\s+supply|energy|solar|street\s*lights?|mini-?grid)\b/i;
+
 let cachedProjects: TrackedProject[] | null = null;
 export function loadTrackedProjects(): TrackedProject[] {
   if (!cachedProjects) {
@@ -85,6 +88,13 @@ export function loadTrackedProjects(): TrackedProject[] {
       const full = path.join(dir, s.file);
       if (!fs.existsSync(full)) continue;
       all.push(...parseMarkdownProjects(fs.readFileSync(full, 'utf8'), s.sector));
+    }
+    // The Ministry of Water Resources (and Energy) files its electricity works
+    // under Water: a caller asking for water projects was read transformers and
+    // an electricity extension first (recorded live call, 11 Dec 2026). A project
+    // whose title is about power and not about water is an Energy project.
+    for (const p of all) {
+      if (p.sector === 'Water' && ENERGY_TITLE_RE.test(p.title) && !WATER_TITLE_RE.test(p.title)) p.sector = 'Energy';
     }
     cachedProjects = all;
   }
@@ -218,6 +228,10 @@ export function searchTrackedProjects(
         if (asksSpecificallyForRoads && /\b(road|roads|highway|bridge|asphalt|flyover|interchange|culvert|junction|bypass|expressway|corridor)\b/i.test(p.title)) {
           score += 25;
         }
+        // Same for water: boreholes and pipelines before toilets or office
+        // renovations. Larger than the single-LGA bonus's lead (40 vs 10), so a
+        // borehole programme shared with other LGAs still beats local toilets.
+        if (p.sector === 'Water' && WATER_TITLE_RE.test(p.title)) score += 35;
       } else {
         continue;
       }
