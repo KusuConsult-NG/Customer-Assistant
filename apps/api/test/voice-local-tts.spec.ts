@@ -179,6 +179,10 @@ describe('voice-local TTS providers & PCM downsampling', () => {
       return new Response(new Uint8Array(wav), { status: 200 });
     };
     try {
+      // Speech is counted per clock minute: four sentences that straddle hh:mm:00 count 3 + 1, not 4
+      // (CI, 11 Dec 2026: the run reached 15:48:00 mid-test). Start well clear of the minute's end.
+      const intoMinute = Date.now() % 60_000;
+      if (intoMinute > 55_000) await new Promise((r) => setTimeout(r, 60_000 - intoMinute + 100));
       const tts = new SpitchTts({ key: 'k' });
       await Promise.all([0, 1, 2, 3].map((i) => tts.synthesize(`sentence ${i}`)));
       const u = spitchUsage();
@@ -198,7 +202,7 @@ describe('voice-local TTS providers & PCM downsampling', () => {
       delete process.env.SPITCH_SPEECH_SECONDS_PER_MIN;
       resetSpitchUsage();
     }
-  });
+  }, 15_000);
 
   it('gives up on a speech provider that never answers, even when the call passes its own signal', async () => {
     const realFetch = global.fetch;
