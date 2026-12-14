@@ -2425,9 +2425,16 @@ export const UNBACKED_CLAIM_NOTE =
  * directions ("Goodbye. [Ending the call now.]") and text formatting; every
  * character sent to the voice is read aloud. Square-bracketed asides, markdown
  * marks and ellipses go; the words stay.
+ *
+ * Tool arguments written as text go too. 14 Dec 2026 (conversation check C8, gpt-6.2-sol, 1 run of 50):
+ * the model wrote `{"fullName":"Joy Sunday"}Thank you, Joy Sunday.` in place of calling update-caller-profile.
+ * A JSON object, or the part of one a sentence split cut off, is never meant for the caller.
  */
 export function speakable(sentence: string): string {
   return sentence
+    .replace(/\{[^{}]*\{[^{}]*\}[^{}]*\}|\{[^{}]*\}/g, ' ')
+    .replace(/\{\s*"[^{}]*$/, ' ')
+    .replace(/^[^{}]*"\s*\}/, ' ')
     .replace(/\[[^\]]*\]/g, ' ')
     .replace(/[*_#`~|<>]/g, ' ')
     .replace(/(\.\s*){2,}|…/g, ', ')
