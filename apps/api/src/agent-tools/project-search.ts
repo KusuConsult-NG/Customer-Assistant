@@ -104,6 +104,35 @@ export function loadTrackedProjects(): TrackedProject[] {
 const PROJECT_QUERY_RE =
   /\b(project|projects|public works|road works?|road|roads|street|bridge|borehole|water scheme|school|classroom|hospital|phc|solar|transformer|electrification|fertilizer|tractor|achievement|achievements|done in|built in|constructed|rehabilitat|contract|completion|percentage|accountability)\b|\bwhat\s+(?:has|have|did)\s+(?:the\s+)?(?:(?:governor|gov\.?)\s+)?(?:caleb\s+)?(?:manasseh\s+)?(?:mutfwang|governor|plateau\s+state\s+government|state\s+government|government|administration)\s+(?:done|achieved|accomplished|delivered|built)\b/i;
 
+// "What about the Kugiya market in Bukuru?" names a market the state built, but
+// "market" alone is no project word: prices, trading and opening times are not
+// project questions. A market question is a project question only when it names
+// a market that a tracked project's title or site is about.
+const MARKET_RE = /\bmarkets?\b/i;
+const MARKET_TRADE_RE =
+  /\b(price|prices|sell|sells|selling|sold|buy|buying|cost|how\s+much|open|opens|opening|close|closes|closing|market\s+days?|what\s+time|trader\s+registration|levy|levies|tax|ticket|shop\s+rent|rent)\b/i;
+const MARKET_GENERIC_WORDS = new Set(['market', 'markets', 'main', 'satellite', 'about', 'what', 'tell', 'there', 'that', 'this', 'with', 'state', 'plateau', 'new', 'the', 'and']);
+let marketNames: Set<string> | null = null;
+function namedTrackedMarket(q: string): boolean {
+  if (!MARKET_RE.test(q) || MARKET_TRADE_RE.test(q)) return false;
+  if (!marketNames) {
+    marketNames = new Set();
+    for (const p of loadTrackedProjects()) {
+      for (const text of [p.title, p.ward]) {
+        if (!MARKET_RE.test(text)) continue;
+        for (const w of text.toLowerCase().replace(/[^a-z0-9\s]+/g, ' ').split(/\s+/)) {
+          if (w.length >= 4 && !MARKET_GENERIC_WORDS.has(w)) marketNames.add(w);
+        }
+      }
+    }
+  }
+  return q
+    .toLowerCase()
+    .replace(/[^a-z0-9\s]+/g, ' ')
+    .split(/\s+/)
+    .some((w) => w.length >= 4 && !MARKET_GENERIC_WORDS.has(w) && marketNames!.has(w));
+}
+
 /** Service/FAQ questions and citizen defect reports should NOT be hijacked by tracked project search unless the caller explicitly asks for projects/contracts. */
 const NON_PROJECT_SERVICE_RE =
   /\b(how do i|how does|how can i|how to (?:register|enrol|enroll|apply|pay|renew|get|contact)|opening hours|working hours|office hours|work on saturdays?|phone number|hotline|contact number|email|website|where is|fee|fees|cost to|is bad|are bad|is broken|are broken|is spoilt|is damaged|not working|burst pipe|no water|collapsed|report a|complain)\b/i;
@@ -129,7 +158,7 @@ export function searchTrackedProjects(
   opts: { callerLga?: string | null; callerWard?: string | null; limit?: number } = {},
 ): ProjectSearchResult | null {
   const q = normalizePlateauSearchQuery(query);
-  if (!q || !PROJECT_QUERY_RE.test(q)) return null;
+  if (!q || !(PROJECT_QUERY_RE.test(q) || namedTrackedMarket(q))) return null;
   if (NON_PROJECT_SERVICE_RE.test(q) && !/\b(project|projects|contract|accountability)\b/i.test(q)) return null;
 
   const projects = loadTrackedProjects();
@@ -153,7 +182,12 @@ export function searchTrackedProjects(
         : null;
   const targetCommunity = resolved.kind === 'unique' ? resolved.match.community : undefined;
 
-  const matchedSectors = SECTOR_FILES.filter((s) => s.keywords.test(q)).map((s) => s.sector);
+  // A named market (Kugiya, Terminus, Kabong Satellite) was built under Public
+  // Works, General Programs or Agriculture: "market" must not narrow the search
+  // to the Economic sector, which would drop every one of them.
+  const asksForMarket = namedTrackedMarket(q);
+  const sectorQ = asksForMarket ? q.replace(/\bmarkets?\b/gi, ' ') : q;
+  const matchedSectors = SECTOR_FILES.filter((s) => s.keywords.test(sectorQ)).map((s) => s.sector);
   const yearMatch = /\b(202[3-6])\b/.exec(q);
   const targetYear = yearMatch ? Number(yearMatch[1]) : null;
   const wantCompleted = /\b(completed|finished|delivered)\b/i.test(q);
@@ -249,6 +283,9 @@ export function searchTrackedProjects(
       if (/ongoing/i.test(p.status)) score += 15;
       else continue;
     }
+
+    // RAAMP's agro-logistics centres are the Mangu, Jengre and Shendam markets.
+    if (asksForMarket && /\b(markets?|agro-?logistics?)\b/i.test(p.title)) score += 35;
 
     const titleLower = p.title.toLowerCase();
     for (const term of queryTerms) {
