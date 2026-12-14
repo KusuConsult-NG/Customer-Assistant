@@ -593,14 +593,17 @@ export function agentToolCatalog(
         ),
         whenMinutes: askedOf(
           'number',
-          'How soon, in minutes: 60 for within the hour, 240 for later today, 1440 for tomorrow, 2880 for two days, 4320 for three days (72 hours); at most 14 days. Use the time the caller asked for; do not assume.'
+          'How soon, in minutes: 60 for within the hour, 240 for later today, 1440 for tomorrow, 2880 for two days, 4320 for three days (72 hours); at most 14 days. Use the time the caller asked for; do not assume. Omit it if the caller named no time: the callback is then booked within the hour. Do not ask for a time just to fill this in.'
         ),
         reschedule: askedOf(
           'boolean',
           'true ONLY when the caller already has a callback booked and has asked to move it to a different time (whenMinutes). Moves the existing callback instead of saying one is already booked.'
         ),
       },
-      ['phoneNumber', 'reason', 'whenMinutes', 'numberConfirmed']
+      // whenMinutes is optional: the call script's callback steps never ask for a time, and a missing one is
+      // booked within the hour (callbackMinutes). Required, it made gpt-6.2-sol ask "what time?" before
+      // booking, and under strict tools send 0, a callback promised in one minute (14 Dec 2026).
+      ['phoneNumber', 'reason', 'numberConfirmed']
     ),
 
     'payment-details': build(

@@ -124,9 +124,19 @@ export function toResponsesInput(messages: ChatMessage[]): unknown[] {
   return out;
 }
 
-/** Chat Completions tools (`{type, function: {...}}`) in the Responses API's flat shape, in the same order (the order is part of the cached prefix). */
+/**
+ * Chat Completions tools (`{type, function: {...}}`) in the Responses API's flat shape, in the same order (the order is part of the cached prefix).
+ *
+ * `strict: false`, always. The Responses API makes function tools strict by default, and strict makes EVERY
+ * property required. update-caller-profile's thirteen fields are all optional ("it saves only the fields
+ * passed"). Strict made gpt-6.2-sol send all thirteen on every save (14 Dec 2026, real requests):
+ * - `"phoneConfirmedForFollowUp": false`, which the tool saves as the caller refusing follow-up on their number;
+ * - an invented name, address, occupation and a "confirmed" alternative number, from one line of the caller's;
+ * - 65–176 output tokens and 3.5–7.2 s for a save that is 22 tokens and about 1 s without it.
+ * Chat Completions (gpt-4.1) is not strict unless asked, so this matches what the line always had.
+ */
 export function toResponsesTools(tools: OpenAiTool[]): unknown[] {
-  return tools.map((t: any) => ({ type: 'function', name: t.function.name, description: t.function.description, parameters: t.function.parameters }));
+  return tools.map((t: any) => ({ type: 'function', name: t.function.name, description: t.function.description, parameters: t.function.parameters, strict: false }));
 }
 
 function responsesBody(model: string, messages: ChatMessage[], tools: OpenAiTool[], extra: Record<string, unknown>): Record<string, unknown> {

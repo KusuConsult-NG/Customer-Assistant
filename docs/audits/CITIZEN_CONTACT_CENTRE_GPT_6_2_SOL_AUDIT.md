@@ -404,7 +404,7 @@ This part responds to the owner's corrective brief and covers F1, F2, F4, the re
 | N2 (new) | D6: once, the model said "I'll need to verify the December events…" although the search had returned them | OPEN, intermittent | 1 failure in 8 runs: 1 of 2 in the suite, then 6 of 6 repeats passed. Suspected trigger: the guidance attached to every knowledge result begins "First verify that this result actually answers…", and gpt-6.2-sol said the verifying aloud. The shared wording was not changed on the strength of one failure. |
 | N3 (new) | C7 strictness | Reported, check not changed | Once, the caller gave their number unprompted. The agent read it back, got a yes and saved it, but the check requires the agent to have asked for it. The check was not loosened. |
 | N4 (new) | PR 244's request-callback sentence is in the shared tool catalog | Informational | The ElevenLabs backup agent gets the same "read the number back" rule when its tools are next synced. WhatsApp does not use the catalog. |
-| N5 (new) | The main latency source on gpt-6.2-sol | OPEN, proposal | Section P2.6: writing tool arguments. |
+| N5 (new) | The main latency source on gpt-6.2-sol | **RESOLVED** (after this audit's PR 247) | The cause was strict tools, not the schema. See section P2.12. |
 
 ## P2.4 F4: the timeout
 
@@ -678,3 +678,45 @@ sudo sed -i 's/^LOCAL_VOICE_LLM_MODEL=.*/LOCAL_VOICE_LLM_MODEL=/' server.env && 
 That returns the line to gpt-4.1 on Chat Completions with warm-up, unchanged from before the migration apart from the timeout and refusal handling.
 
 **Rollback (code):** redeploy the previous commit listed in `releases.log`.
+
+## P2.12 Follow-up: strict tools on gpt-6.2-sol (N5 resolved)
+
+**Branch:** `fix/responses-tools-not-strict`, after PR 247.
+
+**Cause.** The proposal in P2.6 (make the profile fields optional) was based on a wrong reading. The fields were already optional (`required: []`). The Responses API makes function tools **strict by default**, and strict makes every property required. Chat Completions (gpt-4.1) is not strict unless asked.
+
+**What strict did on gpt-6.2-sol** (real requests, 14 December 2026, one caller line "I am calling from Jos South"):
+
+| | Default (strict) | `strict: false` |
+|---|---|---|
+| Arguments | all 13 fields, every time | `{"lga":"Jos South"}` |
+| Output tokens | 65–176 | 21–22 |
+| Time | 3.5–7.2 s | 1.0–1.2 s |
+| Invented data | 3 of 4 requests: names, addresses, occupation, a "confirmed" alternative number | none |
+
+**Harm beyond speed:**
+- Every save sent `phoneConfirmedForFollowUp: false`. The tool saves that as the caller refusing follow-up on their number.
+- request-callback required `whenMinutes`, which the call script never asks for. Under strict, the model sent `0`, which `callbackMinutes` clamps to a callback in **one minute**.
+- The read-back guards catch an invented name or number. They do not check occupation, address, notes, or the follow-up flag.
+
+**Changes:**
+1. `toResponsesTools` sends `strict: false` on every tool (`llm.ts`).
+2. `request-callback.whenMinutes` is optional in the shared catalog, with "Omit it if the caller named no time: the callback is then booked within the hour". A missing time was already booked within the hour (`callbackMinutes`). The ElevenLabs backup agent gets the same change on its next tool sync.
+3. `speakable()` drops JSON objects from spoken text (`voice-session.ts`). This followed a new finding: in 1 of 50 conversation-check runs, gpt-6.2-sol wrote `{"fullName":"Joy Sunday"}Thank you, Joy Sunday.` instead of calling the tool. Whether non-strict tools make this more likely cannot be told from one occurrence.
+
+**Evidence:**
+
+| Check | Before | After |
+|---|---|---|
+| Latency probe, gpt-6.2-sol, 20 replies: tool call ready p50 / p95 | 2,058 / 4,376 ms | **862 / 1,362 ms** |
+| Conversation check, gpt-6.2-sol (25 scenarios × 2) | 23/25 scenarios, 48/50 runs | **24/25, 49/50** |
+| Conversation check, gpt-4.1 (25 × 2) | 22/25, 46/50 | 23/25, 48/50 |
+| Full Jest | 2,070 passed | 2,071 passed, 0 failed, 16 skipped (exit 0) |
+
+- The remaining gpt-6.2-sol failure is C8 run 2, the JSON-as-text reply above. The spoken text is now filtered, but the name was still not saved in that run. The next question asks for it again.
+- An intermediate run (strict off, `whenMinutes` still required) failed G1 in 2 of 2 runs: the model asked "what time?" instead of booking. Before, under strict, G1 "passed" with `whenMinutes: 0`.
+- Each change has a test that fails without it.
+- One run of 25 scenarios per model is not a significance test.
+
+**Cost.** Output on gpt-6.2-sol falls, and so does its spend. The check's total output was 6,809 tokens before and 5,475 after, for about the same number of requests. Section P2.7's per-conversation figures were measured before this change and are not re-measured here.
+

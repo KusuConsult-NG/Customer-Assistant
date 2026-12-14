@@ -1220,6 +1220,14 @@ describe('voice-local: parts', () => {
     expect(speakable('[Ending the call now.]')).toBe('');
     expect(speakable('Your reference is **48213**.')).toBe('Your reference is 48213.');
     expect(speakable('Let me check... one moment.')).toBe('Let me check, one moment.');
+    // Tool arguments the model wrote as text (gpt-6.2-sol, 14 Dec 2026) are never read out, whole or cut by a sentence split.
+    expect(speakable('{"fullName":"Joy Sunday"}Thank you, Joy Sunday.')).toBe('Thank you, Joy Sunday.');
+    expect(speakable('{"lga":"Jos South","notes":{"a":"b"}} Which community are you calling from?')).toBe('Which community are you calling from?');
+    expect(speakable('Thank you. {"notes":"Caller asked about')).toBe('Thank you.');
+    expect(speakable('roads in Jos."} Which community are you calling from?')).toBe('Which community are you calling from?');
+    expect(speakable('{"fullName":"Joy Sunday"}')).toBe('');
+    // Ordinary speech with quotes is untouched.
+    expect(speakable('You said "Rantya", is that right?')).toBe('You said "Rantya", is that right?');
     expect(speakable('Thank you, Steven.')).toBe('Thank you, Steven.');
     expect(ALL_FILLERS.every((a) => a.split(/\s+/).length >= 2)).toBe(true);
   });

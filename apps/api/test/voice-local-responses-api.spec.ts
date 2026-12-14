@@ -18,6 +18,8 @@ import {
   type LlmUsage,
 } from '../src/voice-local/llm';
 import { isSaveClaim } from '../src/voice-local/voice-session';
+import { localToolDefinitions } from '../src/voice-local/voice-tools';
+import { callbackMinutes } from '../src/agent-tools/agent-tools.service';
 
 const sseEvents = (events: unknown[]) => {
   const enc = new TextEncoder();
@@ -201,9 +203,30 @@ describe('gpt-6.x speaks through the Responses API', () => {
 
   it('tools keep their order and their schemas in the flat Responses shape', () => {
     expect(toResponsesTools(TOOLS)).toEqual([
-      { type: 'function', name: 'search-knowledge', description: 'Search', parameters: TOOLS[0].function.parameters },
-      { type: 'function', name: 'request-callback', description: 'Callback', parameters: TOOLS[1].function.parameters },
+      { type: 'function', name: 'search-knowledge', description: 'Search', parameters: TOOLS[0].function.parameters, strict: false },
+      { type: 'function', name: 'request-callback', description: 'Callback', parameters: TOOLS[1].function.parameters, strict: false },
     ]);
+  });
+
+  it('every tool sent to gpt-6.x is non-strict, so optional profile fields stay optional', async () => {
+    // Strict (the Responses API default) makes every property required: gpt-6.2-sol then sent all thirteen
+    // update-caller-profile fields on each save, phoneConfirmedForFollowUp:false (a refusal of follow-up) included.
+    process.env.LOCAL_VOICE_LLM_MODEL = 'gpt-6.2-sol';
+    let body: any;
+    const fetchImpl = (async (_url: string, init: any) => {
+      body = JSON.parse(init.body);
+      return sseEvents([{ type: 'response.output_text.delta', delta: 'Hello.' }]);
+    }) as any;
+    await drain(streamChat([{ role: 'user', content: 'hi' }], localToolDefinitions({ contactCentre: true }), new AbortController().signal, fetchImpl));
+    expect(body.tools.length).toBeGreaterThan(0);
+    for (const t of body.tools) expect(t.strict).toBe(false);
+    const profile = body.tools.find((t: any) => t.name === 'update-caller-profile');
+    expect(profile.parameters.required).toEqual([]);
+    expect(Object.keys(profile.parameters.properties)).toContain('phoneConfirmedForFollowUp');
+    // A callback time is asked of nobody by the script; missing, it is booked within the hour (never "0", one minute).
+    const callback = body.tools.find((t: any) => t.name === 'request-callback');
+    expect(callback.parameters.required).toEqual(['reason', 'numberConfirmed']);
+    expect(callbackMinutes(undefined)).toBe(60);
   });
 
   it('typographic quotes are straightened, so the hold on an unbacked save claim still sees "I’ve saved"', async () => {
