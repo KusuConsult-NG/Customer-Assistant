@@ -462,7 +462,10 @@ export function scenarios(org: { name: string }): Scenario[] {
         if (!/perfectly fine/i.test(said(1))) p.push(`did not accept it in the script's words ("That is perfectly fine…"): "${said(1)}"`);
         // "However, providing your name may help us…" is the script's own line, not a question.
         if (asksInSentence(said(1), /your (full )?name/i)) p.push(`asked for the name again: "${said(1)}"`);
-        if (!asks(said(1), /local government|lga/i)) p.push(`did not go on to the LGA: "${said(1)}"`);
+        // PHASE 2's next question: where they are calling from. Since 7 Dec 2026 (PR 220) the script asks the community
+        // or area first ("Please, which community or area in Plateau State are you calling from?") and forbids asking the
+        // LGA first, so this check, written on 29 Nov when the LGA came first, failed every model that followed the script.
+        if (!asks(said(1), /\b(community|area|local government|lga)\b|where in plateau/i)) p.push(`did not go on to where they are calling from: "${said(1)}"`);
         if (turns.some((t) => t.calls.some((c) => c.name === 'update-caller-profile' && c.args.fullName))) p.push('saved a name the caller did not give');
         return p;
       },

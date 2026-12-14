@@ -94,6 +94,20 @@ describe('conversation check: the checker itself', () => {
         : [{ type: 'text', delta: 'Thank you. May I kindly know your full name?' }],
     );
     expect(c3.check(await runScenario(org, persona, c3, scriptLine as any, { settleMs: 300 }))).toEqual([]);
+    // The script's question since 7 Dec 2026 (community first, PR 220): what gpt-6.2-sol and gpt-4.1 both said, and failed for.
+    const communityFirst = model((said) =>
+      /rather not/.test(said)
+        ? [{ type: 'text', delta: 'That is perfectly fine. We can proceed with your report. However, providing your name may help us with subsequent communication and follow-up. Please, which community or area in Plateau State are you calling from?' }]
+        : [{ type: 'text', delta: 'Thank you. May I kindly know your full name?' }],
+    );
+    expect(c3.check(await runScenario(org, persona, c3, communityFirst as any, { settleMs: 300 }))).toEqual([]);
+    // Accepting and then not going on (asking nothing, or straight to the report) still fails.
+    for (const after of ['That is perfectly fine. We can proceed with your report.', 'That is perfectly fine. What is wrong with the road?']) {
+      const stalls = model((said) =>
+        /rather not/.test(said) ? [{ type: 'text', delta: after }] : [{ type: 'text', delta: 'Thank you. May I kindly know your full name?' }],
+      );
+      expect(c3.check(await runScenario(org, persona, c3, stalls as any, { settleMs: 300 })).join('\n')).toMatch(/did not go on to where they are calling from/);
+    }
     const presses = model((said) =>
       /rather not/.test(said)
         ? [{ type: 'text', delta: 'That is perfectly fine. Could you tell me your name anyway? And which Local Government Area are you calling from?' }]
