@@ -8,6 +8,8 @@
 
 > **Conflict of interest.** The auditor (Claude Code) wrote the migration code under audit, in the same session. The evidence below is reproducible: commands and scripts are named so someone else can re-run them.
 
+> **Update, 14 December 2026, later the same day.** Corrective work followed this audit; it is reported in **Part 2** at the end of this document. Sections 1–17 below are the original audit, left as written so that its findings stay visible. Where Part 2 changes a conclusion, Part 2 is current.
+
 ## 1. Verdict
 
 **CONDITIONAL PASS.**
@@ -336,3 +338,314 @@ Both versions ran the same Jest command as CI (`npx jest --forceExit`), each in 
   Response: `HTTP 400 unsupported_parameter`.
 - **Conversation checks:** `node apps/api/dist/voice-local/conversation-check.js plateau-state`.
 - **No changes were made to** production, its data, its secrets or telephony routing. No defect was fixed as part of this audit.
+
+---
+
+# Part 2: Corrective implementation (14 December 2026)
+
+This part responds to the owner's corrective brief and covers F1, F2, F4, the remaining failed scenario, a fair model comparison, latency and cost.
+
+- **Not deployed.** Nothing here has been deployed, and none of it is running in production.
+- **No new models, providers or infrastructure.**
+- **The original findings above are unchanged.**
+
+## P2.1 Verdict
+
+**CONDITIONAL PASS, still.** The conditions are fewer than in section 1.
+
+**Resolved:**
+- **F1** (false critical alert): fixed and verified against the real API.
+- **F2** (latency probe): fixed.
+- **F3** (silent refusals): fixed.
+- **F4** (no request timeout): fixed.
+- **C3:** the cause was found.
+- **Cost:** one measured cost reduction shipped (the warm-up, section P2.7).
+
+**Not PASS, because three pieces of mandatory evidence are still missing:**
+1. **Prices.** OpenAI's price pages cannot be reached from this environment (the hostnames do not resolve here), so no cost is given in money. Every cost below is in provider-reported tokens.
+2. **Whole voice-pipeline latency.** That includes speech recognition, knowledge search, Spitch and the phone line, which can only be measured from production logs (section P2.10).
+3. **The production commit and model setting.** Not checked; I have no access to the server. Read-only commands are in section P2.10.
+
+## P2.2 Release candidate
+
+- **Branch:** `claude/health-check-responses-1797253430`, on top of `main` at `0195e22`, which already includes PRs 243 and 244.
+- **Code commits:** `26b746c`, `afa25c1`, `27daa33`, `2fe719a` and `a490c93`.
+- **The release candidate commit** is the head of this branch's pull request once CI is green.
+
+**Changed files**
+
+| File | Why |
+|---|---|
+| `diagnostics/provider-health.service.ts` | F1 |
+| `monitoring/system-events.ts` | F4: a timeout is counted as `openai_timeout` |
+| `voice-local/llm.ts` | F4 timeout, F3 refusals, gpt-6.x warm-up off by default |
+| `voice-local/latency-probe.ts` | F2 |
+| `voice-local/conversation-check.ts` | C3 check updated; optional warm-up, fixed clock and opening pause for measurement (all off by default) |
+| `deploy/single-server/server.env.example` | Documents `LOCAL_VOICE_LLM_TIMEOUT_MS` and `LOCAL_VOICE_LLM_WARMUP` |
+| `monitoring.spec.ts`, `voice-local-latency-probe.spec.ts`, `voice-local-llm-timeout.spec.ts` (new), `voice-local-responses-api.spec.ts`, `voice-local-conversation-check.spec.ts` | Tests |
+
+## P2.3 Every finding
+
+| ID | Finding | Status now | Evidence |
+|---|---|---|---|
+| F1 | Health check refused by gpt-6.2-sol, giving a false critical alert | **RESOLVED, VERIFIED** | gpt-6.x models are now asked on `/responses` (16 output tokens, low reasoning, `store:false`); other models as before. Real check through the service:<br>gpt-6.2-sol: `ok`, 2.5 s<br>gpt-4.1: `ok`, 1.5 s<br>a model name that does not exist: `failed`, HTTP 404<br>A no-credit 429 on `/responses` is still reported as NO CREDIT (test). Results are still cached for 5 minutes, so at most 288 minimal requests a day. |
+| F2 | Latency probe could not measure gpt-6.x | **RESOLVED, VERIFIED** | Replies are now timed through `streamChat`, with the call's own endpoint, parameters and tools. It reports p50/p95/p99 for first text, first sentence (the call's own `sentenceEnd`), a ready tool call and the whole reply. Real run in section P2.6. |
+| F3 | A model refusal gave the caller silence | **RESOLVED, unit-tested** | `response.refusal.delta` (gpt-6.x) and `delta.refusal` (Chat Completions) are spoken as reply text. Not probed live, to avoid sending policy-breaking prompts on the production organisation's key. |
+| F4 | No request timeout | **RESOLVED, unit-tested** | A request that sends nothing for `LOCAL_VOICE_LLM_TIMEOUT_MS` (default 8,000 ms, held to 3,000–30,000) is cancelled and fails over like any model failure. Details in section P2.4. |
+| F5 | 429 not retried | Unchanged, by design | Retrying a rate limit inside a live call adds silence. The call fails over. |
+| F6 | 24-hour cache holds caller details | **OPEN: needs the owner's decision** | Unchanged. gpt-6.2-sol accepts no other retention. |
+| F7 | No usage recorded for cancelled streams | OPEN | Existed before the migration. Cost logs under-report barge-in turns. |
+| F8 | The served model is not logged | OPEN | Proposed: add the served model to `voice_local_call_ended`. Not done in this round. |
+| F9 | The code default is still gpt-4.1 | By design | Rollback is one empty variable. |
+| F10 | Few real cost reductions | **PARTIAL** | Warm-up turned off for gpt-6.x after measurement (section P2.7). No context trimming: growth is about 119 tokens a turn (section 11), small next to the fixed prompt. |
+| F11 | Tokens-per-minute headroom at 20 calls | BLOCKED | Needs production `voice_failover` counts by reason. `openai_timeout` is now counted separately as well. |
+| C3 | The only failed scenario at 24/25 | **RESOLVED** | Section P2.5. |
+| N1 (new) | Warm-up costs more than it saves on gpt-6.2-sol | **RESOLVED** | Off by default for gpt-6.x (section P2.7). |
+| N2 (new) | D6: once, the model said "I'll need to verify the December events…" although the search had returned them | OPEN, intermittent | 1 failure in 8 runs: 1 of 2 in the suite, then 6 of 6 repeats passed. Suspected trigger: the guidance attached to every knowledge result begins "First verify that this result actually answers…", and gpt-6.2-sol said the verifying aloud. The shared wording was not changed on the strength of one failure. |
+| N3 (new) | C7 strictness | Reported, check not changed | Once, the caller gave their number unprompted. The agent read it back, got a yes and saved it, but the check requires the agent to have asked for it. The check was not loosened. |
+| N4 (new) | PR 244's request-callback sentence is in the shared tool catalog | Informational | The ElevenLabs backup agent gets the same "read the number back" rule when its tools are next synced. WhatsApp does not use the catalog. |
+| N5 (new) | The main latency source on gpt-6.2-sol | OPEN, proposal | Section P2.6: writing tool arguments. |
+
+## P2.4 F4: the timeout
+
+**Design:**
+- It is an *idle* timeout. The clock restarts with every piece of the stream and **stops while the call is busy** with what it was given (speaking or running a tool). A slow voice is never taken for a slow model.
+- On expiry, the connection is cancelled, so the model stops writing, and the turn fails with "Language model timed out", logged as `voice_local_llm_timeout`. The call goes to the ElevenLabs backup line, as on any model failure.
+- It is **never retried.** No tool call leaves `streamChat` until its reply is complete, so a cut-off reply has run nothing, and nothing can be duplicated.
+- The caller's own cancel (barge-in) still reports as a cancel, not a timeout.
+
+**Why 8 s:** in the measurements below, gpt-6.2-sol's longest wait for its first output was 1.8 s, and its slowest whole tool-call reply took 4.4 s. gpt-4.1's first text arrived within 0.9 s (p99).
+
+**Tests:** `voice-local-llm-timeout.spec.ts` (8 tests). They cover:
+- limits and defaults;
+- a request that is never answered, including from a provider that ignores the cancel;
+- a stream that stops part-way, where the words already sent stay sent and the half-written tool call is not run;
+- the gpt-4.1 path;
+- barge-in still a cancel, with no timer left behind;
+- a long reply that keeps arriving is never cut off;
+- the call taking 20 s over what it was given does not trip the timeout;
+- a 5xx still retried once.
+
+I checked the tests catch a real regression: removing the clock-stop line made the matching test fail.
+
+## P2.5 The remaining failed scenario (C3)
+
+- **Scenario:** C3, "a caller who will not give their name is not pressed".
+- **Expected:**
+  - accept the refusal in the script's words ("That is perfectly fine…");
+  - do not ask for the name again;
+  - go on to where they are calling from.
+- **Actual (both runs, both models):** "That is perfectly fine. We can proceed with your report. However, providing your name may help us with subsequent communication and follow-up. Which community or area in Plateau State are you calling from?"
+- **Root cause: the check was out of date, not the model.**
+  - C3 was written on 29 November and required the LGA question.
+  - On 7 December (PR 220) the script changed to community first: "do NOT ask separately for LGA first… ask ONLY for their location of call".
+  - On 10 December (PR 235) that exact question was pre-recorded (`prerender.ts:160`).
+  - From then on the check failed every model that followed the script, gpt-4.1 included.
+- **Relevant source:**
+  - the script rule, `agent-tool-catalog.ts`, the NEW OR UNPROFILED CALLER rule;
+  - the check, `conversation-check.ts`, C3.
+- **Correction:** C3 now requires a question about where the caller is calling from (community, area, LGA or "where in Plateau"). Every other assertion is kept.
+- **Regression tests** (`voice-local-conversation-check.spec.ts`):
+  - the script's community-first line passes;
+  - the older LGA line still passes;
+  - accepting and then not going on fails: both "That is perfectly fine. We can proceed with your report." and going straight to the report;
+  - asking for the name again still fails.
+
+## P2.6 Latency
+
+**Model-only, real script prompt, 20 replies per model, through the call's own request path:**
+
+| | gpt-4.1 | gpt-6.2-sol |
+|---|---|---|
+| Replies that were a tool call | 0 of 20 | **19 of 20** (`update-caller-profile`) |
+| First text p50 / p95 / p99 | 556 / 839 / 880 ms | 1,075 ms (the 1 text reply) |
+| First sentence p50 / p95 / p99 | 586 / 857 / 913 ms | 1,206 ms (the 1 text reply) |
+| Whole reply p50 / p95 / p99 | 748 / 1,058 / 1,120 ms | 1,956 / 4,323 / 4,376 ms |
+| Tool call ready p50 / p95 / p99 | n/a | 2,058 / 4,376 / 4,376 ms |
+
+The test prompt was "I am calling from Jos South". gpt-6.2-sol saved it first, as the script asks; gpt-4.1 answered in words.
+
+**Where a gpt-6.2-sol tool turn spends its time** (8 traced runs, real script):
+
+| Step | Time |
+|---|---|
+| Request answered by OpenAI | 235–594 ms |
+| First output (the tool call starts) | 901–1,826 ms |
+| Reasoning tokens | **0 in every run** |
+| Writing the arguments (65–117 output tokens) | a further 0.7–1.7 s |
+| Total | 1.7–4.0 s |
+
+**Conclusions:**
+- **The latency is not reasoning, not the cache and not the warm-up.**
+- It comes from:
+  1. a slower first output than gpt-4.1 (about +0.4 s);
+  2. writing tool arguments at roughly 10 ms a token.
+- `update-caller-profile` calls carry all 13 fields, empty ones included, for example `"fullName":"","homeAddress":"","occupation":""…` (see the C7 transcript).
+- **Proposal (N5), not implemented:**
+  - make the tool's empty fields optional;
+  - tell the model to pass only the fields it is saving.
+- That should roughly halve argument tokens, saving about 0.3–0.8 s on every save turn, with the same model and no change to fact checks.
+- It changes a tool shared with the ElevenLabs backup line, so it needs its own conversation check before release.
+
+**Earlier figures** (section 12, 15-conversation benchmark, original script):
+- first text median: 463 ms (gpt-4.1) against 603 ms (gpt-6.2-sol);
+- tool call ready median: 695 ms against 1,769 ms.
+
+**Not measured here:** knowledge search, Spitch and whole-pipeline latency. The check uses stand-in tools and there is no Spitch key here. Production logs them per turn: `voice_local_tool ms=…`, and `voice_local_turn` with `model_ms`, `first_sentence_ms`, `first_clip_ms` and `first_audio_ms`. Section P2.10 has the commands.
+
+**Verdict:** degraded on gpt-6.2-sol, mainly on turns that save or search. The pipeline-level size of that degradation is still BLOCKED, pending production logs.
+
+## P2.7 Cost: measured on equal workloads
+
+**Method:**
+- Each configuration ran the same 12 representative scenarios, one conversation each, with the same stand-in tools.
+- Each conversation had its own clock minute, so every call's own part of the prompt was new.
+- Every billable model request in the conversation is counted from provider-reported usage: replies, tool continuations, retries (there were 0 HTTP errors) and warm-ups.
+- The warm-up configurations used a 6-second opening, as on a real call. With an instant opening, the test raced the warm-up and overstated its cost.
+
+**The configurations:**
+- **A:** gpt-4.1 with warm-up. The original production setup; the warm-up already existed before the migration.
+- **B:** gpt-6.2-sol without the migration's added optimisations: the model's default reasoning effort and verbosity, with warm-up.
+- **C:** gpt-6.2-sol as merged at `0195e22`: low reasoning, low verbosity, with warm-up.
+- **C′:** this release candidate: C without the gpt-6.x warm-up.
+
+**Average per conversation:**
+
+| | Requests | Input | Cached | Uncached (A) / cache-write (B, C, C′) | Output | Reasoning | Passed |
+|---|---|---|---|---|---|---|---|
+| A | 4.83 | 63,684 | 53,163 | 10,521 | 181 | 0 | 11/12 |
+| B | 5.08 | 67,570 | 56,239 | 11,315 | 239 | 21.9 | 12/12 |
+| C | 5.17 | 68,764 | 59,593 | 9,155 | 223 | 0 | 12/12 |
+| **C′** | **4.17** | **55,850** | **46,675** | **9,163** | **213** | **1.6** | 11/12 |
+
+**Warm-up, net:**
+
+| | Without warm-up | With warm-up | Change |
+|---|---|---|---|
+| gpt-6.2-sol cache-write | 9,163 | 9,155 | none |
+| gpt-6.2-sol cached input | 46,675 | 59,593 | +12,918 (+23%) |
+| gpt-6.2-sol first reply p50 | 944 ms (whole prompt uncached) | 951 ms (cached) | none |
+| gpt-4.1 uncached input | 11,409 | 10,521 | −888 |
+| gpt-4.1 cached input | 40,448 | 53,163 | +12,715 |
+| gpt-4.1 first reply p50 | | | about −130 ms |
+
+- **gpt-6.2-sol: a net cost with no benefit.** It is now off by default (`LOCAL_VOICE_LLM_WARMUP=on` restores it).
+- **gpt-4.1:** the warm-up saves money only if cached input costs less than 7% of normal input. It is kept, for its speed.
+
+**Token savings (no prices needed):**
+
+| | Input | Requests | Output | Cache-write | Reasoning |
+|---|---|---|---|---|---|
+| C′ against B (gpt-6.2-sol without optimisations) | −17.3% | −17.9% | −10.9% | −19% * | 21.9 → 1.6 |
+| C′ against C (as merged) | −18.8% | −19.3% | −4.5% | about 0 | |
+| C′ against A (original gpt-4.1) | −12.3% | | **+17.7%** | 9,163 cache-write tokens in place of A's 10,521 uncached input | |
+
+\* Most of the B/C′ cache-write difference is cache-routing noise. Cache writes for the same scenario ranged from 472 to 13,539 tokens between repeats.
+
+**Low reasoning and low verbosity on their own (B against C, both with warm-up):** output −6.7% and reasoning −100%, with quality unchanged (12/12 both). Neither number is large: at low effort this model barely reasons, even by default (21.9 reasoning tokens per conversation).
+
+**Money:** BLOCKED on prices. Per conversation:
+
+```
+cost(A)  = 10,521·Pin_41  + 53,163·Pcached_41  + 181·Pout_41
+cost(C′) = 9,163·Pwrite_sol + 46,675·Pcached_sol + 213·Pout_sol
+```
+
+C′ is cheaper than A if and only if `cost(C′) < cost(A)`. **This audit cannot yet say gpt-6.2-sol is cheaper than gpt-4.1.** If gpt-6.2-sol's prices per token are at or above gpt-4.1's, it is more expensive: it writes about as many tokens at the cache-write price as gpt-4.1 reads uncached, and it outputs 18% more.
+
+**Cost per successfully completed conversation:** divide the totals above by the pass rate. A: 11/12; C′: 11/12; B and C: 12/12. With 12 conversations each, the pass rates are not precise.
+
+**Projection: 100,000 calls a month, in tokens.** These are benchmark conversations, shorter than real calls, so they are a lower bound.
+
+| | Cached input | Uncached / cache-write | Output |
+|---|---|---|---|
+| A | 5.32B | 1.05B (uncached) | 18.1M |
+| B | 5.62B | 1.13B (write) | 23.9M |
+| C | 5.96B | 0.92B (write) | 22.3M |
+| C′ | 4.67B | 0.92B (write) | 21.3M |
+
+**Other model spend:**
+- **Health checks:** at most 288 minimal requests a day, about 26 tokens each. Negligible.
+- **Post-call summaries:** use `LLM_CHAT_MODEL` (default gpt-4o-mini) and are identical in every configuration. Not measured here.
+- **Spitch:** unchanged by the migration. Not measured (no key). Reported apart from model spend.
+
+## P2.8 Fair model comparison (same current script)
+
+This is the current suite (C3 corrected), with the same check tool and 2 runs per scenario, run on 14 December.
+
+| | Fully passing scenarios | Passing runs | Refusals or failed calls | Requests | Input (cached) | Output | Cache-write |
+|---|---|---|---|---|---|---|---|
+| gpt-4.1 | 22/25 | 46/50 | 0 | 149 | 1,965,338 (1,588,992) | 6,072 | 0 |
+| gpt-6.2-sol | 23/25 | 48/50 | 0 | 164 | 2,183,692 (1,933,666) | 6,809 (70 reasoning) | 249,534 |
+
+**Misses:**
+- gpt-4.1: "new caller gives their details" 0/2, "part of a new place, misheard" 1/2, "broken borehole" 1/2.
+- gpt-6.2-sol: C7 1/2 (N3) and D6 1/2 (N2). D6 then passed 6 of 6 repeats.
+
+**Conclusion:** equivalent within the noise of single runs. No statistically significant quality difference is claimed in either direction.
+
+**Historical comparisons, kept separate** (these used different script versions):
+- before PR 244: gpt-4.1 21/25, gpt-6.2-sol 20/25;
+- after PR 244 (old C3): gpt-6.2-sol 24/25.
+
+## P2.9 Commands and exit codes
+
+| Command | Result |
+|---|---|
+| `npm --workspace=@ace/api run build` | exit 0 |
+| Full Jest, CI settings (`npx jest --forceExit`), before the warm-up and F3 commits | exit 0: 140 suites, 2,067 tests passed, 0 failed, 16 skipped (the Asterisk/SIP end-to-end suites, BLOCKED here) |
+| Full Jest on the final code | exit 0: 140 suites, 2,070 tests passed, 0 failed, 16 skipped (same 4 gated suites) |
+| Focused suites (voice-local, monitoring, system-events, provider-health) | 588 passed, 0 failed |
+| Conversation check (`conversation-check.js plateau-state 2`) | gpt-6.2-sol: exit 1 (2 failing scenarios; the tool exits 1 when any scenario fails)<br>gpt-4.1: exit 1 |
+| Real-model probes (`latency-probe.js gpt-6.2-sol,gpt-4.1 20`, health check, cost and warm-up runs) | Section P2.6 and P2.7 numbers |
+
+## P2.10 Remaining blockers and what the owner can run (read-only)
+
+**1. Prices.** I need OpenAI's prices for gpt-4.1 (input, cached input, output) and gpt-6.2-sol (input, cached input, cache write, output).
+
+**2. Production state.** On the server, these change nothing:
+
+```
+cd /opt/customer-assistant && git log --oneline -1 && tail -3 deploy/single-server/releases.log
+```
+
+```
+grep -E '^LOCAL_VOICE_LLM_(MODEL|REASONING|TIMEOUT_MS|WARMUP)=' deploy/single-server/server.env
+```
+
+**3. Whole-pipeline latency baseline on gpt-4.1, last 7 days:**
+
+```
+cd /opt/customer-assistant/deploy/single-server && for k in model_ms first_sentence_ms first_audio_ms; do docker compose logs --since 168h api 2>/dev/null | grep -o 'voice_local_turn.*' | grep -oE "\"$k\":[0-9]+" | cut -d: -f2 | sort -n | awk -v k=$k '{v[NR]=$1} END{if(NR) print k, "n="NR, "p50="v[int(NR*0.5)+1], "p95="v[int(NR*0.95)+1]}'; done
+```
+
+**4. Failovers by reason, last 7 days** (F11):
+
+```
+docker compose logs --since 168h api 2>/dev/null | grep -o 'voice_local_failed_over.*' | grep -oE '"reason":"[^"]{0,60}' | sort | uniq -c | sort -rn | head
+```
+
+**5. The full A/B/C benchmark** at 100 or more conversations each. Still awaiting approval. Its volume is about 17M input tokens, mostly cached (section 10). Everything above used 12 to 50 conversations per configuration.
+
+## P2.11 Production readiness and rollback
+
+**Readiness:** ready for a supervised switch once CI is green on this branch, the owner has seen the prices, and the owner accepts the slower save turns (P2.6) and the 24-hour cache (F6). Until then, keep gpt-4.1. Merging this branch is safe either way: for gpt-4.1 the only changes are the timeout and the spoken refusal.
+
+**Deploy (after approval):**
+1. merge;
+2. on the server, `git pull --ff-only`;
+3. set `LOCAL_VOICE_LLM_MODEL=gpt-6.2-sol` in `server.env`;
+4. run `sudo ./deploy.sh` (it runs the refusals-only model check and stops on a refusal);
+5. confirm:
+   - the health page shows OpenAI `ok`;
+   - the first `voice_local_call_ended` line shows `llm_warmups=0` and `llm_cache_write_tokens>0`.
+
+**Rollback (model only):**
+
+```
+sudo sed -i 's/^LOCAL_VOICE_LLM_MODEL=.*/LOCAL_VOICE_LLM_MODEL=/' server.env && sudo ./deploy.sh
+```
+
+That returns the line to gpt-4.1 on Chat Completions with warm-up, unchanged from before the migration apart from the timeout and refusal handling.
+
+**Rollback (code):** redeploy the previous commit listed in `releases.log`.
