@@ -193,3 +193,38 @@ describe('a model request that stops answering is given up', () => {
     expect(fetchImpl).toHaveBeenCalledTimes(2);
   });
 });
+
+describe('a refusal is spoken, not dropped (audit F3, 14 Dec 2026)', () => {
+  const saved = { model: process.env.LOCAL_VOICE_LLM_MODEL, key: process.env.OPENAI_API_KEY };
+  beforeAll(() => {
+    process.env.OPENAI_API_KEY = 'sk-test';
+  });
+  afterAll(() => {
+    for (const [k, v] of [['LOCAL_VOICE_LLM_MODEL', saved.model], ['OPENAI_API_KEY', saved.key]] as const) {
+      if (v === undefined) delete process.env[k];
+      else process.env[k] = v;
+    }
+  });
+  const sse = (lines: object[]) => new Response(lines.map((l) => `data: ${JSON.stringify(l)}\n\n`).join(''), { status: 200 });
+
+  it('gpt-6.x: response.refusal.delta becomes words for the caller', async () => {
+    process.env.LOCAL_VOICE_LLM_MODEL = 'gpt-6.2-sol';
+    const fetchImpl = (async () =>
+      sse([
+        { type: 'response.refusal.delta', delta: 'I can’t help with that. ' },
+        { type: 'response.refusal.delta', delta: 'Is there anything else?' },
+        { type: 'response.completed', response: { usage: { input_tokens: 1, output_tokens: 1 } } },
+      ])) as any;
+    const { events, error } = await drain(streamChat(MSGS, [], new AbortController().signal, fetchImpl));
+    expect(error).toBeNull();
+    expect(events.map((e) => e.delta).join('')).toBe("I can't help with that. Is there anything else?");
+  });
+
+  it('gpt-4.1: delta.refusal becomes words for the caller', async () => {
+    process.env.LOCAL_VOICE_LLM_MODEL = 'gpt-4.1';
+    const fetchImpl = (async () => sse([{ choices: [{ delta: { refusal: 'I cannot help with that.' } }] }])) as any;
+    const { events, error } = await drain(streamChat(MSGS, [], new AbortController().signal, fetchImpl));
+    expect(error).toBeNull();
+    expect(events).toEqual([{ type: 'text', delta: 'I cannot help with that.' }]);
+  });
+});

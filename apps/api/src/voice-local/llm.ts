@@ -480,6 +480,8 @@ async function* streamChatCompletions(
       }
       const delta = chunk?.choices?.[0]?.delta ?? {};
       if (typeof delta.content === 'string' && delta.content) yield { type: 'text', delta: delta.content };
+      // The same for Chat Completions: a refusal arrives in its own field (audit F3).
+      if (typeof delta.refusal === 'string' && delta.refusal) yield { type: 'text', delta: delta.refusal };
       for (const tc of delta.tool_calls ?? []) {
         const i = tc.index ?? 0;
         calls[i] ??= { id: '', name: '', args: '' };
@@ -569,6 +571,14 @@ async function* streamResponses(
       }
       switch (ev?.type) {
         case 'response.output_text.delta':
+          if (typeof ev.delta === 'string' && ev.delta) {
+            textOut = true;
+            yield { type: 'text', delta: straightQuotes(ev.delta) };
+          }
+          break;
+        // A refusal is the model's own words for the caller (gpt-6.x sends them apart from the reply text). Dropped,
+        // the caller heard silence for the turn (audit F3, 14 Dec 2026); spoken, the call carries on.
+        case 'response.refusal.delta':
           if (typeof ev.delta === 'string' && ev.delta) {
             textOut = true;
             yield { type: 'text', delta: straightQuotes(ev.delta) };
