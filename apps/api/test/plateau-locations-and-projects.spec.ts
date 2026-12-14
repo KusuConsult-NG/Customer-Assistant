@@ -286,3 +286,34 @@ describe('Smart 2023-present government project search', () => {
     expect(searchTrackedProjects('electricity projects in Jos South')!.top.map((p) => p.code)).toContain('PL-2025-044');
   });
 });
+
+describe('Market questions name the market the state built', () => {
+  // 11 Dec 2026: "What about the Kugiya market in Bukuru?" found no project: "market"
+  // was no project word, and once it was, it narrowed the search to the Economic
+  // sector, where none of the market builds are filed.
+  it.each([
+    ['What about the Kugiya market in Bukuru?', 'PL-2025-056'],
+    ['Kugiya market', 'PL-2025-056'],
+    ['Tell me about Terminus market', 'PL-2025-012'],
+    ['What did government do at Kabong satellite market?', 'PL-2026-093'],
+    ['Mangu market', 'PL-2026-039'],
+    ['Jengre market', 'PL-2026-038'],
+    ['Shendam market', 'PL-2026-037'],
+  ])('%s → %s first', (q, code) => {
+    expect(searchTrackedProjects(q)!.top[0].code).toBe(code);
+  });
+
+  it.each([
+    'What is the price of maize in Bukuru market?',
+    'Is Terminus market open on Sunday?',
+    'When is Mangu market day?',
+    'I want to buy shop in Kugiya market',
+    'Jos Main Market Authority phone number',
+    'Where is Kugiya market?',
+    'Who is the chairman of Jos Main Market Authority?',
+    'Which market sells cheap rice?',
+    'The market in my area is dirty',
+  ])('%s is not a project question', (q) => {
+    expect(searchTrackedProjects(q)).toBeNull();
+  });
+});
