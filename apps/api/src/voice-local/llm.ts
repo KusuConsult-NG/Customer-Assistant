@@ -611,6 +611,19 @@ async function* streamResponses(
 }
 
 /**
+ * Whether gpt-6.x calls send the warm-up. Off unless LOCAL_VOICE_LLM_WARMUP=on.
+ * Measured 14 Dec 2026 (12 conversations each, the real script, a 6 s opening):
+ * on gpt-6.2-sol the warm-up wrote no less to the cache (9,155 against 9,163
+ * tokens a conversation), added 12,918 cached input tokens a conversation (one
+ * more full read of the prompt), and made the first reply no faster (p50 951 ms
+ * cached against 944 ms with the whole prompt uncached). On gpt-6.x it is cost
+ * with nothing back. gpt-4.1 keeps it: there it saved about 130 ms (p50).
+ */
+export function responsesWarmupEnabled(): boolean {
+  return process.env.LOCAL_VOICE_LLM_WARMUP?.trim().toLowerCase() === 'on';
+}
+
+/**
  * Ask for one token with the call's script and tools, while the opening is
  * still playing, so the provider caches the long shared beginning (~12,000
  * tokens) before the caller's first question. Best effort: a failure only
@@ -621,6 +634,7 @@ export async function warmPromptCache(messages: ChatMessage[], tools: OpenAiTool
   if (!apiKey) return;
   const model = voiceModel();
   if (usesResponsesApi(model)) {
+    if (!responsesWarmupEnabled()) return;
     await fetchImpl(responsesUrl(), {
       method: 'POST',
       headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
