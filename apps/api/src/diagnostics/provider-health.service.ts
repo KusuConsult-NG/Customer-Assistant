@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { configuredTtsModels } from '../telephony/tts-models';
+import { usesResponsesApi } from '../voice-local/llm';
 import { prisma, withTelephonyCredentials, withWhatsAppCredentials, decryptSecret } from '@ace/database';
 import { resolveEmailProvider, emailProviderProblem, verifyEmailProvider } from '../common/mailer';
 import { storageDriver, storageRoot } from '../common/object-storage';
@@ -361,13 +362,22 @@ export class ProviderHealthService {
     // model the phone line uses, which does not.
     const model = process.env.LOCAL_VOICE_LLM_MODEL?.trim() || 'gpt-4.1';
     return cached(`openai:${root}:${model}`, async () => {
-      const c = await probe(`${root}/chat/completions`, {
-        method: 'POST',
-        headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' },
-        // The same request shape a call sends: without reasoning_effort "none"
-        // a Gemini model may think first and outrun the check's time limit.
-        body: JSON.stringify({ model, messages: [{ role: 'user', content: 'ok' }], max_tokens: 1, ...(model.toLowerCase().startsWith('gemini-') ? { reasoning_effort: 'none' } : {}) }),
-      });
+      // Asked the way a call asks. gpt-6.x answers calls on /responses and
+      // refuses max_tokens on /chat/completions (HTTP 400, 14 Dec 2026), which
+      // read as "not working" (critical) on a line that worked. 16 is the
+      // smallest output budget /responses takes. Without reasoning_effort
+      // "none" a Gemini model may think first and outrun the time limit.
+      const c = usesResponsesApi(model)
+        ? await probe(`${root}/responses`, {
+            method: 'POST',
+            headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' },
+            body: JSON.stringify({ model, input: 'ok', max_output_tokens: 16, reasoning: { effort: 'low' }, store: false }),
+          })
+        : await probe(`${root}/chat/completions`, {
+            method: 'POST',
+            headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' },
+            body: JSON.stringify({ model, messages: [{ role: 'user', content: 'ok' }], max_tokens: 1, ...(model.toLowerCase().startsWith('gemini-') ? { reasoning_effort: 'none' } : {}) }),
+          });
       return {
         ...base,
         consequence: base.consequence + ' On the phone line, every call fails over to the backup line.',
@@ -376,7 +386,7 @@ export class ProviderHealthService {
           ? `${name} accepted the key and answered with ${model} (the account has credit).`
           : c.error
             ? `Could not reach ${name}: ${c.error}`
-            : `${model} refused a one-token request (HTTP ${c.status}). ${modelRefusal(c.status, c.body ?? '', name)}`,
+            : `${model} refused a minimal request (HTTP ${c.status}). ${modelRefusal(c.status, c.body ?? '', name)}`,
       };
     });
   }

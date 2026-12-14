@@ -254,6 +254,37 @@ describe('provider checks that spend a fraction of a cent', () => {
     expect((await openai()).detail).toBe('Could not reach Gemini: The operation was aborted due to timeout');
   });
 
+  it('gpt-6.x is asked on /responses, the way its calls are, not with max_tokens on chat completions (14 Dec 2026)', async () => {
+    process.env.LOCAL_VOICE_LLM_MODEL = 'gpt-6.2-sol';
+    const bodies: Array<{ url: string; body: any }> = [];
+    (global as any).fetch = async (url: string, init?: any) => {
+      calls.push(String(url));
+      if (init?.body) bodies.push({ url: String(url), body: JSON.parse(init.body) });
+      // What gpt-6.2-sol answers to max_tokens on /chat/completions.
+      if (/chat\/completions/.test(String(url))) {
+        return new Response('{"error":{"message":"Unsupported parameter: \'max_tokens\' is not supported with this model.","code":"unsupported_parameter"}}', { status: 400 });
+      }
+      return new Response('{"data":[],"status":"completed"}', { status: 200 });
+    };
+    const c = await openai();
+    expect(c.state).toBe('ok');
+    expect(c.detail).toMatch(/answered with gpt-6\.2-sol/);
+    expect(calls.some((u) => /chat\/completions/.test(u))).toBe(false);
+    expect(bodies).toHaveLength(1);
+    expect(bodies[0].url).toBe('https://api.openai.com/v1/responses');
+    expect(bodies[0].body).toEqual({ model: 'gpt-6.2-sol', input: 'ok', max_output_tokens: 16, reasoning: { effort: 'low' }, store: false });
+
+    // No credit is still found, and still called what it is.
+    clearProviderCheckCache();
+    respond([
+      [/\/models$/, 200, '{"data":[]}'],
+      [/\/responses$/, 429, '{"error":{"message":"You have no credits remaining.","type":"insufficient_quota"}}'],
+    ]);
+    const broke = await openai();
+    expect(broke.state).toBe('failed');
+    expect(broke.detail).toMatch(/NO CREDIT: every phone call fails over/);
+  });
+
   it('names the provider from LLM_BASE_URL', () => {
     expect(modelProviderName('https://generativelanguage.googleapis.com/v1beta/openai')).toBe('Gemini');
     expect(modelProviderName('https://api.openai.com/v1')).toBe('OpenAI');

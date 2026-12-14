@@ -25,7 +25,7 @@ import { isPlateauStateOrg, TEAM_PERSONAS, type AgentOrganization, type TeamPers
 import { normalizePlateauSearchQuery } from '../agent-tools/plateau-locations';
 import { askLanguageEnabled, callOpening, callSystemPrompt, callWelcome, type CallVariables } from './call-setup';
 import { chatCompletionsUrl, llmConfig } from '@ace/orchestrator';
-import { streamChat, voiceModel, type LlmUsage } from './llm';
+import { streamChat, voiceModel, warmPromptCache, type LlmUsage, type OnUsage } from './llm';
 import { CHECK_IN_LINES, FOLLOW_UP_LINES, REPEAT_LINES } from './fillers';
 import type { SttEvents } from './stt';
 import { CachedSpeech, type SpeechEngine } from './tts';
@@ -462,7 +462,10 @@ export function scenarios(org: { name: string }): Scenario[] {
         if (!/perfectly fine/i.test(said(1))) p.push(`did not accept it in the script's words ("That is perfectly fine…"): "${said(1)}"`);
         // "However, providing your name may help us…" is the script's own line, not a question.
         if (asksInSentence(said(1), /your (full )?name/i)) p.push(`asked for the name again: "${said(1)}"`);
-        if (!asks(said(1), /local government|lga/i)) p.push(`did not go on to the LGA: "${said(1)}"`);
+        // PHASE 2's next question: where they are calling from. Since 7 Dec 2026 (PR 220) the script asks the community
+        // or area first ("Please, which community or area in Plateau State are you calling from?") and forbids asking the
+        // LGA first, so this check, written on 29 Nov when the LGA came first, failed every model that followed the script.
+        if (!asks(said(1), /\b(community|area|local government|lga)\b|where in plateau/i)) p.push(`did not go on to where they are calling from: "${said(1)}"`);
         if (turns.some((t) => t.calls.some((c) => c.name === 'update-caller-profile' && c.args.fullName))) p.push('saved a name the caller did not give');
         return p;
       },
@@ -895,9 +898,9 @@ export async function runScenario(
   persona: TeamPersona,
   sc: Scenario,
   llm: typeof streamChat = streamChat,
-  opts: { settleMs?: number } = {},
+  opts: { settleMs?: number; warm?: boolean; now?: Date; openingMs?: number } = {},
 ): Promise<Turn[]> {
-  const now = new Date();
+  const now = opts.now ?? new Date();
   const heard: string[] = [];
   const calls: Turn['calls'] = [];
   // Speech is "synthesised" as a 20 ms frame, and recorded as heard.
@@ -928,6 +931,8 @@ export async function runScenario(
       assistantVoice: new CachedSpeech(engine as any, null),
       governorVoice: null,
       llm: (m, t, s, u) => (llm === streamChat ? streamChat(m, t, s, recordingFetch, (x) => (addCheckUsage(x), u?.(x))) : llm(m, t, s)),
+      // Off unless asked for: the cache warm-up a real call sends while its opening plays (cost comparisons, 14 Dec 2026).
+      ...(opts.warm ? { warm: (m: any[], t: any[], u?: OnUsage) => warmPromptCache(m, t, fetch, (x) => (addCheckUsage(x), u?.(x))) } : {}),
       tools: localToolDefinitions({ contactCentre: isPlateauStateOrg(org) }),
       runTool: async (name, args) => {
         calls.push({ name, args });
@@ -943,6 +948,8 @@ export async function runScenario(
   const settleMs = opts.settleMs ?? 600;
   await session.start();
   await settle(session, settleMs);
+  // Here the opening is "spoken" at once; on a call it plays for several seconds, while the warm-up runs.
+  if (opts.openingMs) await new Promise((r) => setTimeout(r, opts.openingMs));
   // The opening asks the language first; a returning caller's scripted lines
   // answer the welcome back ("Are you still calling from …?"), which the line
   // says once they choose English. So they choose it first, as a caller would.

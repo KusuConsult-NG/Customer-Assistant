@@ -61,6 +61,7 @@ describe('gpt-6.x speaks through the Responses API', () => {
     process.env.OPENAI_API_KEY = 'sk-test';
     process.env.LOCAL_VOICE_LLM_MODEL = 'gpt-6.2-sol';
     delete process.env.LOCAL_VOICE_LLM_REASONING;
+    delete process.env.LOCAL_VOICE_LLM_WARMUP;
   });
   afterAll(() => {
     for (const [k, v] of [
@@ -258,7 +259,28 @@ describe('gpt-6.x speaks through the Responses API', () => {
     await expect(drain(streamChat([{ role: 'user', content: 'hi' }], [], ac.signal, fetchImpl))).rejects.toThrow(/aborted/);
   });
 
-  it('the warm-up uses the same prefix (script, then tools) and reports its usage', async () => {
+  it('gpt-6.x sends no warm-up unless LOCAL_VOICE_LLM_WARMUP=on: it cost a full prompt read a call and made no reply faster (14 Dec 2026)', async () => {
+    const fetchImpl = jest.fn(async () => new Response(JSON.stringify({ usage: USAGE }), { status: 200 })) as any;
+    const usage: LlmUsage[] = [];
+    await warmPromptCache([{ role: 'system', content: 'SCRIPT' }], TOOLS, fetchImpl, (u) => usage.push(u));
+    expect(fetchImpl).not.toHaveBeenCalled();
+    expect(usage).toEqual([]);
+    for (const v of ['off', '1', 'yes', '']) {
+      process.env.LOCAL_VOICE_LLM_WARMUP = v;
+      await warmPromptCache([{ role: 'system', content: 'SCRIPT' }], TOOLS, fetchImpl);
+    }
+    expect(fetchImpl).not.toHaveBeenCalled();
+    // gpt-4.1 (the rollback) still warms: there it saved about 130 ms.
+    delete process.env.LOCAL_VOICE_LLM_WARMUP;
+    process.env.LOCAL_VOICE_LLM_MODEL = 'gpt-4.1';
+    await warmPromptCache([{ role: 'system', content: 'SCRIPT' }], TOOLS, fetchImpl);
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+    expect((fetchImpl as jest.Mock).mock.calls[0][0]).toMatch(/chat\/completions$/);
+    process.env.LOCAL_VOICE_LLM_MODEL = 'gpt-6.2-sol';
+  });
+
+  it('with LOCAL_VOICE_LLM_WARMUP=on, the warm-up uses the same prefix (script, then tools) and reports its usage', async () => {
+    process.env.LOCAL_VOICE_LLM_WARMUP = 'on';
     const seen: any[] = [];
     const fetchImpl = (async (url: any, init: any) => {
       seen.push({ url: String(url), body: JSON.parse(init.body) });
@@ -272,6 +294,7 @@ describe('gpt-6.x speaks through the Responses API', () => {
     expect(seen[0].body.stream).toBeUndefined();
     expect(seen[0].body.max_output_tokens).toBe(16);
     expect(usage[0].cached).toBe(13_824);
+    delete process.env.LOCAL_VOICE_LLM_WARMUP;
   });
 
   it('readResponsesUsage: missing or odd fields count as 0', () => {
