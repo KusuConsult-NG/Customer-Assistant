@@ -578,6 +578,7 @@ export function agentToolCatalog(
       'request-callback',
       'Promise to ring the caller back later. Use whenever they ask for a person, or when you cannot help or answer. NEVER offer a live transfer — a callback is the only way to reach a human. ' +
       'First call it WITHOUT numberConfirmed: it returns the number to read back. Read it digit by digit, wait for a clear yes (or a different number, which you also read back), then call again with numberConfirmed=true. ' +
+      'The caller saying which number to use ("use the number I am calling from") is not that yes: read that number back digit by digit and wait for the yes. ' +
       'State the window and reference you are given back — it is the promise.',
       {
         phoneNumber: callerPhone,

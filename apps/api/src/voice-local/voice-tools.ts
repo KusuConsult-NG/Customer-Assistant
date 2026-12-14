@@ -68,6 +68,17 @@ export function localDescription(text: string): string {
   return text.replace(/\s*Recorded for officers only: this call stays in English regardless\./g, ' Recorded for officers.');
 }
 
+/**
+ * On the phone line the caller is looked up before the call is answered, and
+ * what was found is in the script ("## This call"). The catalog's "look the
+ * caller up at the start of EVERY conversation" (written for the ElevenLabs
+ * backup line) had gpt-6.2-sol look them up again on its first reply
+ * (conversation check, 14 Dec 2026): a request and a pause for nothing.
+ */
+export const LOCAL_LOOKUP_DESCRIPTION =
+  'This call has ALREADY looked the caller up: what was found (name, status, location, follow-up number) is in your instructions under "This call". ' +
+  'It only looks up the number this call comes from, which is done: do not call it.';
+
 export function localToolDefinitions(opts: { contactCentre?: boolean } = {}): OpenAiTool[] {
   const catalog = agentToolCatalog({ baseUrl: 'http://local.invalid', authorization: 'local' });
   const names = opts.contactCentre ? LOCAL_TOOLS.filter((t) => CONTACT_CENTRE_TOOLS.has(t)) : LOCAL_TOOLS;
@@ -92,7 +103,7 @@ export function localToolDefinitions(opts: { contactCentre?: boolean } = {}): Op
       type: 'function' as const,
       function: {
         name,
-        description: cfg.description,
+        description: name === 'lookup-customer' ? LOCAL_LOOKUP_DESCRIPTION : cfg.description,
         parameters: {
           type: 'object',
           properties,
