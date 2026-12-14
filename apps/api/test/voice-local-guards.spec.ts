@@ -293,6 +293,21 @@ describe('helpers', () => {
     expect(unbackedFacts('Your report about Rantya has been noted.', result, 'I live in Rantya.')).toBeNull();
   });
 
+  it('a word that opens a new sentence inside one spoken piece is not a name (deploy test call, 14 Dec 2026)', () => {
+    // Short sentences are spoken together, so "…in Bukuru. Could you…" reaches the guard as one piece, and the
+    // capitalised "Could" was held as an unbacked fact; the line spoke its own name question in its place.
+    const result = JSON.stringify({ ok: true, speak: 'Kugiya Market is in Bukuru, Jos South.', data: { found: true } });
+    const earlier = 'Where is Kugiya Market?';
+    for (const ok of [
+      'Yes, that is right. Could you please tell me your full name?',
+      'I am glad to help! May I have your name?',
+      'That is all on it. What else can I help you with?',
+    ]) expect({ ok, held: unbackedFacts(ok, result, earlier) }).toEqual({ ok, held: null });
+    // A name later in the new sentence is still checked, and so is a name after a title's full stop.
+    expect(unbackedFacts('Yes, that is right. Contact Madaki Gyang there.', result, earlier)).toEqual(['madaki', 'gyang']);
+    expect(unbackedFacts('It is managed by Dr. Gyang.', result, earlier)).toEqual(['gyang']);
+  });
+
   it('the session: an added fact after the search is not heard; an answer made only of added facts is asked again from the result', async () => {
     const result = { ok: true, speak: "The Commissioner for Health is Dr. Nicholas Ba'amlong.", data: { found: true } };
     let rounds = 0;

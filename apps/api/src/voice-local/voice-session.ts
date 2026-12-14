@@ -1,7 +1,7 @@
 import { FRAME_BYTES, FRAME_MS } from './audiosocket';
 import { CallRecorder, forPlayback, rms, silence, toFrames } from './pcm';
 import { ALL_FILLERS, ALL_HAUSA_FILLERS, ALL_PIDGIN_FILLERS, agentAskedSomething, CHECK_IN_LINES, FOLLOW_UP_LINES, REPEAT_LINES, isCallerEnquiry, isDistress, pickFiller, thanksPool, withoutEchoedAck } from './fillers';
-import { SentenceSplitter, type ChatMessage, type LlmEvent, type LlmUsage, type OnUsage, type ToolCall } from './llm';
+import { SentenceSplitter, TITLE_ABBREVIATIONS, type ChatMessage, type LlmEvent, type LlmUsage, type OnUsage, type ToolCall } from './llm';
 import type { CachedSpeech } from './tts';
 import type { HausaTurnTranscriber, SttEvents, SttFactory, SttLanguage, SttStream } from './stt';
 import type { OpenAiTool } from './voice-tools';
@@ -2240,7 +2240,13 @@ function factTokens(sentence: string): { names: string[]; numbers: string[] } {
       if (digits) numbers.push(digits);
       return;
     }
-    if (i === 0 || !/^\p{Lu}/u.test(bare) || bare.length < 3) return;
+    // The first word of a sentence is capitalised whatever it is: the first word of the piece, and a word after
+    // another sentence's end, since short sentences are spoken together ("…right. Could you…" held "could" as a
+    // name on the deploy test call, 14 Dec 2026). A full stop after a title ("Dr. Gyang") ends no sentence.
+    const prev = i > 0 ? words[i - 1] : '';
+    const opensSentence =
+      i === 0 || (/[.!?]["'”’)]*$/.test(prev) && !TITLE_ABBREVIATIONS.has(prev.replace(/[^\p{L}]/gu, '').toLowerCase()));
+    if (opensSentence || !/^\p{Lu}/u.test(bare) || bare.length < 3) return;
     for (const part of bare.split(/[-'’]/)) if (part.length >= 3 && !LINE_WORDS.has(part.toLowerCase())) names.push(part.toLowerCase());
   });
   return { names, numbers };
