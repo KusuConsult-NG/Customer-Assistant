@@ -558,6 +558,8 @@ export class LocalVoiceService implements OnModuleInit, OnModuleDestroy {
         // from the provider's cache (billed at a discount), tokens written.
         ` llm_requests=${session.llmUsage.requests} llm_warmups=${session.llmUsage.warmups} llm_prompt_tokens=${session.llmUsage.prompt}` +
         ` llm_cached_tokens=${session.llmUsage.cached} llm_output_tokens=${session.llmUsage.output}` +
+        // Responses API models only (0 otherwise): input written to the prompt cache, and the part of the output spent reasoning.
+        ` llm_cache_write_tokens=${session.llmUsage.cacheWrite} llm_reasoning_tokens=${session.llmUsage.reasoning}` +
         (session.failure ? ` failure=${JSON.stringify(session.failure)}` : ''),
     );
     // The deploy's test call is answered like any other and kept nowhere.

@@ -59,26 +59,31 @@ export async function diagnoseRefusal(
   const req = JSON.parse(body);
   const { apiKey } = llmConfig();
   const without = (k: string) => Object.fromEntries(Object.entries(req).filter(([key]) => key !== k));
+  // A Responses API request (gpt-6.x) carries `input`, not `messages`: same variants, its own field names.
+  const responses = Array.isArray(req.input);
+  const list = responses ? 'input' : 'messages';
+  const system = responses ? 'developer' : 'system';
   const variants: Array<[string, unknown]> = [
     ['as refused, sent again', req],
     ['without the tools', Object.fromEntries(Object.entries(req).filter(([k]) => k !== 'tools' && k !== 'tool_choice'))],
-    ['without reasoning_effort', without('reasoning_effort')],
+    ...(responses ? [] : ([['without reasoning_effort', without('reasoning_effort')]] as Array<[string, unknown]>)),
     ['not streamed', { ...req, stream: false }],
     [
       'without the language note',
       {
         ...req,
-        messages: req.messages
+        [list]: req[list]
           .map((m: any) => (m.role === 'user' && typeof m.content === 'string' ? { ...m, content: m.content.split('\n').filter((l: string) => !/^\[The caller chose/.test(l)).join('\n') } : m))
           .filter((m: any) => !(m.role === 'user' && !String(m.content ?? '').trim())),
       },
     ],
-    ['system prompt cut to 4,000 characters', { ...req, messages: req.messages.map((m: any) => (m.role === 'system' ? { ...m, content: String(m.content).slice(0, 4000) } : m)) }],
+    ['system prompt cut to 4,000 characters', { ...req, [list]: req[list].map((m: any) => (m.role === system ? { ...m, content: String(m.content).slice(0, 4000) } : m)) }],
   ];
+  const url = responses ? chatCompletionsUrl().replace(/\/chat\/completions$/, '/responses') : chatCompletionsUrl();
   const out: Array<{ variant: string; status: number; accepted: boolean; detail: string }> = [];
   for (const [variant, payload] of variants) {
     try {
-      const res = await fetchImpl(chatCompletionsUrl(), {
+      const res = await fetchImpl(url, {
         method: 'POST',
         headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
         body: JSON.stringify(payload),
@@ -97,13 +102,18 @@ export async function diagnoseRefusal(
 export function describeRequest(body: string): string[] {
   const req = JSON.parse(body);
   const lines = [
-    `model=${req.model} stream=${req.stream} tools=${(req.tools ?? []).length} (${(req.tools ?? []).map((t: any) => t.function?.name).join(', ')}) ` +
-      `tool_choice=${req.tool_choice ?? '-'} reasoning_effort=${req.reasoning_effort ?? '-'} temperature=${req.temperature ?? '-'} max_tokens=${req.max_tokens ?? '-'}`,
+    `model=${req.model} stream=${req.stream} tools=${(req.tools ?? []).length} (${(req.tools ?? []).map((t: any) => t.function?.name ?? t.name).join(', ')}) ` +
+      `tool_choice=${req.tool_choice ?? '-'} reasoning_effort=${req.reasoning_effort ?? req.reasoning?.effort ?? '-'} temperature=${req.temperature ?? '-'} max_tokens=${req.max_tokens ?? req.max_output_tokens ?? '-'}`,
   ];
-  for (const m of req.messages ?? []) {
-    const content = typeof m.content === 'string' ? m.content : JSON.stringify(m.content);
-    const shown = m.role === 'system' ? `(${content.length} characters)` : JSON.stringify(content);
-    lines.push(`  ${m.role}${m.tool_calls ? ` +${m.tool_calls.length} tool call(s)` : ''}${m.tool_call_id ? ` [${m.tool_call_id}]` : ''}: ${shown}`);
+  for (const m of req.messages ?? req.input ?? []) {
+    if (m.type === 'function_call') lines.push(`  function_call [${m.call_id}]: ${m.name}`);
+    else if (m.type === 'function_call_output') lines.push(`  function_call_output [${m.call_id}]: ${JSON.stringify(m.output)}`);
+    else if (m.type === 'reasoning') lines.push('  reasoning (encrypted)');
+    else {
+      const content = typeof m.content === 'string' ? m.content : JSON.stringify(m.content);
+      const shown = m.role === 'system' || m.role === 'developer' ? `(${content.length} characters)` : JSON.stringify(content);
+      lines.push(`  ${m.role}${m.tool_calls ? ` +${m.tool_calls.length} tool call(s)` : ''}${m.tool_call_id ? ` [${m.tool_call_id}]` : ''}: ${shown}`);
+    }
   }
   return lines;
 }
@@ -148,12 +158,14 @@ const SPOKEN_REFERENCE = /\b(reference|ticket number|complaint number|tracking (
 
 /** Problems common to every scenario, in what the caller would hear. */
 /** The model's token use over a whole check: the check costs credits too (1 Dec 2026). */
-export const checkUsage = { requests: 0, prompt: 0, cached: 0, output: 0 };
+export const checkUsage = { requests: 0, prompt: 0, cached: 0, output: 0, cacheWrite: 0, reasoning: 0 };
 function addCheckUsage(u: LlmUsage): void {
   checkUsage.requests++;
   checkUsage.prompt += u.prompt;
   checkUsage.cached += u.cached;
   checkUsage.output += u.output;
+  checkUsage.cacheWrite += u.cacheWrite ?? 0;
+  checkUsage.reasoning += u.reasoning ?? 0;
 }
 
 /** What the model said, without the line's own fixed lines (follow-ups, check-ins), which are in the call's language. */
@@ -1012,7 +1024,7 @@ async function main() {
     if (passes < runs) failed++;
   }
   if (broken) console.log(`\n${broken} run(s) FAILED to complete (see "THE CALL FAILED"): those results are not a test of the agent. Re-run once the cause is fixed.`);
-  console.log(`\nModel use by this check: ${checkUsage.requests} requests, ${checkUsage.prompt} prompt tokens (${checkUsage.cached} from the cache), ${checkUsage.output} output tokens.`);
+  console.log(`\nModel use by this check: ${checkUsage.requests} requests, ${checkUsage.prompt} prompt tokens (${checkUsage.cached} from the cache), ${checkUsage.output} output tokens (${checkUsage.reasoning} reasoning), ${checkUsage.cacheWrite} written to the cache.`);
   console.log(`\nModel refusals or failed calls: ${broken}.`);
   await prisma.$disconnect();
   // --refusals-only (the deploy gate): fails only on a refused or broken call.
