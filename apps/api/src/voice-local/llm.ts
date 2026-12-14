@@ -26,6 +26,10 @@ export interface LlmUsage {
   prompt: number;
   cached: number;
   output: number;
+  /** Responses API only: input tokens written to the prompt cache on this request (reported separately from `cached`). */
+  cacheWrite?: number;
+  /** Responses API only: the part of `output` spent on internal reasoning (never spoken, never sent to Spitch). */
+  reasoning?: number;
 }
 export type OnUsage = (usage: LlmUsage) => void;
 
@@ -37,6 +41,23 @@ export function readUsage(u: any): LlmUsage | null {
 }
 
 /**
+ * The Responses API's usage object (gpt-6.2-sol, probed 14 Dec 2026):
+ * `input_tokens`, `input_tokens_details.{cached_tokens,cache_write_tokens}`,
+ * `output_tokens`, `output_tokens_details.reasoning_tokens`.
+ */
+export function readResponsesUsage(u: any): LlmUsage | null {
+  if (!u || typeof u !== 'object') return null;
+  const n = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) && v >= 0 ? v : 0);
+  return {
+    prompt: n(u.input_tokens),
+    cached: n(u.input_tokens_details?.cached_tokens),
+    output: n(u.output_tokens),
+    cacheWrite: n(u.input_tokens_details?.cache_write_tokens),
+    reasoning: n(u.output_tokens_details?.reasoning_tokens),
+  };
+}
+
+/**
  * The model the phone line uses: gpt-4.1 by default, chosen by the owner on
  * 28 Nov 2026 after the latency probe on the server measured its first words
  * at 0.86–0.90 s with the real script, against gpt-4o's 1.03 s cached and 1.45 s
@@ -45,6 +66,102 @@ export function readUsage(u: any): LlmUsage | null {
  */
 export function voiceModel(): string {
   return process.env.LOCAL_VOICE_LLM_MODEL?.trim() || 'gpt-4.1';
+}
+
+/**
+ * gpt-6.x models take function tools only on the Responses API: on
+ * /v1/chat/completions gpt-6.2-sol refuses tools unless reasoning_effort is
+ * "none" (probed 14 Dec 2026), and "none" is not used on this line. gpt-4.1
+ * (the rollback model) and Gemini keep Chat Completions, unchanged.
+ */
+export function usesResponsesApi(model: string = voiceModel()): boolean {
+  return /^gpt-6/i.test(model.trim());
+}
+
+/** Reasoning effort for Responses models: "low" (the owner's spec, 14 Dec 2026); LOCAL_VOICE_LLM_REASONING may raise it, never to "none". */
+export function voiceReasoningEffort(): 'low' | 'medium' | 'high' {
+  const v = process.env.LOCAL_VOICE_LLM_REASONING?.trim().toLowerCase();
+  return v === 'medium' || v === 'high' ? v : 'low';
+}
+
+/**
+ * Output budget for one Responses reply. Reasoning tokens count against it,
+ * so it is above Chat Completions' 600: a spoken reply is 25-50 words (well
+ * under 150 tokens), and a budget that runs out mid-reasoning gives the caller
+ * nothing at all.
+ */
+export const RESPONSES_MAX_OUTPUT_TOKENS = 1000;
+
+/**
+ * The call history as Responses API input. The script (the first system
+ * message) goes first as a developer message, so the long fixed beginning —
+ * script, then the tools, which the API places before input — is the same on
+ * every request of every call and is served from the prompt cache. Assistant
+ * tool calls become `function_call` items (with any reasoning items the model
+ * produced before them, echoed back as the API asks when store is false), and
+ * tool results become `function_call_output` items with the same call_id.
+ */
+export function toResponsesInput(messages: ChatMessage[]): unknown[] {
+  const out: unknown[] = [];
+  const called = new Set<string>();
+  for (const m of withoutEmptyReplies(messages)) {
+    if (m.role === 'system') out.push({ role: 'developer', content: m.content });
+    else if (m.role === 'user') out.push({ role: 'user', content: m.content });
+    else if (m.role === 'assistant') {
+      const text = typeof m.content === 'string' ? m.content.trim() : '';
+      if (text) out.push({ role: 'assistant', content: text });
+      for (const tc of m.tool_calls ?? []) {
+        const reasoning = tc.extra_content?.openai_reasoning;
+        if (Array.isArray(reasoning)) out.push(...reasoning);
+        out.push({ type: 'function_call', call_id: tc.id, name: tc.function.name, arguments: tc.function.arguments || '{}' });
+        called.add(tc.id);
+      }
+    } else if (m.role === 'tool') {
+      // A result whose call is not in the history is refused by the API; it cannot happen on this line, but drop it rather than lose the call.
+      if (called.has(m.tool_call_id)) out.push({ type: 'function_call_output', call_id: m.tool_call_id, output: m.content ?? '' });
+    }
+  }
+  return out;
+}
+
+/** Chat Completions tools (`{type, function: {...}}`) in the Responses API's flat shape, in the same order (the order is part of the cached prefix). */
+export function toResponsesTools(tools: OpenAiTool[]): unknown[] {
+  return tools.map((t: any) => ({ type: 'function', name: t.function.name, description: t.function.description, parameters: t.function.parameters }));
+}
+
+function responsesBody(model: string, messages: ChatMessage[], tools: OpenAiTool[], extra: Record<string, unknown>): Record<string, unknown> {
+  return {
+    model,
+    input: toResponsesInput(messages),
+    tools: toResponsesTools(tools),
+    tool_choice: 'auto',
+    reasoning: { effort: voiceReasoningEffort() },
+    // Short spoken replies; the script's own length rules still apply.
+    text: { verbosity: 'low' },
+    service_tier: 'default',
+    // Nothing is kept on OpenAI's side for later requests: each request sends the whole call, and reasoning
+    // comes back encrypted so it can be echoed with the tool results.
+    store: false,
+    include: ['reasoning.encrypted_content'],
+    // gpt-6.2-sol accepts only "24h" here (it refuses "in_memory": "compatible only with 24h extended prompt
+    // caching", 14 Dec 2026) and uses it by default; it is not sent, so the API's default applies.
+    ...extra,
+  };
+}
+
+/**
+ * gpt-6.2-sol writes typographic quotes ("I’ve", "don’t": 68 lines of the
+ * conversation check on 14 Dec 2026, against gpt-4.1's 6). The line's own
+ * guards are written for straight ones: the hold on an unbacked "I've saved
+ * it" (SAVE_CLAIM in voice-session.ts) did not match "I’ve saved it". Text
+ * from the Responses path is straightened before anything else reads it.
+ */
+export function straightQuotes(text: string): string {
+  return text.replace(/[\u2018\u2019\u201B\u2032]/g, "'").replace(/[\u201C\u201D\u201F\u2033]/g, '"');
+}
+
+function responsesUrl(): string {
+  return chatCompletionsUrl().replace(/\/chat\/completions$/, '/responses');
 }
 
 /**
@@ -181,6 +298,10 @@ export async function* streamChat(
   const { apiKey } = llmConfig();
   if (!apiKey) throw new Error('No language model key is configured');
   const model = voiceModel();
+  if (usesResponsesApi(model)) {
+    yield* streamResponses(model, apiKey, messages, tools, signal, fetchImpl, onUsage);
+    return;
+  }
   const isGemini = model.toLowerCase().startsWith('gemini-');
   const body = JSON.stringify({
     model,
@@ -278,6 +399,111 @@ export async function* streamChat(
 }
 
 /**
+ * One streamed Responses API request (gpt-6.x). As streamChat: text deltas
+ * are yielded as they arrive; function calls are yielded once, complete (from
+ * `response.output_item.done`, so incomplete arguments never leave here).
+ * Reasoning is never yielded: it only rides along, encrypted, on the first
+ * call's extra_content so the next request can echo it back.
+ */
+async function* streamResponses(
+  model: string,
+  apiKey: string,
+  messages: ChatMessage[],
+  tools: OpenAiTool[],
+  signal: AbortSignal,
+  fetchImpl: typeof fetch,
+  onUsage?: OnUsage,
+): AsyncGenerator<LlmEvent> {
+  const body = JSON.stringify(responsesBody(model, messages, tools, { stream: true, max_output_tokens: RESPONSES_MAX_OUTPUT_TOKENS }));
+  const doFetch = () =>
+    fetchImpl(responsesUrl(), {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
+      body,
+      signal,
+    });
+  let res = await doFetch();
+  if (!res.ok && !signal.aborted) {
+    const status = res.status;
+    const text = await res.text().catch(() => '');
+    if (TRANSIENT_LLM_STATUSES.has(status)) {
+      // eslint-disable-next-line no-console
+      console.warn(`voice_local_llm_retry status=${status} model=${model} reason=${text.replace(/\s+/g, ' ').slice(0, 120)}`);
+      await waitAbortable(300, signal);
+      if (!signal.aborted) res = await doFetch();
+    } else {
+      res = new Response(text, { status, statusText: res.statusText });
+    }
+  }
+  if (!res.ok || !res.body) {
+    throw new Error(`Language model refused (HTTP ${res.status}) ${(await res.text().catch(() => '')).slice(0, 200)}`);
+  }
+
+  const calls: ToolCall[] = [];
+  const reasoning: unknown[] = [];
+  let textOut = false;
+  const decoder = new TextDecoder();
+  let buffered = '';
+  const reader = (res.body as any).getReader();
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    buffered += decoder.decode(value, { stream: true });
+    let nl: number;
+    while ((nl = buffered.indexOf('\n')) >= 0) {
+      const line = buffered.slice(0, nl).trim();
+      buffered = buffered.slice(nl + 1);
+      if (!line.startsWith('data:')) continue;
+      let ev: any;
+      try {
+        ev = JSON.parse(line.slice(5).trim());
+      } catch {
+        continue;
+      }
+      switch (ev?.type) {
+        case 'response.output_text.delta':
+          if (typeof ev.delta === 'string' && ev.delta) {
+            textOut = true;
+            yield { type: 'text', delta: straightQuotes(ev.delta) };
+          }
+          break;
+        case 'response.output_item.done': {
+          const item = ev.item;
+          if (item?.type === 'function_call' && item.name) {
+            calls.push({ id: item.call_id || `call_${calls.length}`, type: 'function', function: { name: item.name, arguments: item.arguments || '{}' } });
+          } else if (item?.type === 'reasoning') {
+            // Only what the API needs back: never the summary text, which is not sent anywhere.
+            reasoning.push({ type: 'reasoning', id: item.id, summary: [], ...(item.encrypted_content ? { encrypted_content: item.encrypted_content } : {}) });
+          }
+          break;
+        }
+        case 'response.completed':
+        case 'response.incomplete': {
+          const u = readResponsesUsage(ev.response?.usage);
+          if (u && onUsage) onUsage(u);
+          if (ev.type === 'response.incomplete') {
+            // eslint-disable-next-line no-console
+            console.warn(`voice_local_llm_incomplete model=${model} reason=${ev.response?.incomplete_details?.reason ?? 'unknown'} text=${textOut ? 1 : 0} calls=${calls.length}`);
+          }
+          break;
+        }
+        case 'response.failed':
+        case 'error': {
+          const err = ev.response?.error ?? ev.error ?? {};
+          throw new Error(`Language model failed mid-reply (${err.code ?? 'error'}) ${String(err.message ?? '').slice(0, 200)}`);
+        }
+        default:
+          break;
+      }
+    }
+  }
+  if (calls.length) {
+    if (reasoning.length) calls[0] = { ...calls[0], extra_content: { openai_reasoning: reasoning } };
+    yield { type: 'tool_calls', calls };
+  }
+}
+
+/**
  * Ask for one token with the call's script and tools, while the opening is
  * still playing, so the provider caches the long shared beginning (~12,000
  * tokens) before the caller's first question. Best effort: a failure only
@@ -287,6 +513,22 @@ export async function warmPromptCache(messages: ChatMessage[], tools: OpenAiTool
   const { apiKey } = llmConfig();
   if (!apiKey) return;
   const model = voiceModel();
+  if (usesResponsesApi(model)) {
+    await fetchImpl(responsesUrl(), {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
+      // 16 is the smallest output budget the Responses API takes.
+      body: JSON.stringify(responsesBody(model, [...messages, { role: 'user', content: '(The call has just connected.)' }], tools, { max_output_tokens: 16 })),
+      signal: AbortSignal.timeout(10_000),
+    })
+      .then(async (r) => {
+        const json: any = await r.json().catch(() => null);
+        const u = readResponsesUsage(json?.usage);
+        if (u && onUsage) onUsage(u);
+      })
+      .catch(() => undefined);
+    return;
+  }
   await fetchImpl(chatCompletionsUrl(), {
     method: 'POST',
     headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' },

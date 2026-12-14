@@ -111,7 +111,8 @@ describe('a call adds up its usage', () => {
     await new Promise((r) => setTimeout(r, 1_000));
     stt.onFinal('Jos South.', true);
     await new Promise((r) => setTimeout(r, 1_000));
-    expect(s.llmUsage).toEqual({ requests: 2, warmups: 1, prompt: 13_500 + 28_000, cached: 26_000, output: 1 + 24 });
+    // cacheWrite and reasoning: reported by the Responses API only (gpt-6.x); nothing here, so 0.
+    expect(s.llmUsage).toEqual({ requests: 2, warmups: 1, prompt: 13_500 + 28_000, cached: 26_000, output: 1 + 24, cacheWrite: 0, reasoning: 0 });
     await s.finish('completed');
     fs.rmSync(dir, { recursive: true, force: true });
   });

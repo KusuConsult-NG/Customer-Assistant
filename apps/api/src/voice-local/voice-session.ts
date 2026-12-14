@@ -737,13 +737,15 @@ export class VoiceSession {
 
   /** What reached the call from the caller (see CallerHearing). */
   /** The model's token use on this call (every request, the warm-up included). */
-  readonly llmUsage = { requests: 0, warmups: 0, prompt: 0, cached: 0, output: 0 };
+  readonly llmUsage = { requests: 0, warmups: 0, prompt: 0, cached: 0, output: 0, cacheWrite: 0, reasoning: 0 };
   private addUsage(u: LlmUsage, warmup = false): void {
     if (warmup) this.llmUsage.warmups++;
     else this.llmUsage.requests++;
     this.llmUsage.prompt += u.prompt;
     this.llmUsage.cached += u.cached;
     this.llmUsage.output += u.output;
+    this.llmUsage.cacheWrite += u.cacheWrite ?? 0;
+    this.llmUsage.reasoning += u.reasoning ?? 0;
   }
 
   get hearing(): CallerHearing {
