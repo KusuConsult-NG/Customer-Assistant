@@ -9,13 +9,17 @@
  *    audio and to the LAST, per output format. A first byte well before the
  *    last means Spitch sends audio as it makes it, and a call could start
  *    playing it sooner; equal times mean it sends the whole clip at once.
- * 2. The language model: the time to the first words with the line's real
- *    script as the system prompt (about 12,000 tokens), twice per model, the
- *    second time with the script already cached by the provider, and how many
- *    prompt tokens the provider reports as cached.
+ * 2. The language model: with the line's real script as the system prompt,
+ *    N replies per model sent exactly as a call sends them (streamChat), with
+ *    p50/p95/p99 of the time to the first text, to the first whole sentence
+ *    (what goes to speech first) and to the end of the reply. Model only:
+ *
+ *   node apps/api/dist/voice-local/latency-probe.js gpt-6.2-sol,gpt-4.1 20
  */
-import { chatCompletionsUrl, llmConfig } from '@ace/orchestrator';
+import { llmConfig } from '@ace/orchestrator';
 import { SYSTEM_PROMPT } from '../agent-tools/agent-tool-catalog';
+import { sentenceEnd, streamChat, type ChatMessage } from './llm';
+import { localToolDefinitions } from './voice-tools';
 
 export const PROBE_SENTENCE = 'Which ward and community are you calling from?';
 const FORMATS = ['wav', 'pcm_s16le', 'mulaw'] as const;
@@ -98,70 +102,104 @@ async function spitch(): Promise<void> {
   }
 }
 
-async function model(name: string): Promise<void> {
+/** Nearest-rank percentile (p in 0..100); NaN for no samples. */
+export function percentile(xs: number[], p: number): number {
+  const s = xs.filter((x) => x >= 0).sort((a, b) => a - b);
+  if (!s.length) return NaN;
+  return s[Math.min(s.length - 1, Math.max(0, Math.ceil((p / 100) * s.length) - 1))];
+}
+
+export interface ModelRun {
+  firstTextMs: number;
+  firstSentenceMs: number;
+  totalMs: number;
+  /** When the reply was a tool call instead of words: the time it was complete, and which tools. */
+  toolCallMs: number;
+  tools: string[];
+  prompt: number;
+  cached: number;
+  output: number;
+  error?: string;
+}
+
+/**
+ * One reply, sent exactly as a call sends it: through streamChat, so the same
+ * endpoint (Responses for gpt-6.x, Chat Completions otherwise), the same
+ * parameters and the same tools. This is MODEL latency only: speech
+ * recognition, the voice and the phone network are not in it.
+ */
+export async function timeModelReply(name: string, messages: ChatMessage[], fetchImpl: typeof fetch = fetch, now: () => number = Date.now): Promise<ModelRun> {
+  const before = process.env.LOCAL_VOICE_LLM_MODEL;
+  process.env.LOCAL_VOICE_LLM_MODEL = name;
+  const start = now();
+  const run: ModelRun = { firstTextMs: -1, firstSentenceMs: -1, totalMs: -1, toolCallMs: -1, tools: [], prompt: 0, cached: 0, output: 0 };
+  let text = '';
+  try {
+    const signal = AbortSignal.timeout(20_000);
+    for await (const ev of streamChat(messages, localToolDefinitions({ contactCentre: true }), signal, fetchImpl, (u) => {
+      run.prompt = u.prompt;
+      run.cached = u.cached;
+      run.output = u.output;
+    })) {
+      if (ev.type === 'tool_calls') {
+        run.toolCallMs = now() - start;
+        run.tools = ev.calls.map((c) => c.function.name);
+        continue;
+      }
+      if (ev.type !== 'text') continue;
+      if (run.firstTextMs < 0) run.firstTextMs = now() - start;
+      text += ev.delta;
+      if (run.firstSentenceMs < 0 && sentenceEnd(text) >= 0) run.firstSentenceMs = now() - start;
+    }
+  } catch (e: any) {
+    run.error = String(e?.message ?? e).slice(0, 160);
+  } finally {
+    if (before === undefined) delete process.env.LOCAL_VOICE_LLM_MODEL;
+    else process.env.LOCAL_VOICE_LLM_MODEL = before;
+  }
+  run.totalMs = now() - start;
+  if (run.firstSentenceMs < 0 && text) run.firstSentenceMs = run.totalMs;
+  return run;
+}
+
+async function model(name: string, runs: number): Promise<void> {
   const { apiKey } = llmConfig();
   if (!apiKey) {
     console.log('Language model: no key is configured here; skipped.');
     return;
   }
-  const messages = [
+  const messages: ChatMessage[] = [
     { role: 'system', content: SYSTEM_PROMPT },
     { role: 'assistant', content: 'Please, which Local Government Area of Plateau State are you calling from?' },
     { role: 'user', content: 'I am calling from Jos South.' },
   ];
-  const out: string[] = [];
-  for (const pass of ['first', 'cached']) {
-    const start = Date.now();
-    const res = await fetch(chatCompletionsUrl(), {
-      method: 'POST',
-      headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ model: name, messages, stream: true, stream_options: { include_usage: true }, temperature: 0.4, max_tokens: 40 }),
-      signal: AbortSignal.timeout(20_000),
-    }).catch((e) => e as Error);
-    if (res instanceof Error || !res.ok || !res.body) {
-      out.push(`${pass}: ${res instanceof Error ? res.message : `HTTP ${res.status}`}`);
-      continue;
-    }
-    const reader = (res.body as any).getReader();
-    const decoder = new TextDecoder();
-    let buf = '';
-    let firstText = -1;
-    let prompt = 0;
-    let cached = 0;
-    for (;;) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      buf += decoder.decode(value, { stream: true });
-      let nl: number;
-      while ((nl = buf.indexOf('\n')) >= 0) {
-        const line = buf.slice(0, nl).trim();
-        buf = buf.slice(nl + 1);
-        if (!line.startsWith('data:') || line.includes('[DONE]')) continue;
-        try {
-          const chunk = JSON.parse(line.slice(5));
-          if (firstText < 0 && chunk?.choices?.[0]?.delta?.content) firstText = Date.now() - start;
-          if (chunk?.usage) {
-            prompt = chunk.usage.prompt_tokens ?? 0;
-            cached = chunk.usage.prompt_tokens_details?.cached_tokens ?? 0;
-          }
-        } catch {
-          /* a partial line */
-        }
-      }
-    }
-    out.push(`${pass}: first words ${firstText} ms, total ${Date.now() - start} ms, ${prompt} prompt tokens (${cached} cached)`);
-  }
-  console.log(`  ${name.padEnd(12)} ${out.join(' | ')}`);
+  const all: ModelRun[] = [];
+  for (let i = 0; i < runs; i++) all.push(await timeModelReply(name, messages));
+  const ok = all.filter((r) => !r.error);
+  const errors = all.length - ok.length;
+  const line = (label: string, xs: number[]) =>
+    `${label} p50 ${percentile(xs, 50)} / p95 ${percentile(xs, 95)} / p99 ${percentile(xs, 99)} ms`;
+  console.log(
+    `  ${name.padEnd(12)} ${ok.length}/${all.length} replies` +
+      (errors ? ` (${errors} failed: ${all.find((r) => r.error)?.error})` : '') +
+      `\n               ${line('first text', ok.map((r) => r.firstTextMs))}` +
+      `\n               ${line('first sentence', ok.map((r) => r.firstSentenceMs))}` +
+      `\n               ${line('whole reply', ok.map((r) => r.totalMs))}` +
+      `\n               ${ok.filter((r) => r.tools.length).length} of ${ok.length} replies were a tool call (${[...new Set(ok.flatMap((r) => r.tools))].join(', ') || 'none'})` +
+      (ok.some((r) => r.tools.length) ? `; ${line('tool call ready', ok.map((r) => r.toolCallMs))}` : '') +
+      `\n               first run ${ok[0]?.prompt ?? 0} prompt tokens (${ok[0]?.cached ?? 0} cached); later runs ${ok[1]?.cached ?? 0} cached`,
+  );
 }
 
 async function main() {
   await spitch();
-  console.log('\nLanguage model, the real script as the prompt:');
-  const models = (process.argv[2] || `${process.env.LOCAL_VOICE_LLM_MODEL?.trim() || 'gpt-4o'},gpt-4o-mini,gpt-4.1,gpt-4.1-mini`)
+  const runs = Math.max(1, Math.min(100, Number(process.argv[3]) || 10));
+  console.log(`\nLanguage model only (not speech recognition, the voice or the phone network), the real script as the prompt, ${runs} replies per model:`);
+  const models = (process.argv[2] || `${process.env.LOCAL_VOICE_LLM_MODEL?.trim() || 'gpt-4.1'},gpt-4.1`)
     .split(',')
     .map((m) => m.trim())
     .filter(Boolean);
-  for (const m of [...new Set(models)]) await model(m);
+  for (const m of [...new Set(models)]) await model(m, runs);
 }
 
 if (require.main === module) {

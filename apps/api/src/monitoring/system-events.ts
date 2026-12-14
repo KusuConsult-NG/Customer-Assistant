@@ -33,6 +33,7 @@ export function failoverReason(text: string): string {
   const t = text.toLowerCase();
   if (/insufficient_quota|no credits|billing/.test(t)) return 'openai_no_credit';
   if (/request too large|tokens per min|rate limit|http 429/.test(t) && /model|language model|openai/.test(t)) return 'openai_rate_limit';
+  if (/language model timed out/.test(t)) return 'openai_timeout';
   if (/^model:|language model/.test(t)) return 'openai_error';
   if (/spitch/.test(t)) return 'spitch';
   if (/speech recognition|deepgram/.test(t)) return 'deepgram';

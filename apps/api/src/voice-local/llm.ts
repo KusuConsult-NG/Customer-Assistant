@@ -288,6 +288,36 @@ export function withoutEmptyReplies(messages: ChatMessage[]): ChatMessage[] {
   return messages.filter((m) => !(m.role === 'assistant' && !(typeof m.content === 'string' && m.content.trim()) && !m.tool_calls?.length));
 }
 
+/** Default for LOCAL_VOICE_LLM_TIMEOUT_MS; see voiceLlmTimeoutMs. */
+export const DEFAULT_LLM_IDLE_TIMEOUT_MS = 8_000;
+
+/**
+ * How long one model request may send nothing before it is given up: no
+ * answer, or a stream that stops part-way. Measured 14 Dec 2026 on the real
+ * script: gpt-6.2-sol's longest wait for its first output was 1.8 s and a
+ * whole tool-call reply took at most 4.4 s; gpt-4.1's first words came by
+ * 0.9 s (p99). 8 s is well clear of both. LOCAL_VOICE_LLM_TIMEOUT_MS sets it,
+ * held between 3 s and 30 s so a typo can neither cut off normal replies nor
+ * leave a caller in silence for minutes. Before this there was no limit: a hung
+ * request held the call in silence until the caller spoke or hung up.
+ */
+export function voiceLlmTimeoutMs(): number {
+  const v = Number(process.env.LOCAL_VOICE_LLM_TIMEOUT_MS);
+  if (!Number.isFinite(v) || v <= 0) return DEFAULT_LLM_IDLE_TIMEOUT_MS;
+  return Math.min(30_000, Math.max(3_000, Math.round(v)));
+}
+
+/**
+ * One reply from the model, streamed. A request that sends nothing for
+ * voiceLlmTimeoutMs() is cancelled (its connection closed, so the model stops
+ * writing) and fails with "Language model timed out", which the call treats as
+ * every other model failure: it goes to the backup line. It is never retried:
+ * no tool call leaves here until its reply is complete, so a cut-off reply has
+ * run nothing, and asking again could only double the wait. The clock stops
+ * while the call is busy with what was yielded (speaking, running a tool), so a
+ * slow voice is never taken for a slow model. The caller's own cancel (barge-in)
+ * stays what it was: `signal`, reported as an abort, not a timeout.
+ */
 export async function* streamChat(
   messages: ChatMessage[],
   tools: OpenAiTool[],
@@ -298,10 +328,87 @@ export async function* streamChat(
   const { apiKey } = llmConfig();
   if (!apiKey) throw new Error('No language model key is configured');
   const model = voiceModel();
-  if (usesResponsesApi(model)) {
-    yield* streamResponses(model, apiKey, messages, tools, signal, fetchImpl, onUsage);
-    return;
+  const ms = voiceLlmTimeoutMs();
+  const guard = new AbortController();
+  let timedOut = false;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const stop = () => {
+    if (timer) clearTimeout(timer);
+    timer = undefined;
+  };
+  const arm = () => {
+    stop();
+    if (guard.signal.aborted) return;
+    timer = setTimeout(() => {
+      timedOut = true;
+      guard.abort(new Error('timeout'));
+    }, ms);
+  };
+  const onCallerAbort = () => guard.abort(signal.reason);
+  if (signal.aborted) guard.abort(signal.reason);
+  else signal.addEventListener('abort', onCallerAbort, { once: true });
+  // Settles only when the request is cancelled: lets a read that would never
+  // return (a provider that stopped sending) give up anyway.
+  const cancelled = new Promise<never>((_, reject) => {
+    const fire = () => reject(guard.signal.reason ?? new Error('aborted'));
+    if (guard.signal.aborted) fire();
+    else guard.signal.addEventListener('abort', fire, { once: true });
+  });
+  cancelled.catch(() => undefined);
+  const watched = (async (url: any, init?: any) => {
+    const res: Response = await Promise.race([fetchImpl(url, { ...init, signal: guard.signal }), cancelled]);
+    arm();
+    if (!res.body) return res;
+    const reader = (res.body as any).getReader();
+    guard.signal.addEventListener('abort', () => reader.cancel().catch(() => undefined), { once: true });
+    const body = new ReadableStream({
+      async pull(controller) {
+        const r = await Promise.race([reader.read(), cancelled]);
+        if (r.done) controller.close();
+        else {
+          arm();
+          controller.enqueue(r.value);
+        }
+      },
+      cancel() {
+        reader.cancel().catch(() => undefined);
+      },
+    });
+    return new Response(body, { status: res.status, statusText: res.statusText, headers: res.headers });
+  }) as typeof fetch;
+  arm();
+  try {
+    const inner = usesResponsesApi(model)
+      ? streamResponses(model, apiKey, messages, tools, guard.signal, watched, onUsage)
+      : streamChatCompletions(model, apiKey, messages, tools, guard.signal, watched, onUsage);
+    for await (const ev of inner) {
+      stop();
+      yield ev;
+      arm();
+    }
+  } catch (err) {
+    if (timedOut && !signal.aborted) {
+      // eslint-disable-next-line no-console
+      console.warn(`voice_local_llm_timeout model=${model} idle_ms=${ms}`);
+      throw new Error(`Language model timed out (nothing for ${ms} ms)`);
+    }
+    throw err;
+  } finally {
+    stop();
+    signal.removeEventListener('abort', onCallerAbort);
   }
+}
+
+/** One streamed Chat Completions request (gpt-4.1, Gemini): the path from before gpt-6.x, unchanged. */
+async function* streamChatCompletions(
+  model: string,
+  apiKey: string,
+  messages: ChatMessage[],
+  tools: OpenAiTool[],
+  signal: AbortSignal,
+  fetchImpl: typeof fetch,
+  onUsage?: OnUsage,
+): AsyncGenerator<LlmEvent> {
   const isGemini = model.toLowerCase().startsWith('gemini-');
   const body = JSON.stringify({
     model,
