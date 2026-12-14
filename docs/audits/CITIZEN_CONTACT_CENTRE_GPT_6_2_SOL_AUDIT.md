@@ -359,10 +359,10 @@ This part responds to the owner's corrective brief and covers F1, F2, F4, the re
 - **F3** (silent refusals): fixed.
 - **F4** (no request timeout): fixed.
 - **C3:** the cause was found.
-- **Cost:** one measured cost reduction shipped (the warm-up, section P2.7).
+- **Cost:** one measured cost reduction shipped (the warm-up, section P2.7). At the owner-supplied prices, the release candidate costs about **39% less per conversation than gpt-4.1** on the benchmark (section P2.7).
 
-**Not PASS, because three pieces of mandatory evidence are still missing:**
-1. **Prices.** OpenAI's price pages cannot be reached from this environment (the hostnames do not resolve here), so no cost is given in money. Every cost below is in provider-reported tokens.
+**Not PASS, because two pieces of mandatory evidence are still missing, and the cost result rests on prices I could not check:**
+1. **Prices are owner-supplied, not independently verified.** OpenAI's price pages cannot be reached from this environment. The quoted cache-write price is for standard (30-minute) retention, but gpt-6.2-sol only accepted 24-hour retention in testing (F6). The 24-hour write price is unconfirmed; the saving holds unless it exceeds $4.61 per million (section P2.7).
 2. **Whole voice-pipeline latency.** That includes speech recognition, knowledge search, Spitch and the phone line, which can only be measured from production logs (section P2.10).
 3. **The production commit and model setting.** Not checked; I have no access to the server. Read-only commands are in section P2.10.
 
@@ -544,18 +544,47 @@ The test prompt was "I am calling from Jos South". gpt-6.2-sol saved it first, a
 
 **Low reasoning and low verbosity on their own (B against C, both with warm-up):** output −6.7% and reasoning −100%, with quality unchanged (12/12 both). Neither number is large: at low effort this model barely reasons, even by default (21.9 reasoning tokens per conversation).
 
-**Money:** BLOCKED on prices. Per conversation:
+**Money.** Prices were supplied by the owner on 14 December 2026 (OpenAI standard tier, short context up to 272K input tokens). I could not check them against OpenAI's pages from this environment.
 
-```
-cost(A)  = 10,521·Pin_41  + 53,163·Pcached_41  + 181·Pout_41
-cost(C′) = 9,163·Pwrite_sol + 46,675·Pcached_sol + 213·Pout_sol
-```
+| Per 1M tokens | Input | Cached input | Cache write | Output |
+|---|---|---|---|---|
+| gpt-4.1 | $2.00 | $0.50 | billed as input ($2.00) | $8.00 |
+| gpt-6.2-sol | $2.00 | $0.10 | $2.50 (standard 30-minute retention) | $10.00 |
 
-C′ is cheaper than A if and only if `cost(C′) < cost(A)`. **This audit cannot yet say gpt-6.2-sol is cheaper than gpt-4.1.** If gpt-6.2-sol's prices per token are at or above gpt-4.1's, it is more expensive: it writes about as many tokens at the cache-write price as gpt-4.1 reads uncached, and it outputs 18% more.
+Calls sit at about 12K–60K input tokens a request, well under the 272K long-context threshold. The batch and fast tiers do not apply: voice requests use `service_tier: 'default'`.
 
-**Cost per successfully completed conversation:** divide the totals above by the pass rate. A: 11/12; C′: 11/12; B and C: 12/12. With 12 conversations each, the pass rates are not precise.
+Cost is computed per scenario from the provider-reported usage in the result files, then averaged. Reasoning tokens are billed as output, and they are already counted in output.
 
-**Projection: 100,000 calls a month, in tokens.** These are benchmark conversations, shorter than real calls, so they are a lower bound.
+| Model spend per conversation | Cached input | Uncached input | Cache write | Output | **Total** | Per passed conversation | 100,000 conversations |
+|---|---|---|---|---|---|---|---|
+| A: gpt-4.1, warm-up (original) | $0.02658 | $0.02104 | | $0.00145 | **$0.04907** | $0.05353 (11/12) | **$4,907** |
+| A without warm-up | $0.02022 | $0.02282 | | $0.00150 | $0.04454 | $0.04859 (11/12) | $4,454 |
+| B: gpt-6.2-sol, unoptimised, warm-up | $0.00562 | $0.00003 | $0.02829 | $0.00239 | $0.03633 | $0.03633 (12/12) | $3,633 |
+| C: gpt-6.2-sol as merged | $0.00596 | $0.00003 | $0.02289 | $0.00223 | $0.03111 | $0.03111 (12/12) | $3,111 |
+| **C′: this release candidate** | $0.00467 | $0.00003 | $0.02291 | $0.00213 | **$0.02973** | $0.03243 (11/12) | **$2,973** |
+
+**Savings for model spend only, on this benchmark:**
+- **C′ against A (gpt-4.1 as it ran): −39.4%.**
+- C′ against A without warm-up: −33.3%.
+- C′ against B (gpt-6.2-sol without the optimisations): −18.2%.
+- C′ against C (as merged): −4.4%. This is the gpt-6.x warm-up removal alone, about $138 per 100,000 conversations.
+
+**gpt-6.2-sol is not more expensive than gpt-4.1 at these prices.** Where the saving comes from:
+- Cached reads cost 5× less: $0.0047 against $0.0266 per conversation.
+- Its new-prompt cost is slightly higher: 9,163 cache-write tokens at $2.50 is $0.0229, against gpt-4.1's 10,521 uncached tokens at $2.00, which is $0.0210.
+- Its output costs more: $0.0021 against $0.0015.
+- Cache writes are now 77% of gpt-6.2-sol's model spend. The cache-write price is the number that matters most.
+
+**Sensitivity:**
+- **24-hour cache writes.** C′ stays cheaper than A unless gpt-6.2-sol's cache-write price is above **$4.61 per million**, 1.84 times the quoted $2.50. In testing, gpt-6.2-sol accepted only 24-hour retention (F6), and the price for that retention has not been confirmed. Check the billed rate on the OpenAI usage page after the first day.
+- **gpt-4.1 warm-up.** At a cached price of 25% of input, the warm-up costs about 10% more per conversation (A against A without it, +$453 per 100,000). It is kept for its roughly 130 ms faster first reply. Setting `LOCAL_VOICE_LLM_WARMUP` changes nothing for gpt-4.1. The warm-up is only relevant while the line stays on gpt-4.1.
+
+**Limits of these numbers:**
+- 12 conversations each, one run. Single cache writes varied from 472 to 13,539 tokens for the same scenario between repeats, so the per-configuration totals carry real noise. The B/C/C′ gaps are within it; the A against C′ gap (cached-read price) is structural.
+- No statistical significance is claimed.
+- The benchmark conversations are shorter than real calls (4–5 model requests each). Longer calls add mostly cached reads, which favour gpt-6.2-sol further. Real-call `voice_local_usage` lines (section P2.10) would confirm.
+
+**Projection: 100,000 calls a month, in tokens.** These are benchmark conversations, shorter than real calls, so they are a lower bound. The money for each row is in the table above.
 
 | | Cached input | Uncached / cache-write | Output |
 |---|---|---|---|
@@ -601,7 +630,7 @@ This is the current suite (C3 corrected), with the same check tool and 2 runs pe
 
 ## P2.10 Remaining blockers and what the owner can run (read-only)
 
-**1. Prices.** I need OpenAI's prices for gpt-4.1 (input, cached input, output) and gpt-6.2-sol (input, cached input, cache write, output).
+**1. Prices.** Supplied by the owner and applied in section P2.7. Still open: the cache-write price for 24-hour retention. Confirm it on the OpenAI usage page after the first day on gpt-6.2-sol.
 
 **2. Production state.** On the server, these change nothing:
 
@@ -629,7 +658,7 @@ docker compose logs --since 168h api 2>/dev/null | grep -o 'voice_local_failed_o
 
 ## P2.11 Production readiness and rollback
 
-**Readiness:** ready for a supervised switch once CI is green on this branch, the owner has seen the prices, and the owner accepts the slower save turns (P2.6) and the 24-hour cache (F6). Until then, keep gpt-4.1. Merging this branch is safe either way: for gpt-4.1 the only changes are the timeout and the spoken refusal.
+**Readiness:** ready for a supervised switch once CI is green on this branch, the owner has confirmed the 24-hour cache-write price (P2.7, at or below $4.61 per million), and the owner accepts the slower save turns (P2.6) and the 24-hour cache (F6). Until then, keep gpt-4.1. Merging this branch is safe either way: for gpt-4.1 the only changes are the timeout and the spoken refusal.
 
 **Deploy (after approval):**
 1. merge;
