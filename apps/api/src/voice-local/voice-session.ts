@@ -110,6 +110,11 @@ export function languageChoice(said: string): CallLanguage | null {
   // "Also,". Match these phonetic mishearings ONLY as a standalone reply to
   // the language question, never inside a sentence ("I also want to report…").
   if (short && /^\s*(also|house|how sir|haws|haus)\s*(please|abeg)?\s*$/i.test(t.trim())) return 'ha';
+  // Real call on 15 Dec 2026 (local-f6fdd3b4): Deepgram English ASR heard a
+  // bare "Pidgin" as "agent" (causing the model to try booking a callback).
+  // Match ONLY as a standalone reply to the opening language question — never
+  // inside a sentence ("I want to speak to an agent").
+  if (short && /^\s*(agent|pageant|beijing)\s*(please|abeg)?\s*$/i.test(t.trim())) return 'pcm';
   return null;
 }
 

@@ -92,6 +92,9 @@ describe('hearing the choice', () => {
     expect(languageChoice('House please')).toBe('ha');
     expect(languageChoice('Pidgin.')).toBe('pcm');
     expect(languageChoice('Pigeon')).toBe('pcm');
+    // 15 Dec 2026 live call (local-f6fdd3b4): Deepgram English ASR heard bare "Pidgin" as "agent".
+    expect(languageChoice('Agent.')).toBe('pcm');
+    expect(languageChoice('Pageant please')).toBe('pcm');
     expect(languageChoice('I prefer Pidgin English')).toBe('pcm');
     expect(languageChoice('Broken English')).toBe('pcm');
     expect(languageChoice('English')).toBe('en');
@@ -105,6 +108,7 @@ describe('hearing the choice', () => {
     expect(languageChoice('I want to report a broken pipe in my street near the school')).toBeNull();
     expect(languageChoice('I live in Hausa quarters near the market and there is no water')).toBeNull();
     expect(languageChoice('I also want to report a broken road in Jos South')).toBeNull();
+    expect(languageChoice('I want to speak to an agent')).toBeNull();
     expect(languageChoice('My name is Amina Dachung and I am calling about my enrolment')).toBeNull();
   });
 

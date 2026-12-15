@@ -1,6 +1,6 @@
 # Security and Privacy Audit — Plateau State Citizen Contact Centre
 
-**Audit Date:** 2026-11-27  
+**Audit Date:** 2026-11-27 (updated 2026-12-15 for `gpt-6.2-sol` 24-hour prompt cache retention)  
 **Regulatory Context:** Nigeria Data Protection Act (NDPA) 2023 & Plateau State Government information security standards.
 
 ---
@@ -13,7 +13,7 @@
 | :--- | :--- | :--- | :--- | :--- |
 | Citizen records, tickets, transcripts, recordings | Name, phone, issue details, WAV audio | **MTN Cloud Nigeria VPS** | **Nigeria** | Yes (PostgreSQL + `/data/files`) |
 | Real-time speech-to-text (STT) | Live 8 kHz caller audio stream | **Deepgram (Nova-3)** | US / EU cloud | Transient (verify zero-data-retention setting in Deepgram console) |
-| Conversational reasoning & embeddings | Transcript text + KB snippets | **OpenAI (`gpt-4o-mini`)** | US cloud | API zero-training by default; verify ZDR/retention in OpenAI org settings |
+| Conversational reasoning & embeddings | Transcript text + caller profile context + KB snippets | **OpenAI (`gpt-6.2-sol`, fallback `gpt-4.1`)** | US cloud | API zero-training by default; **`gpt-6.2-sol` retains prompt-cache prefixes (which may include caller profile/turn text) for up to 24 hours** (no shorter retention setting accepted). Verify ZDR/DPA in OpenAI org settings |
 | Primary voice synthesis (TTS) | Assistant reply text (no PII cached on disk) | **Spitch** | Nigeria / Cloud (confirm exact hosting region with Spitch) | Transient |
 | Warm voice failover (backup only) | Live call audio + transcript (only during failover) | **ElevenLabs** | US / EU cloud | Verify retention / disable training in ElevenLabs workspace |
 | Citizen WhatsApp messaging | Phone number + chat messages | **Meta WhatsApp Cloud API** | Global / US | Per Meta WhatsApp Business DPA |
@@ -37,7 +37,7 @@
 
 ## 3. Security Hardening Actions Still Required (Ops / User)
 
-1. **NDPA Cross-Border Sign-Off:** Obtain formal DPO approval / DPAs for Deepgram, OpenAI, Spitch, Meta, and ElevenLabs, and verify zero-data-retention / opt-out-of-training toggles in each provider console.
+1. **NDPA Cross-Border Sign-Off:** Obtain formal DPO approval / DPAs for Deepgram, OpenAI (explicitly covering `gpt-6.2-sol`'s up to 24-hour prompt cache retention of caller turn context), Spitch, Meta, and ElevenLabs, and verify zero-data-retention / opt-out-of-training toggles in each provider console.
 2. **SSH & Firewall Audit on MTN VPS:** Confirm password SSH login is disabled once WireGuard SSH keys are verified for all authorised administrators, and verify UFW/iptables exposes only `80/tcp`, `443/tcp`, WireGuard UDP, and AlphaTech SIP/RTP IP ranges.
 3. **Secret Rotation Policy:** Schedule periodic rotation of `LOCAL_VOICE_SECRET`, `SIP_BRIDGE_SECRET`, `JWT_SECRET`, and `QDRANT_API_KEY` (never rotate `ENCRYPTION_KEY` without an encrypted-column migration plan).
 4. **Recording Retention Policy:** Define and automate a formal retention window (e.g., 90 or 180 days) for citizen WAV recordings in `/data/files` to comply with NDPA data minimisation and prevent disk exhaustion.
