@@ -140,6 +140,23 @@ export const THANKS_LINES = {
   pcm: ['Thank you well well.', 'I understand you, thank you.', 'I dey follow you, thank you.'],
 } as const;
 
+/**
+ * LOOKUP LINES ARE BACK, ONE PER REPLY (owner, 15 Dec 2026, replacing the 2 Dec
+ * "thank-you only" and the 10 Dec "no filler on an enquiry"). Spitch takes
+ * about 2 s to make each new sentence (production turn log, 13 Dec 2026), so a
+ * caller who asked a question heard 3–9 s of silence. Now, from the lines
+ * approved above (LOOKUP_LINES and the Hausa and Pidgin ones), played from disk:
+ * - after a caller's question (isCallerEnquiry), when the answer has not started
+ *   LOCAL_VOICE_ACK_AFTER_MS after they stopped; or
+ * - as a lookup tool (LOOKUP_TOOLS) starts, when the reply has not started.
+ * Still: at most one filler per reply (a thank-you or a lookup line, never
+ * both), none on words of distress, never the same lookup line twice in a call,
+ * no hold or warm lines, and never a lookup phrase in the model's instructions:
+ * the line plays them, the model does not say them. LOCAL_VOICE_LOOKUP_LINES=off
+ * returns to thank-you fillers only.
+ */
+export const LOOKUP_TOOLS: ReadonlySet<string> = new Set(['search-knowledge', 'check-booking', 'check-availability', 'payment-details']);
+
 /** The thank-you pool for this call's language. */
 export function thanksPool(lang: 'en' | 'ha' | 'pcm' = 'en'): readonly string[] {
   return THANKS_LINES[lang] ?? THANKS_LINES.en;
