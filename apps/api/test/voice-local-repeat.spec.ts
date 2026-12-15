@@ -12,7 +12,7 @@ import type { ChatMessage, LlmEvent } from '../src/voice-local/llm';
 import { CachedSpeech } from '../src/voice-local/tts';
 import { TtsCache } from '../src/voice-local/tts-cache';
 import { holdAfterMs, repeatOrCheckIn, VoiceSession } from '../src/voice-local/voice-session';
-import { ALL_FILLERS, ALL_HAUSA_FILLERS, ALL_PIDGIN_FILLERS, HAUSA_HOLD_LINES, HOLD_LINES, PIDGIN_HOLD_LINES, holdPool, THANKS_LINES } from '../src/voice-local/fillers';
+import { ALL_FILLERS, ALL_HAUSA_FILLERS, ALL_PIDGIN_FILLERS, HAUSA_HOLD_LINES, HOLD_LINES, LOOKUP_LINES, PIDGIN_HOLD_LINES, holdPool, THANKS_LINES } from '../src/voice-local/fillers';
 
 jest.setTimeout(30_000);
 
@@ -153,22 +153,74 @@ describe('on a call (after the 30 Nov 2026 revert of #193)', () => {
     await t.cleanup();
   });
 
-  it('no filler on a caller enquiry: gives the response directly (owner, 10 Dec 2026)', async () => {
+  const lookupSearch = (answer: string) => {
     let round = 0;
-    const t = await call(800, {
-      toolMs: 3_000,
-      reply: (m) => {
-        round++;
-        if (m[m.length - 1].role === 'tool') return [{ type: 'text', delta: 'It is on Ahmadu Bello Way. Anything else?' }];
-        return [{ type: 'tool_calls', calls: [{ id: `k${round}`, type: 'function', function: { name: 'search-knowledge', arguments: '{"query":"water board office"}' } }] }];
-      },
-    });
+    return (m: ChatMessage[]): LlmEvent[] => {
+      round++;
+      if (m[m.length - 1].role === 'tool') return [{ type: 'text', delta: answer }];
+      return [{ type: 'tool_calls', calls: [{ id: `k${round}`, type: 'function', function: { name: 'search-knowledge', arguments: '{"query":"water board office"}' } }] }];
+    };
+  };
+  const fillersOf = (t: { events: (e: string) => any[] }) => [...t.events('voice_local_ack'), ...t.events('voice_local_lookup_line'), ...t.events('voice_local_hold_line')];
+
+  it('a caller enquiry hears ONE lookup line from disk, not a second one when the lookup starts (owner, 15 Dec 2026)', async () => {
+    const t = await call(800, { toolMs: 3_000, reply: lookupSearch('It is on Ahmadu Bello Way. Anything else?') });
     t.stt().onFinal('Where is the water board office?', true);
     await wait(6_000);
-    const fillers = [...t.events('voice_local_ack'), ...t.events('voice_local_lookup_line'), ...t.events('voice_local_hold_line')];
-    expect(fillers).toEqual([]);
+    const fillers = fillersOf(t);
+    expect(fillers.map((f) => f.event)).toEqual(['voice_local_lookup_line']);
+    expect(fillers[0].data?.trigger).toBe('enquiry');
+    expect(LOOKUP_LINES).toContain(fillers[0].data?.text);
+    const turn = t.events('voice_local_turn').pop()?.data;
+    expect(turn?.filler).toBe('lookup');
+    expect(turn?.filler_ms).toBeLessThan(turn?.first_audio_ms);
     await t.cleanup();
   });
+
+  it('a lookup tool on words that asked nothing gets the lookup line as it starts', async () => {
+    const t = await call(800, { opening: 'Hello.', toolMs: 3_000, reply: lookupSearch('The road repair is listed for Rantya.') });
+    t.stt().onFinal('My road in Rantya is broken.', true);
+    await wait(6_000);
+    const fillers = fillersOf(t);
+    expect(fillers.map((f) => f.event)).toEqual(['voice_local_lookup_line']);
+    expect(fillers[0].data?.trigger).toBe('tool');
+    await t.cleanup();
+  });
+
+  it('no lookup line on a distressed caller, and none with LOCAL_VOICE_LOOKUP_LINES=off', async () => {
+    const distressed = await call(800, { toolMs: 3_000, reply: lookupSearch('Plateau Specialist Hospital is on Old Bukuru Road.') });
+    distressed.stt().onFinal('Where is the hospital? My son is bleeding.', true);
+    await wait(6_000);
+    expect(fillersOf(distressed)).toEqual([]);
+    await distressed.cleanup();
+
+    const saved = process.env.LOCAL_VOICE_LOOKUP_LINES;
+    try {
+      process.env.LOCAL_VOICE_LOOKUP_LINES = 'off';
+      const off = await call(800, { toolMs: 3_000, reply: lookupSearch('It is on Ahmadu Bello Way. Anything else?') });
+      off.stt().onFinal('Where is the water board office?', true);
+      await wait(6_000);
+      expect(fillersOf(off)).toEqual([]);
+      await off.cleanup();
+    } finally {
+      if (saved === undefined) delete process.env.LOCAL_VOICE_LOOKUP_LINES;
+      else process.env.LOCAL_VOICE_LOOKUP_LINES = saved;
+    }
+  });
+
+  it('a lookup line is never said twice in a call: once all are used, enquiries get none', async () => {
+    // The answer takes 2 s, past LOCAL_VOICE_ACK_AFTER_MS (1.5 s), so every question would get a line.
+    const t = await call(2_000, { reply: () => [{ type: 'text', delta: 'It is on Ahmadu Bello Way.' }] });
+    const questions = ['Where is the water board?', 'Where is the ministry of health?', 'Where is the SUBEB office?', 'Where is PLASCHEMA?', 'Where is the land registry?', 'Where is the fire service?', 'Where is the state library?'];
+    for (const q of questions) {
+      t.stt().onFinal(q, true);
+      await wait(2_700);
+    }
+    const said = t.events('voice_local_lookup_line').map((e) => e.data?.text);
+    expect(said.length).toBe(LOOKUP_LINES.length);
+    expect(new Set(said).size).toBe(said.length);
+    await t.cleanup();
+  }, 45_000);
 
   it('one filler per reply: no hold line, whatever LOCAL_VOICE_HOLD_AFTER_MS says, and the one filler is a thank-you', async () => {
     const saved = process.env.LOCAL_VOICE_HOLD_AFTER_MS;

@@ -1,6 +1,6 @@
 import { FRAME_BYTES, FRAME_MS } from './audiosocket';
 import { CallRecorder, forPlayback, rms, silence, toFrames } from './pcm';
-import { ALL_FILLERS, ALL_HAUSA_FILLERS, ALL_PIDGIN_FILLERS, agentAskedSomething, CHECK_IN_LINES, FOLLOW_UP_LINES, REPEAT_LINES, isCallerEnquiry, isDistress, pickFiller, thanksPool, withoutEchoedAck } from './fillers';
+import { ALL_FILLERS, ALL_HAUSA_FILLERS, ALL_PIDGIN_FILLERS, agentAskedSomething, CHECK_IN_LINES, FOLLOW_UP_LINES, LOOKUP_TOOLS, REPEAT_LINES, isCallerEnquiry, isDistress, lookupPool, pickFiller, thanksPool, withoutEchoedAck } from './fillers';
 import { SentenceSplitter, TITLE_ABBREVIATIONS, type ChatMessage, type LlmEvent, type LlmUsage, type OnUsage, type ToolCall } from './llm';
 import type { CachedSpeech } from './tts';
 import type { HausaTurnTranscriber, SttEvents, SttFactory, SttLanguage, SttStream } from './stt';
@@ -322,6 +322,14 @@ function ackAfterMs(): number {
   const n = Number(raw);
   return Number.isFinite(n) && n >= 150 ? n : ACK_AFTER_MS;
 }
+/**
+ * Lookup lines (owner, 15 Dec 2026; fillers.ts LOOKUP_LINES): on by default,
+ * LOCAL_VOICE_LOOKUP_LINES=off returns to thank-you fillers only.
+ */
+export function lookupLinesEnabled(): boolean {
+  const raw = process.env.LOCAL_VOICE_LOOKUP_LINES?.trim().toLowerCase();
+  return !(raw === 'off' || raw === '0' || raw === 'false');
+}
 // The lines themselves, and how each is chosen: fillers.ts.
 export { ALL_FILLERS, ALL_HAUSA_FILLERS, ALL_PIDGIN_FILLERS } from './fillers';
 /** After the caller carries on speaking: how long to wait for the rest of their words before answering what was said. */
@@ -525,6 +533,11 @@ export class VoiceSession {
   private loudSince = 0;
   private turnFirstAudio = 0;
   private ackTimer: NodeJS.Timeout | null = null;
+  /** When this turn's filler started playing, and which kind it was (for the turn log). */
+  private turnFillerAt = 0;
+  private turnFillerKind: 'thanks' | 'lookup' | null = null;
+  /** The first reply clip's Spitch timing this turn, when it was not from disk. */
+  private turnSpitchTiming: { queuedMs?: number; headersMs?: number; totalMs?: number } | null = null;
   private ackPlayedThisTurn = false;
   private holdTimer: NodeJS.Timeout | null = null;
   private lookupLinePlayedThisTurn = false;
@@ -1274,15 +1287,31 @@ export class VoiceSession {
     this.turnFirstAudio = 0;
     this.ackPlayedThisTurn = false;
     this.lookupLinePlayedThisTurn = false;
+    this.turnFillerAt = 0;
+    this.turnFillerKind = null;
+    this.turnSpitchTiming = null;
+    // Connect to the voice while the model thinks, so the first sentence does not pay for it (tts.ts SpitchTts.warm).
+    this.warmVoice('turn');
     if (this.holdTimer) clearTimeout(this.holdTimer);
-    // No hold line (owner, 2 Dec 2026: thank-you fillers only, fillers.ts THANKS_LINES).
+    // No hold line (owner, 2 Dec 2026). One filler per reply (fillers.ts): a thank-you or a lookup line.
     if (this.ackTimer) clearTimeout(this.ackTimer);
     const delay = ackAfterMs();
     if (delay <= 0) return;
-    // Only a reply to a question the agent asked is thanked — never words of distress or a caller enquiry (owner, 2 & 10 Dec 2026).
-    if (!agentAskedSomething(agentWordsBeforeCaller(this.messages))) return;
     const callerWords = lastCallerWords(this.messages);
-    if (isDistress(callerWords) || isCallerEnquiry(callerWords)) return;
+    // Never on words of distress (owner, 2 Dec 2026).
+    if (isDistress(callerWords)) return;
+    // A caller asking for information hears a lookup line if the answer is not ready (owner, 15 Dec 2026, replacing
+    // the 10 Dec "no filler on an enquiry"); a caller answering the agent's question hears a thank-you (2 Dec 2026).
+    if (isCallerEnquiry(callerWords)) {
+      if (!lookupLinesEnabled()) return;
+      this.ackTimer = setTimeout(() => {
+        this.ackTimer = null;
+        this.playLookupLine('enquiry');
+      }, delay);
+      this.ackTimer.unref?.();
+      return;
+    }
+    if (!agentAskedSomething(agentWordsBeforeCaller(this.messages))) return;
     this.ackTimer = setTimeout(() => {
       this.ackTimer = null;
       if (this.turnFirstAudio || this.outcome || this.playQueue.length || this.ackPlayedThisTurn || this.fillerAwaitingAnswer) return;
@@ -1292,9 +1321,49 @@ export class VoiceSession {
       const text = this.playFiller(thanksPool(this.activeLanguage));
       if (!text) return;
       this.ackPlayedThisTurn = true;
+      this.turnFillerAt = this.now();
+      this.turnFillerKind = 'thanks';
       this.deps.log('voice_local_ack', { text, ms: this.now() - this.turnStartedAt });
     }, delay);
     this.ackTimer.unref?.();
+  }
+
+  /**
+   * One lookup line (fillers.ts LOOKUP_LINES), when the reply has not started:
+   * `enquiry` at LOCAL_VOICE_ACK_AFTER_MS after a caller's question, `tool` as
+   * a lookup tool starts. Owner, 15 Dec 2026. At most one filler per reply,
+   * none on distress, never the same line twice in a call, and only lines
+   * already on disk (they are prerendered), so it plays at once.
+   */
+  private playLookupLine(trigger: 'enquiry' | 'tool'): void {
+    if (!lookupLinesEnabled() || ackAfterMs() <= 0) return;
+    if (!this.turnStartedAt || this.turnFirstAudio || this.outcome || this.playQueue.length) return;
+    if (this.ackPlayedThisTurn || this.lookupLinePlayedThisTurn || this.fillerAwaitingAnswer) return;
+    if (this.inGreeting()) return;
+    if (isDistress(lastCallerWords(this.messages))) return;
+    // Still making sound: they have not finished, and a filler now talks over them.
+    if (this.lastLoudAt && this.now() - this.lastLoudAt < ACK_QUIET_MS) return;
+    const unsaid = lookupPool(this.activeLanguage).filter((t) => !this.fillersSaid.includes(t));
+    const text = this.playFiller(unsaid);
+    if (!text) return;
+    if (this.ackTimer) clearTimeout(this.ackTimer);
+    this.ackTimer = null;
+    this.lookupLinePlayedThisTurn = true;
+    this.turnFillerAt = this.now();
+    this.turnFillerKind = 'lookup';
+    this.deps.log('voice_local_lookup_line', { text, trigger, ms: this.now() - this.turnStartedAt });
+  }
+
+  /** Warm the active voice's connection; the result is logged, never awaited. */
+  private warmVoice(when: 'turn' | 'tools'): void {
+    const voice = this.activeVoice() as Partial<CachedSpeech>;
+    if (typeof voice.warm !== 'function') return;
+    void voice
+      .warm()
+      .then((r) => {
+        if (r) this.deps.log('voice_local_spitch_warm', { when, ...r });
+      })
+      .catch(() => undefined);
   }
 
   /** One filler from `pool` in the active language's voice, from disk, never repeated. Null when none is on disk. */
@@ -1605,6 +1674,8 @@ export class VoiceSession {
         let ran = { wrote: false, allOk: true, searched: false };
         if (calls.length) {
           ran = await this.runTools(calls, abort.signal);
+          // The model is asked again now: reconnect to the voice if the lookup outlasted the open connection.
+          this.warmVoice('tools');
           if (ran.wrote) wrote = true;
           allOk = ran.allOk;
         }
@@ -1851,7 +1922,8 @@ export class VoiceSession {
         allOk = false;
       }
       args = guard.args;
-      // No lookup line (owner, 2 Dec 2026: thank-you fillers only, at most one per reply).
+      // A lookup line while a lookup runs, if the reply has not started and no filler was played (owner, 15 Dec 2026).
+      if (LOOKUP_TOOLS.has(call.function.name)) this.playLookupLine('tool');
       const filler: NodeJS.Timeout | null = null;
       const started = this.now();
       let result: unknown;
@@ -1921,6 +1993,13 @@ export class VoiceSession {
         first_audio_ms: this.turnFirstAudio - this.turnStartedAt,
         chars: text.length,
         cached,
+        // What the caller heard first: a filler from disk, when one played before the reply.
+        filler: this.turnFillerKind,
+        filler_ms: this.turnFillerAt ? this.turnFillerAt - this.turnStartedAt : null,
+        // The first clip's Spitch request, when it was not from disk (tts.ts SpitchTiming).
+        spitch_queued_ms: this.turnSpitchTiming?.queuedMs ?? null,
+        spitch_headers_ms: this.turnSpitchTiming?.headersMs ?? null,
+        spitch_total_ms: this.turnSpitchTiming?.totalMs ?? null,
       });
     }
     this.enqueue(clip);
@@ -1941,9 +2020,11 @@ export class VoiceSession {
   }
 
   private sayPart(text: string, clause: boolean, signal: AbortSignal): void {
+    // The reply's first sentence: the caller is waiting for it, so it goes ahead of other calls' later sentences.
+    const urgent = !!this.turnStartedAt && !this.turnFirstSentence;
     if (this.turnStartedAt && !this.turnFirstSentence) this.turnFirstSentence = this.now();
     this.turnPendingSynths++;
-    const synth = this.activeVoice().speak(pronounced(text, undefined, this.activeLanguage), { personal: this.setup.personal, signal }).catch((err: any) => {
+    const synth = this.activeVoice().speak(pronounced(text, undefined, this.activeLanguage), { personal: this.setup.personal, signal, urgent }).catch((err: any) => {
       if (!signal.aborted) this.fail(`speech: ${err?.message ?? err}`);
       return null;
     });
@@ -1951,7 +2032,10 @@ export class VoiceSession {
       const r = await synth;
       this.turnPendingSynths = Math.max(0, this.turnPendingSynths - 1);
       if (!r || signal.aborted || this.outcome) return;
-      if (this.turnStartedAt && !this.turnFirstClip) this.turnFirstClip = this.now();
+      if (this.turnStartedAt && !this.turnFirstClip) {
+        this.turnFirstClip = this.now();
+        this.turnSpitchTiming = r.timing ?? null;
+      }
       const clip = forPlayback(r.audio);
       if (this.turnPlaybackStarted) {
         if (this.playQueue.length === 0) {

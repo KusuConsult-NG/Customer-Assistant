@@ -18,6 +18,7 @@ import {
   spitchSlotsInUse,
   spitchUsage,
   resetSpitchUsage,
+  resetSpitchActivity,
 } from '../src/voice-local/tts';
 import { PLATEAU_FEMALE_NAMES, PLATEAU_MALE_NAMES, SYSTEM_PROMPT, pickPlateauPersona } from '../src/agent-tools/agent-tool-catalog';
 
@@ -203,6 +204,89 @@ describe('voice-local TTS providers & PCM downsampling', () => {
       resetSpitchUsage();
     }
   }, 15_000);
+
+  it("serves a reply's first sentence before other calls' queued later sentences (15 Dec 2026)", async () => {
+    process.env.SPITCH_MAX_CONCURRENCY = '1';
+    const realFetch = global.fetch;
+    const order: string[] = [];
+    const wav = wavFile(Buffer.alloc(480), 1, 24000);
+    (global as any).fetch = async (_url: string, init: { body: string }) => {
+      order.push(JSON.parse(init.body).text);
+      await new Promise((r) => setTimeout(r, 10));
+      return new Response(new Uint8Array(wav), { status: 200 });
+    };
+    try {
+      const tts = new SpitchTts({ key: 'k' });
+      const all = [
+        tts.synthesize('call A first'), // takes the only slot
+        tts.synthesize('call A second'),
+        tts.synthesize('call A third'),
+        tts.synthesize('call B first', undefined, { urgent: true }),
+        tts.synthesize('call C first', undefined, { urgent: true }),
+      ];
+      await Promise.all(all);
+      expect(order).toEqual(['call A first', 'call B first', 'call C first', 'call A second', 'call A third']);
+      expect(spitchSlotsInUse()).toBe(0);
+    } finally {
+      (global as any).fetch = realFetch;
+      process.env.SPITCH_MAX_CONCURRENCY = '2';
+    }
+  });
+
+  it('reports where a Spitch request went: queued, headers, whole WAV', async () => {
+    const realFetch = global.fetch;
+    const wav = wavFile(Buffer.alloc(480), 1, 24000);
+    (global as any).fetch = async () => {
+      await new Promise((r) => setTimeout(r, 30));
+      return new Response(new Uint8Array(wav), { status: 200 });
+    };
+    try {
+      const timing: { queuedMs?: number; headersMs?: number; totalMs?: number } = {};
+      await new SpitchTts({ key: 'k' }).synthesize('Hello there', undefined, { timing });
+      expect(timing.queuedMs).toBeGreaterThanOrEqual(0);
+      expect(timing.headersMs).toBeGreaterThanOrEqual(25);
+      expect(timing.totalMs).toBeGreaterThanOrEqual(timing.headersMs!);
+    } finally {
+      (global as any).fetch = realFetch;
+    }
+  });
+
+  it('warms the Spitch connection with a GET of the root, never makes speech, and skips when it was just used or switched off', async () => {
+    const realFetch = global.fetch;
+    const calls: Array<{ url: string; method?: string }> = [];
+    const wav = wavFile(Buffer.alloc(480), 1, 24000);
+    (global as any).fetch = async (url: string, init: { method?: string }) => {
+      calls.push({ url, method: init?.method });
+      return new Response(String(url).endsWith('/v1/speech') ? new Uint8Array(wav) : '{"ok":true}', { status: 200 });
+    };
+    const saved = process.env.SPITCH_PREWARM;
+    try {
+      resetSpitchActivity();
+      delete process.env.SPITCH_PREWARM;
+      const tts = new SpitchTts({ key: 'k', url: 'https://spitch.example' });
+      const r = await tts.warm();
+      expect(r).toMatchObject({ status: 200 });
+      expect(calls).toEqual([{ url: 'https://spitch.example/', method: undefined }]);
+      // Just used: the connection is open, no second warm-up.
+      expect(await tts.warm()).toBeNull();
+      await tts.synthesize('Hello');
+      expect(await tts.warm()).toBeNull();
+      resetSpitchActivity();
+      process.env.SPITCH_PREWARM = 'off';
+      expect(await tts.warm()).toBeNull();
+      expect(calls.filter((c) => !c.url.endsWith('/v1/speech'))).toHaveLength(1);
+      // Through the cache: the same warm-up, and an engine without one is fine.
+      delete process.env.SPITCH_PREWARM;
+      resetSpitchActivity();
+      expect(await new CachedSpeech(tts, null).warm()).toMatchObject({ status: 200 });
+      expect(await new CachedSpeech({ name: 'x', synthesize: async () => Buffer.alloc(0) }, null).warm()).toBeNull();
+    } finally {
+      (global as any).fetch = realFetch;
+      if (saved === undefined) delete process.env.SPITCH_PREWARM;
+      else process.env.SPITCH_PREWARM = saved;
+      resetSpitchActivity();
+    }
+  });
 
   it('gives up on a speech provider that never answers, even when the call passes its own signal', async () => {
     const realFetch = global.fetch;
