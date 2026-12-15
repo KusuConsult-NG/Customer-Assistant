@@ -978,17 +978,11 @@ export class AgentToolsService implements OnModuleInit, OnModuleDestroy {
           : null;
       const nextQuestion = ambiguousList
         ? `That place matches more than one location (${ambiguousList}). Ask which one they are calling from.`
-        : !profile.values.lga && !profile.values.community
-          ? 'Ask which community or area in Plateau State they are calling from — pass it as community so the postal code, ward, and LGA are mapped automatically.'
-          : !profile.values.lga
-            ? 'Ask which Local Government Area of Plateau State they are calling from.'
-            : !profile.values.community && !profile.values.ward
-              ? 'Ask which community or area they are calling from — pass it as community so the ward and postal code are mapped automatically.'
-              : location
-                ? `Ask for their ${location}.`
-                : !profile.followUp
-                    ? `${mappedPrefix}${mappedPrefix ? 'ask' : 'Ask'} whether they are comfortable with us using the number they are calling from for follow-up; if not, take another number and read it back.`
-                    : null;
+        : !profile.values.community
+          ? 'Ask which community or area they are calling from — pass it as community so the postal code, ward, and LGA are mapped automatically. Do NOT ask for ward or LGA.'
+          : !profile.followUp
+            ? `${mappedPrefix}${mappedPrefix ? 'ask' : 'Ask'} whether they are comfortable with us using the number they are calling from for follow-up; if not, take another number and read it back.`
+            : null;
       const updatedMeta = (updated.metadata as Record<string, any>) || {};
 
       return {
