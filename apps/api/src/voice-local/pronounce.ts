@@ -59,6 +59,12 @@ export const PRONUNCIATIONS: Pronunciation[] = [
     confirmed:
       'Confirmed by ear by the owner on 10 Dec 2026 in spitch-lucy-2.wav (Option 2: "Ka-cho-lom") for "The Commissioner for Humanitarian Affairs is Doctor Kachollom Pyam Gang.". Permanent entry.',
   },
+  {
+    written: 'Wase',
+    say: 'Wah-say',
+    confirmed:
+      'Confirmed by ear by the owner on 15 Dec 2026 in both spitch-jude-2.wav and spitch-lucy-2.wav (Option 2: "Wah-say") for "The water project covers Wase Local Government Area.". Permanent entry.',
+  },
 ];
 
 /** The code table with any word the server setting also lists replaced by the server's spelling. */
