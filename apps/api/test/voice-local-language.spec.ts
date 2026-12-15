@@ -357,6 +357,9 @@ describe('one language rule for the model', () => {
     expect(pronounced('Engr. John, Comr. Musa, Prof. Ishaya, Dr. Kachollom, Arc. Bulus', undefined, 'en')).toBe(
       'Engineer John, Comrade Musa, Professor Ishaya, Doctor Ka-cho-lom, Architect Bulus',
     );
+    expect(pronounced('The water project covers Bokkos, Langtang North, Mangu and Wase.', undefined, 'en')).toBe(
+      'The water project covers Bokkos, Langtang North, Mangu and Wah-say.',
+    );
     expect(pronounced('An honest person brought honey.', undefined, 'en')).toBe('An honest person brought honey.');
   });
 
