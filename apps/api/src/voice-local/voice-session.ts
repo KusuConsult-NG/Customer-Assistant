@@ -1,8 +1,8 @@
 import { FRAME_BYTES, FRAME_MS } from './audiosocket';
-import { CallRecorder, forPlayback, rms, silence, toFrames } from './pcm';
+import { CallRecorder, forPlayback, rms, silence, StreamingPlaybackEdges, toFrames } from './pcm';
 import { ALL_FILLERS, ALL_HAUSA_FILLERS, ALL_PIDGIN_FILLERS, agentAskedSomething, CHECK_IN_LINES, FOLLOW_UP_LINES, LOOKUP_TOOLS, REPEAT_LINES, isCallerEnquiry, isDistress, lookupPool, pickFiller, thanksPool, withoutEchoedAck } from './fillers';
 import { SentenceSplitter, TITLE_ABBREVIATIONS, type ChatMessage, type LlmEvent, type LlmUsage, type OnUsage, type ToolCall } from './llm';
-import type { CachedSpeech } from './tts';
+import type { CachedSpeech, SpitchTiming } from './tts';
 import type { HausaTurnTranscriber, SttEvents, SttFactory, SttLanguage, SttStream } from './stt';
 import type { OpenAiTool } from './voice-tools';
 
@@ -542,7 +542,7 @@ export class VoiceSession {
   private turnFillerAt = 0;
   private turnFillerKind: 'thanks' | 'lookup' | null = null;
   /** The first reply clip's Spitch timing this turn, when it was not from disk. */
-  private turnSpitchTiming: { queuedMs?: number; headersMs?: number; totalMs?: number } | null = null;
+  private turnSpitchTiming: SpitchTiming | null = null;
   private ackPlayedThisTurn = false;
   private holdTimer: NodeJS.Timeout | null = null;
   private lookupLinePlayedThisTurn = false;
@@ -2004,7 +2004,9 @@ export class VoiceSession {
         // The first clip's Spitch request, when it was not from disk (tts.ts SpitchTiming).
         spitch_queued_ms: this.turnSpitchTiming?.queuedMs ?? null,
         spitch_headers_ms: this.turnSpitchTiming?.headersMs ?? null,
+        spitch_first_chunk_ms: this.turnSpitchTiming?.firstChunkMs ?? null,
         spitch_total_ms: this.turnSpitchTiming?.totalMs ?? null,
+        spitch_request_id: this.turnSpitchTiming?.requestId ?? null,
       });
     }
     this.enqueue(clip);
@@ -2029,40 +2031,135 @@ export class VoiceSession {
     const urgent = !!this.turnStartedAt && !this.turnFirstSentence;
     if (this.turnStartedAt && !this.turnFirstSentence) this.turnFirstSentence = this.now();
     this.turnPendingSynths++;
-    const synth = this.activeVoice().speak(pronounced(text, undefined, this.activeLanguage), { personal: this.setup.personal, signal, urgent }).catch((err: any) => {
-      if (!signal.aborted) this.fail(`speech: ${err?.message ?? err}`);
-      return null;
-    });
+
+    const edges = new StreamingPlaybackEdges();
+    const timing: SpitchTiming = {};
+    const pendingChunks: Buffer[] = [];
+    let synthDone = false;
+    let notify: (() => void) | null = null;
+    const wake = () => {
+      const fn = notify;
+      notify = null;
+      fn?.();
+    };
+    const pushChunk = (raw: Buffer) => {
+      const clean = edges.push(raw);
+      if (clean.length) {
+        pendingChunks.push(clean);
+        wake();
+      }
+    };
+
+    const synth = this.activeVoice()
+      .speak(pronounced(text, undefined, this.activeLanguage), {
+        personal: this.setup.personal,
+        signal,
+        urgent,
+        timing,
+        onChunk: pushChunk,
+      })
+      .then((res) => {
+        if (res.streamed) {
+          const tail = edges.flush();
+          if (tail.length) pendingChunks.push(tail);
+        }
+        return res;
+      })
+      .catch((err: any) => {
+        if (!signal.aborted) this.fail(`speech: ${err?.message ?? err}`);
+        return null;
+      })
+      .finally(() => {
+        synthDone = true;
+        wake();
+      });
+
     this.speechChain = this.speechChain.then(async () => {
+      let sentenceStarted = false;
+      let decremented = false;
+      const finishPendingCount = () => {
+        if (decremented) return;
+        decremented = true;
+        this.turnPendingSynths = Math.max(0, this.turnPendingSynths - 1);
+      };
+
+      const emitChunk = (clip: Buffer, cached: boolean, finishedSentence: boolean) => {
+        if (!clip.length) return;
+        if (!sentenceStarted) {
+          sentenceStarted = true;
+          if (this.turnStartedAt && !this.turnFirstClip) {
+            this.turnFirstClip = this.now();
+            this.turnSpitchTiming = cached ? null : timing;
+          }
+        } else if (this.turnPlaybackStarted) {
+          this.enqueue(clip);
+          return;
+        } else {
+          // Still prebuffering before playback starts: append to this sentence's buffered audio.
+          const last = this.turnPrebuffer[this.turnPrebuffer.length - 1];
+          if (last && last.text === text) {
+            last.audio = Buffer.concat([last.audio, clip]);
+          } else {
+            this.turnPrebuffer.push({ audio: clip, text, cached, clause });
+          }
+          this.turnPrebufferMs += Math.round(clip.length / 16);
+          const sinceCaller = this.turnStartedAt ? this.now() - this.turnStartedAt : 0;
+          const wait = Math.min(prebufferWaitMs(), Math.max(0, replyDeadlineMs() - sinceCaller));
+          if (wait === 0 || (finishedSentence && this.turnStreamDone && this.turnPendingSynths === 0) || this.turnPrebufferMs >= MIN_PREBUFFER_MS) {
+            this.flushPrebuffer();
+          }
+          return;
+        }
+
+        if (this.turnPlaybackStarted) {
+          if (this.playQueue.length === 0) {
+            this.deps.log('voice_local_playback_underrun', { chars: text.length, cached });
+          }
+          this.enqueueSpoken(clip, text, cached, clause);
+          return;
+        }
+        this.turnPrebuffer.push({ audio: clip, text, cached, clause });
+        this.turnPrebufferMs += Math.round(clip.length / 16);
+        const sinceCaller = this.turnStartedAt ? this.now() - this.turnStartedAt : 0;
+        const wait = Math.min(prebufferWaitMs(), Math.max(0, replyDeadlineMs() - sinceCaller));
+        if (wait === 0 || (finishedSentence && this.turnStreamDone && this.turnPendingSynths === 0) || this.turnPrebufferMs >= MIN_PREBUFFER_MS) {
+          this.flushPrebuffer();
+        } else if (!this.prebufferTimer) {
+          this.prebufferTimer = setTimeout(() => {
+            this.prebufferTimer = null;
+            if (!signal.aborted && !this.outcome) this.flushPrebuffer();
+          }, wait);
+          this.prebufferTimer.unref?.();
+        }
+      };
+
+      while (!synthDone || pendingChunks.length > 0) {
+        if (signal.aborted || this.outcome) {
+          finishPendingCount();
+          await synth;
+          return;
+        }
+        if (pendingChunks.length > 0) {
+          const next = Buffer.concat(pendingChunks.splice(0));
+          emitChunk(next, false, false);
+          continue;
+        }
+        await new Promise<void>((resolve) => {
+          notify = resolve;
+        });
+      }
+
       const r = await synth;
-      this.turnPendingSynths = Math.max(0, this.turnPendingSynths - 1);
+      finishPendingCount();
       if (!r || signal.aborted || this.outcome) return;
       if (this.turnStartedAt && !this.turnFirstClip) {
         this.turnFirstClip = this.now();
-        this.turnSpitchTiming = r.timing ?? null;
+        this.turnSpitchTiming = r.cached ? null : (r.timing ?? timing);
       }
-      const clip = forPlayback(r.audio);
-      if (this.turnPlaybackStarted) {
-        if (this.playQueue.length === 0) {
-          this.deps.log('voice_local_playback_underrun', { chars: text.length, cached: r.cached });
-        }
-        this.enqueueSpoken(clip, text, r.cached, clause);
-        return;
-      }
-      this.turnPrebuffer.push({ audio: clip, text, cached: r.cached, clause });
-      this.turnPrebufferMs += Math.round(clip.length / 16);
-      // The pre-buffer waits for the rest of the reply, but never past the
-      // reply deadline counted from when the caller's turn was committed.
-      const sinceCaller = this.turnStartedAt ? this.now() - this.turnStartedAt : 0;
-      const wait = Math.min(prebufferWaitMs(), Math.max(0, replyDeadlineMs() - sinceCaller));
-      if (wait === 0 || (this.turnStreamDone && this.turnPendingSynths === 0) || this.turnPrebufferMs >= MIN_PREBUFFER_MS) {
+      if (!sentenceStarted) {
+        emitChunk(forPlayback(r.audio), r.cached, true);
+      } else if (!this.turnPlaybackStarted && this.turnStreamDone && this.turnPendingSynths === 0) {
         this.flushPrebuffer();
-      } else if (!this.prebufferTimer) {
-        this.prebufferTimer = setTimeout(() => {
-          this.prebufferTimer = null;
-          if (!signal.aborted && !this.outcome) this.flushPrebuffer();
-        }, wait);
-        this.prebufferTimer.unref?.();
       }
     });
   }

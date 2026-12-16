@@ -1,6 +1,6 @@
 import * as fs from 'fs';
 import * as path from 'path';
-import { changeTempo, downsample24kTo8k, mulawBufferToSlin, wavToSlin8k } from './pcm';
+import { changeTempo, downsample24kTo8k, mulawBufferToSlin, StreamingResampler24kTo8k, wavToSlin8k } from './pcm';
 import { TtsCache } from './tts-cache';
 import type { ClipCheck, ClipVerdict } from './speech-check';
 
@@ -9,9 +9,9 @@ import type { ClipCheck, ClipVerdict } from './speech-check';
  *
  *   - Spitch is the assistant's voice on the line (assistantTtsFromEnv prefers
  *     it): English and Pidgin in Lucy's voice, Hausa in Amina's.
- *     Spitch has no streaming endpoint (its official SDK, 15 Dec 2026, has only
- *     POST /v1/speech), so each sentence waits for its whole clip: hence the
- *     disk cache, the slot priority and the connection warm-up below.
+ *     POST /v1/speech streams raw 24 kHz `pcm_s16le` chunks as audio arrives,
+ *     so we resample chunk-by-chunk to 8 kHz for AudioSocket while also
+ *     keeping the completed clip on disk in the cache.
  *   - The Governor's opening is his approved studio recordings
  *     (StaticGovernorAudio); ElevenLabs is used only to prerender clips.
  *   - The other engines here are kept for tests and fallbacks. Azure is a
@@ -40,18 +40,21 @@ export interface SynthOptions {
   urgent?: boolean;
   /** Filled in by an engine that measures its request (Spitch). */
   timing?: SpitchTiming;
+  /** Invoked incrementally with 8 kHz slin16 chunks as streamed audio arrives. */
+  onChunk?: (slin: Buffer) => void;
 }
 
 /**
  * Where one Spitch request's time went, for the turn log: waiting for a free
- * slot, then until Spitch's response headers arrived, then until the whole
- * WAV had arrived. headers_ms close to total_ms means Spitch sends the audio
- * only once it is all made; a large gap means it sends it as it goes.
+ * slot, then until Spitch's response headers arrived, then first audio chunk,
+ * then until the whole clip had arrived.
  */
 export interface SpitchTiming {
   queuedMs?: number;
   headersMs?: number;
+  firstChunkMs?: number;
   totalMs?: number;
+  requestId?: string;
 }
 
 export interface SpitchWarmResult {
@@ -585,6 +588,7 @@ export class SpitchTts implements SpeechEngine {
     const attempt = async (): Promise<Buffer> => {
       if (synthOpts.timing) synthOpts.timing.queuedMs = Date.now() - queuedAt;
       let lastErr = '';
+      const format = process.env.SPITCH_TTS_FORMAT?.trim().toLowerCase() === 'wav' ? 'wav' : 'pcm_s16le';
       for (let tries = 0; tries < 3; tries++) {
         sentAt = Date.now();
         const res = await fetch(`${this.baseUrl}/v1/speech`, {
@@ -597,7 +601,7 @@ export class SpitchTts implements SpeechEngine {
             text: clean,
             language: this.language,
             voice: this.voice,
-            format: 'wav',
+            format,
           }),
           // Longer text takes Spitch longer: the 155-character recording notice
           // overran a flat 15 s on a real call, and the call failed over.
@@ -614,13 +618,78 @@ export class SpitchTts implements SpeechEngine {
           throw new Error(`Spitch TTS refused (HTTP ${res.status}) ${(await res.text().catch(() => '')).slice(0, 200)}`);
         }
         const headersAt = Date.now();
-        const wav = Buffer.from(await res.arrayBuffer());
+        const requestId = res.headers.get('x-request-id') ?? res.headers.get('request-id') ?? undefined;
         if (synthOpts.timing) {
           synthOpts.timing.headersMs = headersAt - sentAt;
+          if (requestId) synthOpts.timing.requestId = requestId;
+        }
+
+        const nativeSpeed = Math.abs(this.speed - 1) < 0.005;
+        const rawChunks: Buffer[] = [];
+        const slinChunks: Buffer[] = [];
+        let mode: 'unknown' | 'wav' | 'pcm' = format === 'wav' ? 'wav' : 'unknown';
+        let resampler = null as StreamingResampler24kTo8k | null;
+        let firstChunkMs: number | undefined;
+
+        const handleRawChunk = (buf: Buffer) => {
+          if (!buf.length) return;
+          if (firstChunkMs === undefined) firstChunkMs = Date.now() - sentAt;
+          if (mode === 'unknown') {
+            mode = buf.length >= 4 && buf.toString('ascii', 0, 4) === 'RIFF' ? 'wav' : 'pcm';
+          }
+          if (mode === 'wav') {
+            rawChunks.push(buf);
+            return;
+          }
+          if (!resampler) resampler = new StreamingResampler24kTo8k();
+          const slin = resampler.push(buf);
+          if (slin.length) {
+            slinChunks.push(slin);
+            if (nativeSpeed) synthOpts.onChunk?.(slin);
+          }
+        };
+
+        if (res.body && typeof (res.body as any)[Symbol.asyncIterator] === 'function') {
+          for await (const piece of res.body as unknown as AsyncIterable<Uint8Array>) {
+            handleRawChunk(Buffer.from(piece));
+          }
+        } else if (res.body && typeof res.body.getReader === 'function') {
+          const reader = res.body.getReader();
+          try {
+            while (true) {
+              const { value, done } = await reader.read();
+              if (done) break;
+              if (value) handleRawChunk(Buffer.from(value));
+            }
+          } finally {
+            reader.releaseLock();
+          }
+        } else {
+          handleRawChunk(Buffer.from(await res.arrayBuffer()));
+        }
+
+        let audio: Buffer;
+        if (mode === 'wav' || (rawChunks.length && !resampler)) {
+          const wav = Buffer.concat(rawChunks);
+          if (!wav.length) throw new Error('Spitch TTS returned no audio');
+          audio = changeTempo(wavToSlin8k(wav), this.speed);
+          if (audio.length) synthOpts.onChunk?.(audio);
+        } else {
+          const tail = resampler ? resampler.flush() : Buffer.alloc(0);
+          if (tail.length) {
+            slinChunks.push(tail);
+            if (nativeSpeed) synthOpts.onChunk?.(tail);
+          }
+          const combined = Buffer.concat(slinChunks);
+          if (!combined.length) throw new Error('Spitch TTS returned no audio');
+          audio = nativeSpeed ? combined : changeTempo(combined, this.speed);
+          if (!nativeSpeed && audio.length) synthOpts.onChunk?.(audio);
+        }
+        if (synthOpts.timing) {
+          synthOpts.timing.firstChunkMs = firstChunkMs ?? synthOpts.timing.headersMs;
           synthOpts.timing.totalMs = Date.now() - sentAt;
         }
-        if (!wav.length) throw new Error('Spitch TTS returned no audio');
-        return changeTempo(wavToSlin8k(wav), this.speed);
+        return audio;
       }
       throw new Error(`Spitch TTS refused (HTTP 429) ${lastErr}`);
     };
@@ -844,16 +913,26 @@ export class CachedSpeech {
 
   async speak(
     text: string,
-    opts: { personal?: string[]; signal?: AbortSignal; alwaysCache?: boolean; urgent?: boolean } = {},
-  ): Promise<{ audio: Buffer; cached: boolean; timing?: SpitchTiming }> {
+    opts: { personal?: string[]; signal?: AbortSignal; alwaysCache?: boolean; urgent?: boolean; onChunk?: (slin: Buffer) => void; timing?: SpitchTiming } = {},
+  ): Promise<{ audio: Buffer; cached: boolean; streamed?: boolean; timing?: SpitchTiming }> {
     const cacheable = !!this.cache && (opts.alwaysCache || isCacheable(text, opts.personal));
     const key = cacheable ? this.key(text) : '';
     if (cacheable) {
       const hit = this.cache!.get(key);
       if (hit) return { audio: hit, cached: true };
     }
-    const timing: SpitchTiming = {};
-    const audio = await this.engine.synthesize(text, opts.signal, { urgent: opts.urgent, timing });
+    const timing: SpitchTiming = opts.timing ?? {};
+    let streamed = false;
+    const audio = await this.engine.synthesize(text, opts.signal, {
+      urgent: opts.urgent,
+      timing,
+      onChunk: opts.onChunk
+        ? (chunk) => {
+            streamed = true;
+            opts.onChunk!(chunk);
+          }
+        : undefined,
+    });
     if (cacheable) {
       // Heard in the background: the caller is not kept waiting for the check.
       const job: Promise<void> = this.keep(key, text, audio)
@@ -862,7 +941,7 @@ export class CachedSpeech {
         .finally(() => this.checking.delete(job));
       this.checking.add(job);
     }
-    return { audio, cached: false, ...(timing.totalMs !== undefined ? { timing } : {}) };
+    return { audio, cached: false, ...(streamed ? { streamed: true } : {}), ...(timing.totalMs !== undefined ? { timing } : {}) };
   }
 }
 
