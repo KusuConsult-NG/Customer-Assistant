@@ -174,7 +174,7 @@ export function agentAskedSomething(agentWords: string): boolean {
  * with no filler).
  */
 const CALLER_ENQUIRY =
-  /\?\s*$|\b(who\s+(?:is|are|was|were)|what\s+(?:is|are|was|were|projects?|ministries?)|where\s+(?:is|are|can)|when\s+(?:is|was|will|did)|how\s+(?:do|does|did|can|much|many|long)|can\s+you\s+(?:tell|give|list|explain|check|help\s+me\s+find)|could\s+you\s+(?:tell|give|list|explain)|i\s+(?:also\s+)?(?:want|would\s+like|need)\s+to\s+(?:know|find\s+out)|finding\s+out|looking\s+for|ask(?:ing)?\s+about|(?:details|info(?:rmation)?|updates?)\s+(?:on|about)|tell\s+me\b|give\s+me\b|list\s+(?:of|the)\b|do\s+you\s+(?:know|have)\b|which\s+(?:ministry|commissioner|agency|office|hospital|school|lga)\b|wetin\s+be\b|abeg\s+tell\s+me\b|wane\s+ne\b|wace\s+ce\b|me\s+ne\s+ne\b|ina\s+ne\b)/i;
+  /\?\s*$|\b(who\s+(?:is|are|was|were)|what\s+(?:is|are|was|were|about|projects?|ministries?)|where\s+(?:is|are|can)|when\s+(?:is|was|will|did)|how\s+(?:about|do|does|did|can|much|many|long)|can\s+you\s+(?:tell|give|list|explain|check|help\s+me\s+find)|could\s+you\s+(?:tell|give|list|explain)|i\s+(?:also\s+)?(?:want|would\s+like|need)\s+to\s+(?:know|find\s+out)|finding\s+out|looking\s+for|ask(?:ing)?\s+about|(?:details|info(?:rmation)?|updates?)\s+(?:on|about)|tell\s+me\b|give\s+me\b|list\s+(?:of|the)\b|do\s+you\s+(?:know|have)\b|which\s+(?:ministry|commissioner|agency|office|hospital|school|lga)\b|wetin\s+be\b|abeg\s+tell\s+me\b|wane\s+ne\b|wace\s+ce\b|me\s+ne\s+ne\b|ina\s+ne\b)/i;
 
 export function isCallerEnquiry(words: string): boolean {
   return CALLER_ENQUIRY.test(words.trim());

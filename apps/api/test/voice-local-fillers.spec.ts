@@ -47,6 +47,7 @@ describe('fillers', () => {
     expect(agentAskedSomething('')).toBe(false);
     expect(isCallerEnquiry('I also want to know the name of the Permanent Secretary of Youth and Sports.')).toBe(true);
     expect(isCallerEnquiry("And I want to find out about the governor's projects in Jos North.")).toBe(true);
+    expect(isCallerEnquiry('But what about other school projects there,')).toBe(true);
     expect(isCallerEnquiry('Who is the Commissioner for Health?')).toBe(true);
     expect(isCallerEnquiry('Give me 10 names of commissioners')).toBe(true);
     expect(isCallerEnquiry('Zawan in Jos South.')).toBe(false);
