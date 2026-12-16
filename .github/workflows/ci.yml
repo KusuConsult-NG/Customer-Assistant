@@ -138,7 +138,16 @@ jobs:
 
       - name: Install Playwright Chromium
         working-directory: apps/web
-        run: npx playwright install --with-deps chromium
+        run: |
+          # GitHub's ubuntu-24.04 runner ships packages.microsoft.com, which can
+          # return 403 and fail apt-get update during --with-deps.
+          sudo rm -f /etc/apt/sources.list.d/*microsoft*
+          for f in /etc/apt/sources.list.d/*; do
+            if grep -q 'packages\.microsoft\.com' "$f" 2>/dev/null; then
+              sudo rm -f "$f"
+            fi
+          done
+          npx playwright install --with-deps chromium
 
       # The e2e suites sign in as the seeded demo admin (admin@acedemo.com)
       # instead of registering their own organizations — registering is
@@ -185,7 +194,16 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Install rclone (the off-site copy tool backup.sh uses)
-        run: sudo apt-get update -q && sudo apt-get install -y -q rclone
+        run: |
+          # GitHub's ubuntu-24.04 runner ships packages.microsoft.com, which can
+          # return 403 and fail apt-get update before installing rclone from Ubuntu.
+          sudo rm -f /etc/apt/sources.list.d/*microsoft*
+          for f in /etc/apt/sources.list.d/*; do
+            if grep -q 'packages\.microsoft\.com' "$f" 2>/dev/null; then
+              sudo rm -f "$f"
+            fi
+          done
+          sudo apt-get update -q && sudo apt-get install -y -q rclone
       - name: backup.sh keeps a backup when a recording is written mid-call, and fails on anything else
         run: bash deploy/single-server/tests/backup-tar-test.sh
       - name: Back up, lose the server, restore from the off-site copy
