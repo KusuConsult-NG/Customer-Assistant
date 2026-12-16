@@ -517,7 +517,7 @@ describe('voice-local: a whole call over AudioSocket', () => {
     }
   }, 20_000);
 
-  it('fillers on a whole call (owner, 2 Dec 2026): none when the reply is quick, one thank-you per slow answer, never repeated (silence once all are used), none on distress, and no double thanks', async () => {
+  it('fillers on a whole call (owner, 16 Dec 2026): none when the reply is quick, at most one thank-you per call, none on distress, and no double thanks', async () => {
     const logged: string[] = [];
     const spy = jest.spyOn((voice as any).log, 'log').mockImplementation((m: any) => void logged.push(String(m)));
     const cache = (voice as any).cache as TtsCache;
@@ -553,7 +553,7 @@ describe('voice-local: a whole call over AudioSocket', () => {
           stt.events!.onFinal(answers[i], true);
           await until(() => turns() === before + 1, 8_000);
           await new Promise((r) => setTimeout(r, 500));
-          expect(acks()).toHaveLength(expected(i)); // at most one per answer, never two
+          expect(acks()).toHaveLength(expected(i)); // at most one thank-you filler in the whole call
         }
         return acks();
       } finally {
@@ -563,10 +563,9 @@ describe('voice-local: a whole call over AudioSocket', () => {
       }
     };
     try {
-      const pool = THANKS_LINES.en.length;
-      const answers = Array.from({ length: pool + 2 }, (_, i) => `Answer number ${i}.`);
-      const calm = await call('+2348031110041', 'I want to ask about the carnival.', answers, (i) => Math.min(i + 1, pool));
-      expect(new Set(calm).size).toBe(pool); // never repeated: once all are used, silence rather than a repeat
+      const answers = ['Answer number 0.', 'Answer number 1.', 'Answer number 2.'];
+      const calm = await call('+2348031110041', 'I want to ask about the carnival.', answers, () => 1);
+      expect(calm).toHaveLength(1);
       for (const line of calm) expect(THANKS_LINES.en).toContain(line); // thank-yous only
       // The reply after a filler does not open with "Thank you." again.
       expect(assistant.said.some((t) => /^Which ward is number \d+ in\?$/.test(t))).toBe(true);

@@ -46,9 +46,11 @@ describe('fillers', () => {
     expect(agentAskedSomething('Your report has been noted.')).toBe(false);
     expect(agentAskedSomething('')).toBe(false);
     expect(isCallerEnquiry('I also want to know the name of the Permanent Secretary of Youth and Sports.')).toBe(true);
+    expect(isCallerEnquiry("And I want to find out about the governor's projects in Jos North.")).toBe(true);
     expect(isCallerEnquiry('Who is the Commissioner for Health?')).toBe(true);
     expect(isCallerEnquiry('Give me 10 names of commissioners')).toBe(true);
     expect(isCallerEnquiry('Zawan in Jos South.')).toBe(false);
+    expect(isCallerEnquiry('I am calling about water supply.')).toBe(false);
     expect(isCallerEnquiry('Yes, that is correct.')).toBe(false);
     expect(withoutEchoedAck('Thank you for that information. May we use this number for follow-up?')).toBe(
       'May we use this number for follow-up?',
@@ -162,9 +164,13 @@ describe('fillers', () => {
     expect(withoutEchoedAck('Thank you. Which ward is that in?')).toBe('Which ward is that in?');
     expect(withoutEchoedAck('Okay, so your complaint is about water supply.')).toBe('So your complaint is about water supply.');
     expect(withoutEchoedAck('Alright. Could you tell me your Local Government Area?')).toBe('Could you tell me your Local Government Area?');
-    // A name after the thanks: kept whole.
+    // A name after the thanks: kept whole by default, stripped after a thank-you filler when a question follows.
     expect(withoutEchoedAck('Thank you, Amina.')).toBe('Thank you, Amina.');
     expect(withoutEchoedAck('Thank you, Amina. Which ward?')).toBe('Thank you, Amina. Which ward?');
+    expect(withoutEchoedAck('Thank you, Amina. Which community are you calling from?', { stripNameThanks: true })).toBe(
+      'Which community are you calling from?',
+    );
+    expect(withoutEchoedAck('Thank you, Amina.', { stripNameThanks: true })).toBe('Thank you, Amina.');
     // Not an opening acknowledgement, or too little left: unchanged.
     expect(withoutEchoedAck('Thank you for calling the contact centre.')).toBe('Thank you for calling the contact centre.');
     expect(withoutEchoedAck('Thank you. Goodbye.')).toBe('Thank you. Goodbye.');

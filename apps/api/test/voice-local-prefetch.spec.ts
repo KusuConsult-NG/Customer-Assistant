@@ -55,7 +55,15 @@ async function call(reply: (m: ChatMessage[]) => LlmEvent[], search: (q: string)
 
 describe('the line searches before the model answers a question', () => {
   it('knows a question for the records, in English, Hausa and Pidgin, and not a check on the line', () => {
-    for (const q of ['Who is the Commissioner for Health?', 'When is the Jos Carnival', 'Tell me about PLASCHEMA', 'Wane ne Kwamishinan Lafiya?', 'Yaushe ne bikin?', 'Wetin be the PLASCHEMA fee?'])
+    for (const q of [
+      'Who is the Commissioner for Health?',
+      'When is the Jos Carnival',
+      'Tell me about PLASCHEMA',
+      "And I want to find out about the governor's projects in Jos North.",
+      'Wane ne Kwamishinan Lafiya?',
+      'Yaushe ne bikin?',
+      'Wetin be the PLASCHEMA fee?',
+    ])
       expect({ q, asks: asksForInformation(q) }).toEqual({ q, asks: true });
     for (const q of ['Hello?', 'Can you hear me?', 'My road is broken.', 'Jos North.', 'Yes.'])
       expect({ q, asks: asksForInformation(q) }).toEqual({ q, asks: false });

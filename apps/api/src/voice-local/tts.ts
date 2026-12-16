@@ -633,7 +633,10 @@ export class SpitchTts implements SpeechEngine {
 
         const handleRawChunk = (buf: Buffer) => {
           if (!buf.length) return;
-          if (firstChunkMs === undefined) firstChunkMs = Date.now() - sentAt;
+          if (firstChunkMs === undefined) {
+            firstChunkMs = Date.now() - sentAt;
+            if (synthOpts.timing) synthOpts.timing.firstChunkMs = firstChunkMs;
+          }
           if (mode === 'unknown') {
             mode = buf.length >= 4 && buf.toString('ascii', 0, 4) === 'RIFF' ? 'wav' : 'pcm';
           }

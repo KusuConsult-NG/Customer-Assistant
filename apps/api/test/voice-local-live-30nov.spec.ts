@@ -109,10 +109,10 @@ describe('E1: one filler until the caller hears the answer', () => {
     expect(t.events('voice_local_continuation').length).toBeGreaterThanOrEqual(2);
     expect(t.events('voice_local_ack')).toHaveLength(1);
     expect(t.said).toContain('Which ward is that in?');
-    // After the answer, the next slow turn may have its own filler again.
+    // After the answer, a second slow answer in the same call gets no repeated thank-you filler (owner, 16 Dec 2026).
     t.stt().onFinal('Gyel B ward.', true);
     await wait(ACK_AFTER_MS + 500);
-    expect(t.events('voice_local_ack')).toHaveLength(2);
+    expect(t.events('voice_local_ack')).toHaveLength(1);
     await t.cleanup();
   });
 });

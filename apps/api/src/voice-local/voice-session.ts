@@ -335,6 +335,14 @@ export function lookupLinesEnabled(): boolean {
   const raw = process.env.LOCAL_VOICE_LOOKUP_LINES?.trim().toLowerCase();
   return !(raw === 'off' || raw === '0' || raw === 'false');
 }
+/** Owner, 16 Dec 2026: at most 2 fillers across an entire call (thank-you or lookup). */
+export const MAX_FILLERS_PER_CALL = 2;
+export function maxFillersPerCall(): number {
+  const raw = process.env.LOCAL_VOICE_MAX_FILLERS?.trim();
+  if (raw === '0' || raw === 'off' || raw === 'false') return 0;
+  const n = Number(raw);
+  return Number.isFinite(n) && n >= 0 && n <= 20 ? Math.round(n) : MAX_FILLERS_PER_CALL;
+}
 // The lines themselves, and how each is chosen: fillers.ts.
 export { ALL_FILLERS, ALL_HAUSA_FILLERS, ALL_PIDGIN_FILLERS } from './fillers';
 /** After the caller carries on speaking: how long to wait for the rest of their words before answering what was said. */
@@ -544,6 +552,7 @@ export class VoiceSession {
   /** The first reply clip's Spitch timing this turn, when it was not from disk. */
   private turnSpitchTiming: SpitchTiming | null = null;
   private ackPlayedThisTurn = false;
+  private thanksPlayedInCall = false;
   private holdTimer: NodeJS.Timeout | null = null;
   private lookupLinePlayedThisTurn = false;
   /**
@@ -1298,10 +1307,10 @@ export class VoiceSession {
     // Connect to the voice while the model thinks, so the first sentence does not pay for it (tts.ts SpitchTts.warm).
     this.warmVoice('turn');
     if (this.holdTimer) clearTimeout(this.holdTimer);
-    // No hold line (owner, 2 Dec 2026). One filler per reply (fillers.ts): a thank-you or a lookup line.
+    // No hold line (owner, 2 Dec 2026). Max 2 fillers per call, and at most 1 thank-you (owner, 16 Dec 2026).
     if (this.ackTimer) clearTimeout(this.ackTimer);
     const delay = ackAfterMs();
-    if (delay <= 0) return;
+    if (delay <= 0 || this.fillersSaid.length >= maxFillersPerCall()) return;
     const callerWords = lastCallerWords(this.messages);
     // Never on words of distress (owner, 2 Dec 2026).
     if (isDistress(callerWords)) return;
@@ -1316,16 +1325,18 @@ export class VoiceSession {
       this.ackTimer.unref?.();
       return;
     }
-    if (!agentAskedSomething(agentWordsBeforeCaller(this.messages))) return;
+    if (this.thanksPlayedInCall || !agentAskedSomething(agentWordsBeforeCaller(this.messages))) return;
     this.ackTimer = setTimeout(() => {
       this.ackTimer = null;
       if (this.turnFirstAudio || this.outcome || this.playQueue.length || this.ackPlayedThisTurn || this.fillerAwaitingAnswer) return;
+      if (this.thanksPlayedInCall || this.fillersSaid.length >= maxFillersPerCall()) return;
       if (this.inGreeting()) return;
       // Still making sound: they have not finished, and a filler now talks over them.
       if (this.lastLoudAt && this.now() - this.lastLoudAt < ACK_QUIET_MS) return;
       const text = this.playFiller(thanksPool(this.activeLanguage));
       if (!text) return;
       this.ackPlayedThisTurn = true;
+      this.thanksPlayedInCall = true;
       this.turnFillerAt = this.now();
       this.turnFillerKind = 'thanks';
       this.deps.log('voice_local_ack', { text, ms: this.now() - this.turnStartedAt });
@@ -1337,11 +1348,11 @@ export class VoiceSession {
    * One lookup line (fillers.ts LOOKUP_LINES), when the reply has not started:
    * `enquiry` at LOCAL_VOICE_ACK_AFTER_MS after a caller's question, `tool` as
    * a lookup tool starts. Owner, 15 Dec 2026. At most one filler per reply,
-   * none on distress, never the same line twice in a call, and only lines
-   * already on disk (they are prerendered), so it plays at once.
+   * at most MAX_FILLERS_PER_CALL per call (16 Dec 2026), none on distress,
+   * never the same line twice in a call, and only lines already on disk.
    */
   private playLookupLine(trigger: 'enquiry' | 'tool'): void {
-    if (!lookupLinesEnabled() || ackAfterMs() <= 0) return;
+    if (!lookupLinesEnabled() || ackAfterMs() <= 0 || this.fillersSaid.length >= maxFillersPerCall()) return;
     if (!this.turnStartedAt || this.turnFirstAudio || this.outcome || this.playQueue.length) return;
     if (this.ackPlayedThisTurn || this.lookupLinePlayedThisTurn || this.fillerAwaitingAnswer) return;
     if (this.inGreeting()) return;
@@ -1373,6 +1384,7 @@ export class VoiceSession {
 
   /** One filler from `pool` in the active language's voice, from disk, never repeated. Null when none is on disk. */
   private playFiller(pool: readonly string[]): string | null {
+    if (this.fillersSaid.length >= maxFillersPerCall()) return null;
     const voice = this.activeVoice();
     const unavailable = pool.filter((t) => !voice.peek(t));
     const text = pickFiller(
@@ -1392,6 +1404,11 @@ export class VoiceSession {
   private interrupt(heard = ''): void {
     this.bargeIns++;
     const playing = this.playQueue.length > 0;
+    if (this.ackTimer) {
+      clearTimeout(this.ackTimer);
+      this.ackTimer = null;
+    }
+    this.fillerAwaitingAnswer = false;
     this.clearPrebuffer();
     this.playQueue = [];
     this.turnAbort?.abort();
@@ -1589,8 +1606,11 @@ export class VoiceSession {
           ...this.messages.filter((m) => m.role === 'user' || m.role === 'assistant').map((m) => String(m.content ?? '')),
         ].join(' ');
         const emit = (raw: string) => {
-          // After a filler, the reply does not open with the same "Thank you." again.
-          const sentence = this.fillersSaid.length && !this.spokenThisTurn && !spokenParts.length && (this.ackPlayedThisTurn || this.lookupLinePlayedThisTurn) ? withoutEchoedAck(raw) : raw;
+          // After a filler, the reply does not open with the same "Thank you." again (even before the caller's name).
+          const sentence =
+            this.fillersSaid.length && !this.spokenThisTurn && !spokenParts.length && (this.ackPlayedThisTurn || this.lookupLinePlayedThisTurn)
+              ? withoutEchoedAck(raw, { stripNameThanks: this.ackPlayedThisTurn })
+              : raw;
           if (holdRest) {
             heldAfter.push(sentence);
             return;
@@ -1787,6 +1807,13 @@ export class VoiceSession {
       if (!abort.signal.aborted) this.fail(`model: ${err?.message ?? err}`);
     } finally {
       this.responding = false;
+      if (!this.continuing) {
+        if (this.ackTimer) {
+          clearTimeout(this.ackTimer);
+          this.ackTimer = null;
+        }
+        this.fillerAwaitingAnswer = false;
+      }
       if (this.turnAbort === abort) this.turnAbort = null;
       this.lastActivity = this.now();
       if (this.hangupRequested && !this.outcome) {
@@ -2886,7 +2913,8 @@ export function hausaYesNote(heard: string): string {
  * for it before the model answers): a question mark from recognition, or a
  * question word, in English, Hausa or Pidgin.
  */
-const INFO_WORDS = /\b(who|what|when|where|which|how|why|tell me|i want to know|do you know|is there|are there|wane|wace|wanne|menene|mene ne|yaushe|nawa|yaya|shin|wetin|who be|where e dey|wey side)\b/i;
+const INFO_WORDS =
+  /\b(who|what|when|where|which|how|why|tell me|i want to know|find out|finding out|looking for|ask(?:ing)? about|details (?:on|about|of)|info(?:rmation)? (?:on|about)|updates? (?:on|about)|status of|do you know|is there|are there|wane|wace|wanne|menene|mene ne|yaushe|nawa|yaya|shin|wetin|who be|where e dey|wey side)\b/i;
 export function asksForInformation(said: string): boolean {
   const t = said.trim();
   if (!t) return false;
