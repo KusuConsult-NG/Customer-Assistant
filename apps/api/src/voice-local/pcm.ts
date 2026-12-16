@@ -180,6 +180,130 @@ export function downsample24kTo8k(pcm24k: Buffer): Buffer {
 }
 
 /**
+ * Incremental 24 kHz → 8 kHz Kaiser-sinc resampler for streamed `pcm_s16le` audio.
+ * Emits 8 kHz `slin16` bytes chunk-by-chunk as HTTP body chunks arrive, with the
+ * exact filter weights and edge normalisation of `resampleTo8k(..., 24000)`.
+ */
+export class StreamingResampler24kTo8k {
+  private readonly half: number;
+  private readonly weights: Float64Array;
+  private readonly fullWeight: number;
+  private pendingByte: number | null = null;
+  private buf = new Int16Array(0);
+  private bufLen = 0;
+  private baseIndex = 0;
+  private nextOut = 0;
+
+  constructor() {
+    const k = kernelFor(24000);
+    this.half = k.half;
+    this.weights = new Float64Array(2 * this.half + 1);
+    let full = 0;
+    for (let d = -this.half; d <= this.half; d++) {
+      const w = tap(k, d);
+      this.weights[d + this.half] = w;
+      full += w;
+    }
+    this.fullWeight = full;
+  }
+
+  private appendSamples(chunk: Buffer): void {
+    let data = chunk;
+    if (this.pendingByte !== null) {
+      if (data.length === 0) return;
+      const merged = Buffer.allocUnsafe(data.length + 1);
+      merged[0] = this.pendingByte;
+      data.copy(merged, 1);
+      this.pendingByte = null;
+      data = merged;
+    }
+    if (data.length % 2 === 1) {
+      this.pendingByte = data[data.length - 1];
+      data = data.subarray(0, data.length - 1);
+    }
+    const addCount = data.length >> 1;
+    if (addCount === 0) return;
+    const needed = this.bufLen + addCount;
+    if (needed > this.buf.length) {
+      const nextCap = Math.max(needed, Math.max(4096, this.buf.length * 2));
+      const grown = new Int16Array(nextCap);
+      grown.set(this.buf.subarray(0, this.bufLen), 0);
+      this.buf = grown;
+    }
+    const view = new Int16Array(addCount);
+    Buffer.from(view.buffer).set(data);
+    this.buf.set(view, this.bufLen);
+    this.bufLen += addCount;
+  }
+
+  push(chunk: Buffer): Buffer {
+    this.appendSamples(chunk);
+    const totalIn = this.baseIndex + this.bufLen;
+    const readyOutEnd = Math.floor((totalIn - 1 - this.half) / 3) + 1;
+    if (readyOutEnd <= this.nextOut) return Buffer.alloc(0);
+
+    const outCount = readyOutEnd - this.nextOut;
+    const out = new Int16Array(outCount);
+    for (let k = 0; k < outCount; k++, this.nextOut++) {
+      const t = this.nextOut * 3;
+      const lo = t - this.half;
+      const hi = t + this.half;
+      if (lo >= 0) {
+        let acc = 0;
+        const start = lo - this.baseIndex;
+        for (let j = 0; j < this.weights.length; j++) acc += this.buf[start + j] * this.weights[j];
+        out[k] = clamp16(acc / this.fullWeight);
+      } else {
+        let acc = 0;
+        let wSum = 0;
+        for (let s = 0; s <= hi; s++) {
+          const x = this.weights[s - lo];
+          acc += this.buf[s - this.baseIndex] * x;
+          wSum += x;
+        }
+        out[k] = clamp16(wSum > 0 ? acc / wSum : 0);
+      }
+    }
+
+    const keepFrom = Math.max(this.baseIndex, this.nextOut * 3 - this.half);
+    const drop = keepFrom - this.baseIndex;
+    if (drop > 0) {
+      const remain = this.bufLen - drop;
+      if (remain > 0) this.buf.copyWithin(0, drop, this.bufLen);
+      this.bufLen = Math.max(0, remain);
+      this.baseIndex = keepFrom;
+    }
+    return Buffer.from(out.buffer, out.byteOffset, out.byteLength);
+  }
+
+  flush(): Buffer {
+    const totalIn = this.baseIndex + this.bufLen;
+    if (totalIn === 0) return Buffer.alloc(0);
+    const outFrames = Math.max(1, Math.floor(totalIn / 3));
+    if (outFrames <= this.nextOut) return Buffer.alloc(0);
+
+    const outCount = outFrames - this.nextOut;
+    const out = new Int16Array(outCount);
+    for (let k = 0; k < outCount; k++, this.nextOut++) {
+      const t = this.nextOut * 3;
+      const lo = t - this.half;
+      const hi = t + this.half;
+      let acc = 0;
+      let wSum = 0;
+      for (let s = Math.max(0, lo); s <= Math.min(totalIn - 1, hi); s++) {
+        const x = this.weights[s - lo];
+        acc += this.buf[s - this.baseIndex] * x;
+        wSum += x;
+      }
+      out[k] = clamp16(wSum > 0 ? acc / wSum : 0);
+    }
+    this.bufLen = 0;
+    this.pendingByte = null;
+    return Buffer.from(out.buffer, out.byteOffset, out.byteLength);
+  }
+}
+
+/**
  * Decode a WAV buffer (PCM 8/16/24/32-bit or IEEE float, any rate, any channel
  * count — Spitch and YarnGPT both answer `format: "wav"`) to slin16/8000.
  *
@@ -367,6 +491,129 @@ export function forPlayback(slin: Buffer): Buffer {
     out.writeInt16LE(Math.round(out.readInt16LE(j * 2) * g), j * 2);
   }
   return out;
+}
+
+/**
+ * Streaming counterpart of `forPlayback`: trims excess leading silence above
+ * 30 ms, applies a 5 ms fade-in once speech begins, streams active speech with
+ * only a 5 ms fade-out tail, and drops trailing silence past 130 ms on `flush()`.
+ */
+export class StreamingPlaybackEdges {
+  private readonly leadSamples = Math.round((SAMPLE_RATE * KEEP_LEAD_MS) / 1000);
+  private readonly trailSamples = Math.round((SAMPLE_RATE * KEEP_TRAIL_MS) / 1000);
+  private readonly fadeSamples = Math.round((SAMPLE_RATE * FADE_MS) / 1000);
+  private started = false;
+  private preLead = Buffer.alloc(0);
+  private fadePos = 0;
+  private tail = Buffer.alloc(0);
+  private quietRunSamples = 0;
+  private heldSilence = Buffer.alloc(0);
+
+  push(slin: Buffer): Buffer {
+    if (!slin.length) return Buffer.alloc(0);
+    let body: Buffer;
+    if (!this.started) {
+      const n = Math.floor(slin.length / 2);
+      let first = -1;
+      for (let i = 0; i < n; i++) {
+        if (Math.abs(slin.readInt16LE(i * 2)) > SILENCE_LEVEL) {
+          first = i;
+          break;
+        }
+      }
+      if (first < 0) {
+        const keepBytes = this.leadSamples * 2;
+        const combined = Buffer.concat([this.preLead, slin]);
+        this.preLead = combined.length > keepBytes ? Buffer.from(combined.subarray(combined.length - keepBytes)) : combined;
+        return Buffer.alloc(0);
+      }
+      this.started = true;
+      const combined = Buffer.concat([this.preLead, slin]);
+      const preSamples = Math.floor(this.preLead.length / 2);
+      const fromSample = Math.max(0, preSamples + first - this.leadSamples);
+      body = Buffer.from(combined.subarray(fromSample * 2));
+      this.preLead = Buffer.alloc(0);
+    } else {
+      body = Buffer.from(slin);
+    }
+
+    if (this.fadePos < this.fadeSamples && body.length >= 2) {
+      const samples = Math.floor(body.length / 2);
+      const todo = Math.min(samples, this.fadeSamples - this.fadePos);
+      for (let i = 0; i < todo; i++, this.fadePos++) {
+        const g = this.fadePos / this.fadeSamples;
+        body.writeInt16LE(Math.round(body.readInt16LE(i * 2) * g), i * 2);
+      }
+    }
+
+    // Track trailing quiet samples so silence past KEEP_TRAIL_MS is held only at clip end
+    // (flushed immediately if speech resumes, discarded on EOF).
+    const parts: Buffer[] = [];
+    const totalSamples = Math.floor(body.length / 2);
+    let lastSpeech = -1;
+    for (let i = totalSamples - 1; i >= 0; i--) {
+      if (Math.abs(body.readInt16LE(i * 2)) > SILENCE_LEVEL) {
+        lastSpeech = i;
+        break;
+      }
+    }
+    if (lastSpeech >= 0) {
+      if (this.heldSilence.length) {
+        parts.push(this.heldSilence);
+        this.heldSilence = Buffer.alloc(0);
+      }
+      const trailingQuiet = totalSamples - 1 - lastSpeech;
+      if (trailingQuiet <= this.trailSamples) {
+        parts.push(body);
+        this.quietRunSamples = trailingQuiet;
+      } else {
+        const keepEnd = (lastSpeech + 1 + this.trailSamples) * 2;
+        parts.push(body.subarray(0, keepEnd));
+        this.heldSilence = Buffer.from(body.subarray(keepEnd));
+        this.quietRunSamples = trailingQuiet;
+      }
+    } else {
+      const canEmit = Math.max(0, this.trailSamples - this.quietRunSamples);
+      const emitSamples = Math.min(totalSamples, canEmit);
+      if (emitSamples > 0) parts.push(body.subarray(0, emitSamples * 2));
+      if (emitSamples < totalSamples) {
+        this.heldSilence = Buffer.concat([this.heldSilence, body.subarray(emitSamples * 2)]);
+      }
+      this.quietRunSamples += totalSamples;
+    }
+
+    const ready = parts.length === 1 ? parts[0] : Buffer.concat(parts);
+    if (!ready.length) return Buffer.alloc(0);
+
+    const tailBytes = this.fadeSamples * 2;
+    const merged = Buffer.concat([this.tail, ready]);
+    if (merged.length <= tailBytes) {
+      this.tail = merged;
+      return Buffer.alloc(0);
+    }
+    const emit = Buffer.from(merged.subarray(0, merged.length - tailBytes));
+    this.tail = Buffer.from(merged.subarray(merged.length - tailBytes));
+    return emit;
+  }
+
+  flush(): Buffer {
+    this.heldSilence = Buffer.alloc(0);
+    if (!this.started) {
+      const out = this.preLead;
+      this.preLead = Buffer.alloc(0);
+      return out;
+    }
+    const out = Buffer.from(this.tail);
+    this.tail = Buffer.alloc(0);
+    const m = Math.floor(out.length / 2);
+    const fade = Math.min(this.fadeSamples, m);
+    for (let i = 0; i < fade; i++) {
+      const g = i / fade;
+      const j = m - 1 - i;
+      out.writeInt16LE(Math.round(out.readInt16LE(j * 2) * g), j * 2);
+    }
+    return out;
+  }
 }
 
 /** Split audio into 20 ms frames; the last is padded with silence. */

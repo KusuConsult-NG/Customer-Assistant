@@ -1,4 +1,4 @@
-import { changeTempo, downsample24kTo8k, forPlayback, rms, wavFile, wavToSlin8k } from '../src/voice-local/pcm';
+import { changeTempo, downsample24kTo8k, forPlayback, rms, StreamingPlaybackEdges, StreamingResampler24kTo8k, wavFile, wavToSlin8k } from '../src/voice-local/pcm';
 import { SENTENCE_GAP_MS, VoiceSession } from '../src/voice-local/voice-session';
 import {
   assistantTtsFromEnv,
@@ -589,5 +589,174 @@ describe('voice-local TTS providers & PCM downsampling', () => {
     expect(SYSTEM_PROMPT).toContain('Out-of-scope, personal cash handouts, or unrealistic/prank requests (DO NOT LOG A TICKET)');
     expect(SYSTEM_PROMPT).toContain('Bukuru Lowcost');
     expect(SYSTEM_PROMPT).toContain('Gyel D');
+  });
+
+  it('StreamingResampler24kTo8k matches batch downsample24kTo8k across arbitrary and odd-byte chunks', () => {
+    const samples = 12_345;
+    const pcm24k = Buffer.alloc(samples * 2);
+    for (let i = 0; i < samples; i++) {
+      const v = Math.round(7000 * Math.sin((2 * Math.PI * 950 * i) / 24000) + 2500 * Math.cos((2 * Math.PI * 2800 * i) / 24000));
+      pcm24k.writeInt16LE(v, i * 2);
+    }
+    const batch = downsample24kTo8k(pcm24k);
+    const stream = new StreamingResampler24kTo8k();
+    const pieces: Buffer[] = [];
+    const cutSizes = [1, 7, 13, 333, 1025, 4099];
+    let pos = 0;
+    let c = 0;
+    while (pos < pcm24k.length) {
+      const len = Math.min(cutSizes[c++ % cutSizes.length], pcm24k.length - pos);
+      const out = stream.push(pcm24k.subarray(pos, pos + len));
+      if (out.length) pieces.push(out);
+      pos += len;
+    }
+    const tail = stream.flush();
+    if (tail.length) pieces.push(tail);
+    const streamed = Buffer.concat(pieces);
+    expect(streamed.equals(batch)).toBe(true);
+  });
+
+  it('StreamingPlaybackEdges trims excess silence without delaying active speech', () => {
+    const edges = new StreamingPlaybackEdges();
+    const leadSilence = Buffer.alloc(3200 * 2); // 400 ms quiet
+    const tone = Buffer.alloc(1600 * 2); // 200 ms tone
+    for (let i = 0; i < 1600; i++) tone.writeInt16LE(i % 2 ? 9000 : -9000, i * 2);
+    const trailSilence = Buffer.alloc(3200 * 2); // 400 ms quiet
+
+    expect(edges.push(leadSilence).length).toBe(0);
+    const first = edges.push(tone);
+    expect(first.length).toBeGreaterThan(2000);
+    expect(first.readInt16LE(0)).toBe(0);
+    const mid = edges.push(trailSilence);
+    const end = edges.flush();
+    const full = Buffer.concat([first, mid, end]);
+    // 30 ms lead (240) + 200 ms speech (1600) + 130 ms trail (1040) = 2880 samples (5760 bytes)
+    expect(full.length).toBe((240 + 1600 + 1040) * 2);
+    expect(full.readInt16LE(full.length - 2)).toBe(0);
+  });
+
+  it('SpitchTts streams pcm_s16le chunks incrementally before the HTTP body finishes', async () => {
+    const realFetch = global.fetch;
+    const chunkA = Buffer.alloc(24000 * 2); // 1.0 s of 24 kHz PCM
+    const chunkB = Buffer.alloc(24000 * 2);
+    for (let i = 0; i < 24000; i++) {
+      chunkA.writeInt16LE(Math.round(6000 * Math.sin((2 * Math.PI * 800 * i) / 24000)), i * 2);
+      chunkB.writeInt16LE(Math.round(6000 * Math.sin((2 * Math.PI * 1000 * i) / 24000)), i * 2);
+    }
+
+    let seenFormat = '';
+    (global as any).fetch = async (_url: string, init: any) => {
+      seenFormat = JSON.parse(init.body).format;
+      const body = new ReadableStream<Uint8Array>({
+        start(ctrl) {
+          ctrl.enqueue(new Uint8Array(chunkA));
+          setTimeout(() => {
+            ctrl.enqueue(new Uint8Array(chunkB));
+            ctrl.close();
+          }, 90);
+        },
+      });
+      return new Response(body, { status: 200, headers: { 'x-request-id': 'req-stream-123' } });
+    };
+
+    try {
+      const tts = new SpitchTts({ key: 'k' });
+      const emittedAt: number[] = [];
+      const started = Date.now();
+      const timing: any = {};
+      const full = await tts.synthesize('Water projects cover Bokkos and Wase.', undefined, {
+        timing,
+        onChunk: () => emittedAt.push(Date.now() - started),
+      });
+      expect(seenFormat).toBe('pcm_s16le');
+      expect(emittedAt.length).toBeGreaterThanOrEqual(2);
+      expect(emittedAt[0]).toBeLessThan(60); // chunk A emitted before chunk B's 90 ms delay
+      expect(timing.requestId).toBe('req-stream-123');
+      expect(timing.firstChunkMs).toBeLessThan(timing.totalMs);
+      expect(full.length).toBe(16000 * 2); // 2 s at 8 kHz slin16
+    } finally {
+      (global as any).fetch = realFetch;
+    }
+  });
+
+  it('VoiceSession begins speaking chunk 1 immediately when prebuffer=0 instead of waiting for stream completion', async () => {
+    process.env.LOCAL_VOICE_PREBUFFER_WAIT_MS = '0';
+    const realFetch = global.fetch;
+    const chunkA = Buffer.alloc(12000 * 2); // 0.5 s at 24 kHz
+    const chunkB = Buffer.alloc(12000 * 2);
+    for (let i = 0; i < 12000; i++) {
+      chunkA.writeInt16LE(Math.round(7000 * Math.sin((2 * Math.PI * 600 * i) / 24000)), i * 2);
+      chunkB.writeInt16LE(Math.round(7000 * Math.sin((2 * Math.PI * 600 * i) / 24000)), i * 2);
+    }
+    let chunkBReleasedAt = 0;
+    (global as any).fetch = async () => {
+      const body = new ReadableStream<Uint8Array>({
+        start(ctrl) {
+          ctrl.enqueue(new Uint8Array(chunkA));
+          setTimeout(() => {
+            chunkBReleasedAt = Date.now();
+            ctrl.enqueue(new Uint8Array(chunkB));
+            ctrl.close();
+          }, 260);
+        },
+      });
+      return new Response(body, { status: 200, headers: { 'x-request-id': 'req-live-456' } });
+    };
+
+    try {
+      const spitch = new SpitchTts({ key: 'k', voice: 'lucy' });
+      const { TtsCache } = require('../src/voice-local/tts-cache');
+      const fs = require('fs');
+      const os = require('os');
+      const path = require('path');
+      const cache = new TtsCache(fs.mkdtempSync(path.join(os.tmpdir(), 'spitch-stream-')));
+      const cachedVoice = new CachedSpeech(spitch as any, cache);
+
+      const sentAt: Array<{ t: number; rms: number }> = [];
+      const logs: Array<{ event: string; detail?: any }> = [];
+      let sttEvents: any = null;
+      const session = new VoiceSession(
+        {
+          sendAudio: (frame) => sentAt.push({ t: Date.now(), rms: rms(frame) }),
+          close: () => undefined,
+          stt: async (events) => {
+            sttEvents = events;
+            return { send: () => undefined, close: () => undefined };
+          },
+          assistantVoice: cachedVoice,
+          governorVoice: null,
+          llm: async function* () {
+            yield { type: 'text', delta: 'Jos South water project is ongoing.' };
+          },
+          tools: [],
+          runTool: async () => ({ ok: true }),
+          log: (event, detail) => logs.push({ event, detail }),
+        },
+        { systemPrompt: 'test', opening: '', personal: [] },
+      );
+
+      await session.start();
+      sentAt.length = 0;
+      sttEvents.onFinal('Tell me about water', true);
+      const deadlineAt = Date.now() + 2_000;
+      while (Date.now() < deadlineAt && !sentAt.some((f) => f.rms > 200)) {
+        await new Promise((r) => setTimeout(r, 15));
+      }
+      const firstAudioSentAt = sentAt.find((f) => f.rms > 200)?.t ?? 0;
+      while (Date.now() < deadlineAt && session.busy) {
+        await new Promise((r) => setTimeout(r, 20));
+      }
+      await cachedVoice.settle();
+      await session.finish('completed');
+
+      expect(firstAudioSentAt).toBeGreaterThan(0);
+      expect(chunkBReleasedAt).toBeGreaterThan(0);
+      expect(firstAudioSentAt).toBeLessThan(chunkBReleasedAt); // played chunk 1 BEFORE chunk 2 even arrived!
+      const turnLog = logs.find((l) => l.event === 'voice_local_turn')?.detail;
+      expect(turnLog?.spitch_request_id).toBe('req-live-456');
+      expect(cachedVoice.peek('Jos South water project is ongoing.')).not.toBeNull();
+    } finally {
+      (global as any).fetch = realFetch;
+    }
   });
 });
