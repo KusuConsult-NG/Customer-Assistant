@@ -174,7 +174,7 @@ export function agentAskedSomething(agentWords: string): boolean {
  * with no filler).
  */
 const CALLER_ENQUIRY =
-  /\?\s*$|\b(who\s+(?:is|are|was|were)|what\s+(?:is|are|was|were|projects?|ministries?)|where\s+(?:is|are|can)|when\s+(?:is|was|will|did)|how\s+(?:do|does|did|can|much|many|long)|can\s+you\s+(?:tell|give|list|explain|check|help\s+me\s+find)|could\s+you\s+(?:tell|give|list|explain)|i\s+(?:also\s+)?(?:want|would\s+like|need)\s+to\s+know|tell\s+me\b|give\s+me\b|list\s+(?:of|the)\b|do\s+you\s+(?:know|have)\b|which\s+(?:ministry|commissioner|agency|office|hospital|school|lga)\b|wetin\s+be\b|abeg\s+tell\s+me\b|wane\s+ne\b|wace\s+ce\b|me\s+ne\s+ne\b|ina\s+ne\b)/i;
+  /\?\s*$|\b(who\s+(?:is|are|was|were)|what\s+(?:is|are|was|were|projects?|ministries?)|where\s+(?:is|are|can)|when\s+(?:is|was|will|did)|how\s+(?:do|does|did|can|much|many|long)|can\s+you\s+(?:tell|give|list|explain|check|help\s+me\s+find)|could\s+you\s+(?:tell|give|list|explain)|i\s+(?:also\s+)?(?:want|would\s+like|need)\s+to\s+(?:know|find\s+out)|finding\s+out|looking\s+for|ask(?:ing)?\s+about|(?:details|info(?:rmation)?|updates?)\s+(?:on|about)|tell\s+me\b|give\s+me\b|list\s+(?:of|the)\b|do\s+you\s+(?:know|have)\b|which\s+(?:ministry|commissioner|agency|office|hospital|school|lga)\b|wetin\s+be\b|abeg\s+tell\s+me\b|wane\s+ne\b|wace\s+ce\b|me\s+ne\s+ne\b|ina\s+ne\b)/i;
 
 export function isCallerEnquiry(words: string): boolean {
   return CALLER_ENQUIRY.test(words.trim());
@@ -242,14 +242,20 @@ export function lookupPool(lang: 'en' | 'ha' | 'pcm' = 'en'): readonly string[] 
  * opening is dropped, but only where what follows is a full clause: "Thank
  * you, Amina." keeps the caller's name.
  */
-export function withoutEchoedAck(sentence: string): string {
+export function withoutEchoedAck(sentence: string, opts?: { stripNameThanks?: boolean }): string {
   const m = sentence.match(
     /^\s*(?:(?:okay|ok|alright|all right)\s*,\s*thank you|thank you(?:\s+for\s+(?:that(?:\s+information)?|confirming(?:\s+that)?|sharing(?:\s+that)?|letting\s+me\s+know))?|thanks|okay|ok|alright|all right|noted|i understand)\s*[,.!]\s+(\S+)(\s[\s\S]*)?$/i,
   );
   if (!m) return sentence;
   const first = m[1];
   const rest = `${first}${m[2] ?? ''}`.trim();
-  if (/[,.!?;:]$/.test(first)) return sentence; // "Thank you, Amina." — a name, keep it
+  if (/[,.!?;:]$/.test(first)) {
+    if (opts?.stripNameThanks) {
+      const afterName = (m[2] ?? '').replace(/^\s+/, '').trim();
+      if (afterName.split(/\s+/).length >= 3) return afterName.charAt(0).toUpperCase() + afterName.slice(1);
+    }
+    return sentence; // "Thank you, Amina." — a name, keep it
+  }
   if (rest.split(/\s+/).length < 3) return sentence;
   return rest.charAt(0).toUpperCase() + rest.slice(1);
 }

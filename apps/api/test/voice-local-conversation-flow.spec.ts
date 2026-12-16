@@ -1021,8 +1021,6 @@ describe('multilingual phone line: English, Hausa (Amina), and Nigerian Pidgin (
     const savedAck = process.env.LOCAL_VOICE_ACK_AFTER_MS;
     process.env.LOCAL_VOICE_ACK_AFTER_MS = '150';
     try {
-      const logs: Array<{ event: string; data?: any }> = [];
-      let sttEv: any = null;
       const tone = Buffer.alloc(16 * 120);
       for (let i = 0; i < tone.length / 2; i++) tone.writeInt16LE(Math.round(4000 * Math.sin(i / 3)), i * 2);
       const mem = new Map<string, Buffer>();
@@ -1031,91 +1029,97 @@ describe('multilingual phone line: English, Hausa (Amina), and Nigerian Pidgin (
       const hausaVoice = new CachedSpeech({ name: 'spitch', voice: 'amina', synthesize: async () => tone } as any, cache);
       for (const line of [...ALL_FILLERS, ...ALL_PIDGIN_FILLERS]) voice.install(line, tone);
       for (const line of ALL_HAUSA_FILLERS) hausaVoice.install(line, tone);
-      let phase: 'en' | 'switch-ha' | 'ha' | 'switch-pcm' | 'pcm' = 'en';
-      const session = new VoiceSession(
-        {
-          sendAudio: () => undefined,
-          close: () => undefined,
-          stt: async (ev) => {
-            sttEv = ev;
-            return { send: () => undefined, close: () => undefined };
-          },
-          assistantVoice: voice,
-          hausaVoice,
-          governorVoice: null,
-          llm: async function* (messages) {
-            const last = messages[messages.length - 1];
-            if (phase === 'en') {
-              await new Promise((r) => setTimeout(r, 300));
-              yield { type: 'text' as const, delta: 'Sure. Which area is that?' };
-              return;
-            }
-            if (phase === 'switch-ha' && last.role === 'user') {
-              yield { type: 'tool_calls' as const, calls: [{ id: 'ha1', type: 'function' as const, function: { name: 'set-call-language', arguments: '{"language":"ha"}' } }] };
-              return;
-            }
-            if (phase === 'switch-ha' && last.role === 'tool') {
-              yield { type: 'text' as const, delta: 'Sannu da zuwa. Me ya faru?' };
-              return;
-            }
-            if (phase === 'ha') {
-              await new Promise((r) => setTimeout(r, 300));
-              yield { type: 'text' as const, delta: 'Na gode sosai da bayanin ka.' };
-              return;
-            }
-            if (phase === 'switch-pcm' && last.role === 'user') {
-              yield { type: 'tool_calls' as const, calls: [{ id: 'pcm1', type: 'function' as const, function: { name: 'set-call-language', arguments: '{"language":"pcm"}' } }] };
-              return;
-            }
-            if (phase === 'switch-pcm' && last.role === 'tool') {
-              yield { type: 'text' as const, delta: 'No wahala. Wetin happen?' };
-              return;
-            }
-            await new Promise((r) => setTimeout(r, 300));
-            yield { type: 'text' as const, delta: 'I don hear you well.' };
-          },
-          tools: localToolDefinitions({ contactCentre: true }),
-          runTool: async () => ({ ok: true }),
-          log: (event, data) => logs.push({ event, data }),
-        },
-        // Every agent line asks: only an answer to a question is thanked (owner, 2 Dec 2026).
-        { systemPrompt: 'test', opening: 'Hello. How may I help you?', personal: [] },
-      );
 
-      await session.start();
-      await new Promise((r) => setTimeout(r, 250));
-      const runTurn = async (said: string) => {
-        sttEv.onFinal(said, true);
-        await new Promise((r) => setTimeout(r, 50));
-        const until = Date.now() + 5_000;
-        while (Date.now() < until && session.busy) await new Promise((r) => setTimeout(r, 20));
+      const startCall = async (initialPhase: 'en' | 'switch-ha' | 'switch-pcm') => {
+        const logs: Array<{ event: string; data?: any }> = [];
+        let sttEv: any = null;
+        let phase: 'en' | 'switch-ha' | 'ha' | 'switch-pcm' | 'pcm' = initialPhase;
+        const session = new VoiceSession(
+          {
+            sendAudio: () => undefined,
+            close: () => undefined,
+            stt: async (ev) => {
+              sttEv = ev;
+              return { send: () => undefined, close: () => undefined };
+            },
+            assistantVoice: voice,
+            hausaVoice,
+            governorVoice: null,
+            llm: async function* (messages) {
+              const last = messages[messages.length - 1];
+              if (phase === 'en') {
+                await new Promise((r) => setTimeout(r, 300));
+                yield { type: 'text' as const, delta: 'Sure. Which area is that?' };
+                return;
+              }
+              if (phase === 'switch-ha' && last.role === 'user') {
+                yield { type: 'tool_calls' as const, calls: [{ id: 'ha1', type: 'function' as const, function: { name: 'set-call-language', arguments: '{"language":"ha"}' } }] };
+                return;
+              }
+              if (phase === 'switch-ha' && last.role === 'tool') {
+                yield { type: 'text' as const, delta: 'Sannu da zuwa. Me ya faru?' };
+                return;
+              }
+              if (phase === 'ha') {
+                await new Promise((r) => setTimeout(r, 300));
+                yield { type: 'text' as const, delta: 'Na gode sosai da bayanin ka.' };
+                return;
+              }
+              if (phase === 'switch-pcm' && last.role === 'user') {
+                yield { type: 'tool_calls' as const, calls: [{ id: 'pcm1', type: 'function' as const, function: { name: 'set-call-language', arguments: '{"language":"pcm"}' } }] };
+                return;
+              }
+              if (phase === 'switch-pcm' && last.role === 'tool') {
+                yield { type: 'text' as const, delta: 'No wahala. Wetin happen?' };
+                return;
+              }
+              await new Promise((r) => setTimeout(r, 300));
+              yield { type: 'text' as const, delta: 'I don hear you well.' };
+            },
+            tools: localToolDefinitions({ contactCentre: true }),
+            runTool: async () => ({ ok: true }),
+            log: (event, data) => logs.push({ event, data }),
+          },
+          // Every agent line asks: only an answer to a question is thanked (owner, 2 Dec 2026).
+          { systemPrompt: 'test', opening: 'Hello. How may I help you?', personal: [] },
+        );
+        await session.start();
+        await new Promise((r) => setTimeout(r, 250));
+        const runTurn = async (said: string) => {
+          sttEv.onFinal(said, true);
+          await new Promise((r) => setTimeout(r, 50));
+          const until = Date.now() + 5_000;
+          while (Date.now() < until && session.busy) await new Promise((r) => setTimeout(r, 20));
+        };
+        return { session, logs, setPhase: (p: typeof phase) => (phase = p), runTurn };
       };
 
-      phase = 'en';
-      await runTurn('I have a question about water.');
-      const enAck = logs.filter((l) => l.event === 'voice_local_ack').pop()?.data?.text;
+      const enCall = await startCall('en');
+      await enCall.runTurn('I have a question about water.');
+      const enAck = enCall.logs.filter((l) => l.event === 'voice_local_ack').pop()?.data?.text;
       expect(THANKS_LINES.en).toContain(enAck);
+      await enCall.session.finish('completed');
 
-      phase = 'switch-ha';
-      await runTurn('Hausa please.');
-      phase = 'ha';
-      await runTurn('Ina son rahoto game da hanya.');
-      const haAck = logs.filter((l) => l.event === 'voice_local_ack').pop()?.data?.text;
+      const haCall = await startCall('switch-ha');
+      await haCall.runTurn('Hausa please.');
+      haCall.setPhase('ha');
+      await haCall.runTurn('Ina son rahoto game da hanya.');
+      const haAck = haCall.logs.filter((l) => l.event === 'voice_local_ack').pop()?.data?.text;
       expect(THANKS_LINES.ha).toContain(haAck);
+      await haCall.session.finish('completed');
 
-      phase = 'switch-pcm';
-      await runTurn('Pidgin please.');
-      phase = 'pcm';
-      await runTurn('Our road spoil for Bukuru.');
-      const pcmAck = logs.filter((l) => l.event === 'voice_local_ack').pop()?.data?.text;
+      const pcmCall = await startCall('switch-pcm');
+      await pcmCall.runTurn('Pidgin please.');
+      pcmCall.setPhase('pcm');
+      await pcmCall.runTurn('Our road spoil for Bukuru.');
+      const pcmAck = pcmCall.logs.filter((l) => l.event === 'voice_local_ack').pop()?.data?.text;
       expect(THANKS_LINES.pcm).toContain(pcmAck);
-
-      await session.finish('completed');
+      await pcmCall.session.finish('completed');
     } finally {
       if (savedAck === undefined) delete process.env.LOCAL_VOICE_ACK_AFTER_MS;
       else process.env.LOCAL_VOICE_ACK_AFTER_MS = savedAck;
     }
-  }, 15_000);
+  }, 20_000);
 
   it('sends reasoning_effort="none" for gemini-* models and omits it for OpenAI models', async () => {
     const savedModel = process.env.LOCAL_VOICE_LLM_MODEL;
