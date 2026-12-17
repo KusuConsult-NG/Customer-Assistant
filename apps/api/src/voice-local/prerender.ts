@@ -120,6 +120,7 @@ export function assistantStaticLines(org: AgentOrganization): string[] {
       ...welcomeClipsFor('pcm'),
       ...clipSentences(farewellFor('pcm')),
       ...ALL_FILLERS,
+      'Sorry about that.',
       CHECK_IN_LINES.en,
       CHECK_IN_LINES.pcm,
       REPEAT_LINES.en,
