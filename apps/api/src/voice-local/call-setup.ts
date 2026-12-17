@@ -1,6 +1,7 @@
 import {
   agentPromptFor,
   firstMessageFor,
+  isPlateauStateOrg,
   openingForUnknownCaller,
   renderWelcome,
   type AgentOrganization,
@@ -69,6 +70,68 @@ export const KNOWLEDGE_RULE =
 
 /** The question the opening asks in place of "How may I help you today?" (wording approved by the owner, 28 Nov 2026). */
 export const LANGUAGE_QUESTION = 'Which language would you prefer: English, Hausa, or Pidgin?';
+
+/** The short recording notice a returning caller hears (owner, 17 Dec 2026; a new caller hears the full NDPA notice). */
+export const SHORT_RECORDING_NOTICE = 'This call is recorded.';
+
+/** Whether a caller the line knows by name gets the short opening (LOCAL_VOICE_SHORT_RETURNING_OPENING=off: the full one). */
+export function shortReturningOpeningEnabled(): boolean {
+  return !/^(0|off|false|no)$/i.test(process.env.LOCAL_VOICE_SHORT_RETURNING_OPENING?.trim() ?? '');
+}
+
+/** The centre's name as the opening says it. */
+export function centreName(org: Pick<AgentOrganization, 'name' | 'slug' | 'welcomeMessage'>): string {
+  return isPlateauStateOrg(org) ? 'the Plateau State Government Citizen Contact Centre' : org.name;
+}
+
+/** The first sentence of a returning caller's opening: the same on every call, so it is played from disk. */
+export function returningGreeting(org: Pick<AgentOrganization, 'name' | 'slug' | 'welcomeMessage'>): string {
+  return `Welcome back to ${centreName(org)}.`;
+}
+
+/** "Welcome back, Steven. Are you still calling from …?" → "Steven"; null for any other welcome. */
+export function welcomedName(welcome: string | undefined): string | null {
+  const m = WELCOME_BACK.exec((welcome ?? '').trim());
+  return m && /^Welcome back/.test(m[0]) ? m[1].trim() : null;
+}
+
+/**
+ * "Welcome back, <name>." followed by what the welcome goes on to say
+ * (caller-profile welcomeLineFor, and voice-session welcomeBackFor in Hausa
+ * and Pidgin). Matched on what follows, so a name with a full stop in it
+ * ("Dr. Ada Musa") is kept whole.
+ */
+const WELCOME_BACK =
+  /^(?:Welcome back|Barka da sake dawowa), (.+?)\.\s+(?=Are you still calling|Please, which|Could you tell me|How may I help|You still dey|Abeg|Har yanzu|Daga wace|Za ka iya|Ta yaya)/;
+
+/**
+ * The opening for a caller the line knows by name (owner, 17 Dec 2026): on a
+ * second call they heard the Governor's greeting, the assistant's
+ * introduction and the full recording notice again, about 17 s, before being
+ * welcomed back at the very end. Now they are welcomed back first, told the
+ * call is recorded in one short sentence, and asked their language (every
+ * caller is asked, owner 30 Nov 2026). The first sentence names nobody, so it
+ * plays from disk while the one with their name is made.
+ *
+ * Null when the caller is not known by name: they get the full opening.
+ */
+export function returningOpening(
+  org: Pick<AgentOrganization, 'name' | 'slug' | 'welcomeMessage'>,
+  persona: Pick<TeamPersona, 'name'>,
+  welcome: string | undefined,
+  opts: { askLanguage?: boolean } = {},
+): string | null {
+  const name = welcomedName(welcome);
+  if (!name) return null;
+  const question = opts.askLanguage ? LANGUAGE_QUESTION : withoutWelcomeBack(welcome ?? '');
+  return `${returningGreeting(org)} It's good to hear from you again, ${name}. I'm ${persona.name}. ${SHORT_RECORDING_NOTICE} ${question}`.trim();
+}
+
+/** A welcome without its "Welcome back, <name>." (English, Pidgin) or "Barka da sake dawowa, <name>." (Hausa): for a caller already greeted by name. */
+export function withoutWelcomeBack(text: string): string {
+  const rest = text.trim().replace(WELCOME_BACK, '').trim();
+  return rest || text.trim();
+}
 
 /** Whether the local line asks the caller's language (LOCAL_VOICE_ASK_LANGUAGE=0 turns it off). */
 export function askLanguageEnabled(): boolean {

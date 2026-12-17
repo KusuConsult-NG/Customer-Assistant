@@ -9,7 +9,7 @@ import type { OpenAiTool } from './voice-tools';
 export type CallLanguage = 'en' | 'ha' | 'pcm';
 import { pronounced } from './pronounce';
 import { callerGenderNote, VoiceGender, type CallerGender } from './voice-gender';
-import { LANGUAGE_QUESTION } from './call-setup';
+import { LANGUAGE_QUESTION, withoutWelcomeBack } from './call-setup';
 import { PLATEAU_LGAS } from '@ace/database';
 
 /**
@@ -78,6 +78,8 @@ export interface SessionSetup {
   initialLanguage?: CallLanguage;
   /** Said once the caller chooses English: what the opening would have ended with ("How may I help you today?"). */
   welcome?: string;
+  /** The opening already welcomed the caller back by name (call-setup returningOpening): the welcome after their language choice leaves out "Welcome back, <name>." */
+  greetedByName?: boolean;
   /** The caller's name is on file (a returning or partly known caller): the follow-up after an answer is never the name question. */
   nameOnFile?: boolean;
 }
@@ -1228,8 +1230,10 @@ export class VoiceSession {
     const switching = lang !== 'en' ? this.switchCallLanguage(lang) : null;
     // A returning caller is welcomed back by name, with the location check, in the language they
     // chose (welcomeBackFor); anyone else gets the general welcome in it.
-    const back = lang === 'en' ? null : welcomeBackFor(this.setup.welcome, lang);
-    const welcome = back ? back.text : welcomeFor(lang, this.setup.welcome);
+    const backFull = lang === 'en' ? null : welcomeBackFor(this.setup.welcome, lang);
+    const greeted = (t: string) => (this.setup.greetedByName ? withoutWelcomeBack(t) : t);
+    const back = backFull ? { ...backFull, text: backFull.general ? backFull.text : greeted(backFull.text) } : null;
+    const welcome = back ? back.text : greeted(welcomeFor(lang, this.setup.welcome));
     if (lang !== 'en') {
       this.messages.push({ role: 'user', content: `[The caller chose ${name} for this call. Reply only in ${name} from now on.]` });
     }
@@ -1244,7 +1248,7 @@ export class VoiceSession {
       return;
     }
     try {
-      const parts = back && !back.general ? clipSentences(back.text) : welcomeClipsFor(lang, this.setup.welcome);
+      const parts = back && !back.general ? clipSentences(back.text) : lang === 'en' && this.setup.greetedByName ? clipSentences(welcome) : welcomeClipsFor(lang, this.setup.welcome);
       for (let i = 0; i < parts.length; i++) {
         const r = await this.activeVoice().speak(pronounced(parts[i], undefined, lang), { personal: this.setup.personal });
         if (this.outcome) break;
