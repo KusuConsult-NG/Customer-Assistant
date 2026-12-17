@@ -14,17 +14,23 @@ import json, re, sys
 from collections import defaultdict
 
 ANSI = re.compile(r"\x1b\[[0-9;]*m")
-LINE = re.compile(r"(voice_local_(?:turn|tool|prefetched_search|model_round)) uuid=(\S+) (\{.*\})\s*$")
+LINE = re.compile(r"(voice_local_(?:turn|tool|prefetched_search|model_round|smart_turn)) uuid=(\S+) (\{.*\})\s*$")
 SKIPPED = re.compile(r"voice_local_second_trip_skipped uuid=")
+UNUSED = re.compile(r"voice_local_early_search_unused uuid=")
 
 turns = []
 rounds = []
+smart = []
 skipped = 0
+early_unused = 0
 pending = defaultdict(lambda: {"tools": [], "prefetch": None})
 for raw in sys.stdin:
     clean = ANSI.sub("", raw)
     if SKIPPED.search(clean):
         skipped += 1
+        continue
+    if UNUSED.search(clean):
+        early_unused += 1
         continue
     m = LINE.search(clean)
     if not m:
@@ -37,6 +43,8 @@ for raw in sys.stdin:
     p = pending[uuid]
     if event == "voice_local_model_round":
         rounds.append(d)
+    elif event == "voice_local_smart_turn":
+        smart.append(d)
     elif event == "voice_local_tool":
         p["tools"].append(d)
     elif event == "voice_local_prefetched_search":
@@ -139,3 +147,28 @@ if rounds:
               f"spoke before the tool: {len(before)}; only saved the profile: {len(only_profile)} "
               f"(of which silent: {len([r for r in only_profile if not r.get('text_chars')])})")
     print(f"  second request skipped (spoke and saved in one): {skipped}")
+
+pre_all = [t["_prefetch"] for t in turns if t.get("_prefetch")]
+early = [p for p in pre_all if p.get("early")]
+if early or early_unused:
+    print(f"\n== Search started at the caller's pause (from 17 Dec 2026 releases): used {len(early)}, "
+          f"started but the final question differed {early_unused}")
+    print(row("  started before the turn ended by (early_ms)", [p.get("early_ms") for p in early]))
+    print(row("  still waited for it after the turn ended (ms)", [p.get("ms") for p in early]))
+
+if smart:
+    thr_note = "a turn counts as 'finished' at the threshold (LOCAL_VOICE_SMART_TURN_THRESHOLD, default 0.85)"
+    judged = len(smart)
+    cut = sum(1 for d in smart if d.get("false_finish"))
+    saved = [d.get("saved_ms") for d in smart if d.get("saved_ms") is not None]
+    modes = sorted({d.get("mode") for d in smart})
+    print(f"\n== Smart Turn ({', '.join(modes)}): {judged} caller turns judged; {thr_note}")
+    print(f"  turns where it called a pause finished and the caller went on (would have cut them off): {cut} of {judged}")
+    print(f"  turns it called finished at the last pause: {len(saved)} of {judged}")
+    print(row("  how much sooner it could have answered (saved_ms)", saved))
+    by = defaultdict(list)
+    for d in smart:
+        by[d.get("ended_by")].append(d.get("saved_ms"))
+    for k, xs in sorted(by.items(), key=lambda kv: -len(kv[1])):
+        xs2 = [x for x in xs if x is not None]
+        print(row(f"    turns recognition ended by {k} ({len(xs)}), saved_ms", xs2))
