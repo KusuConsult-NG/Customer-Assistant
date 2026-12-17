@@ -28,6 +28,7 @@ import { FRAME_BYTES, FrameReader, KIND, encodeFrame, uuidFromPayload } from './
 import { mulawBufferToSlin, warmResampler } from './pcm';
 import { askLanguageEnabled, callOpening, callSystemPrompt, callWelcome, returningOpening, shortReturningOpeningEnabled } from './call-setup';
 import { genderFrom } from './voice-gender';
+import { loadSmartTurn, type SmartTurnJudge } from './smart-turn';
 import { streamChat, warmPromptCache, type OnUsage } from './llm';
 import { createSpitchHausaTranscriber, deepgramStt, spitchHausaSttEnabled, type SttFactory } from './stt';
 import {
@@ -125,6 +126,8 @@ export class LocalVoiceService implements OnModuleInit, OnModuleDestroy {
   private cache: TtsCache | null = null;
   /** Replaceable in tests: the provider each part talks to. */
   stt: SttFactory = deepgramStt;
+  /** Smart Turn, loaded when the line starts listening (smart-turn.ts); null until then, or when off or unavailable. */
+  smartTurn: SmartTurnJudge | null = null;
   llm = streamChat;
   warmLlm: ((m: any[], t: any[], u?: OnUsage) => Promise<void>) | undefined = (m, t, u) => warmPromptCache(m, t, fetch, u);
   assistantEngine: (gender?: 'male' | 'female') => SpeechEngine | null = (gender) => assistantTtsFromEnv(gender);
@@ -174,6 +177,10 @@ export class LocalVoiceService implements OnModuleInit, OnModuleDestroy {
   // then published on the host's 127.0.0.1 only (deploy/single-server).
   listen(port = Number(process.env.AUDIOSOCKET_PORT || 9092), host = process.env.AUDIOSOCKET_HOST?.trim() || '127.0.0.1'): Promise<number> {
     warmResampler();
+    // Loaded in the background: calls before it is ready end their turns as before.
+    if (process.env.NODE_ENV !== 'test') {
+      void loadSmartTurn((event, detail) => this.log.log(`${event} ${detail ? JSON.stringify(detail) : ''}`)).then((j) => (this.smartTurn = j));
+    }
     const maxMb = Number(process.env.VOICE_CACHE_MAX_MB || 2048);
     this.cache = new TtsCache(this.cacheDir(), maxMb * 1024 * 1024);
     this.server = net.createServer((socket) => this.accept(socket));
@@ -466,6 +473,7 @@ export class LocalVoiceService implements OnModuleInit, OnModuleDestroy {
         tools: localToolDefinitions({ contactCentre: isPlateauStateOrg(agentOrg) }),
         runTool: (name, args) => runLocalTool(this.tools, name, args, { organizationId: reg.organizationId, callerNumber, conversationId }),
         log: (event, detail) => this.log.log(`${event} uuid=${reg.uuid} ${detail ? JSON.stringify(detail) : ''}`),
+        smartTurn: this.smartTurn,
       },
       {
         systemPrompt,

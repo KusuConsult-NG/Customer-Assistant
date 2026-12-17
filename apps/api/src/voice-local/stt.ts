@@ -12,7 +12,7 @@ export interface SttEvents {
    * `silenceMs`: how much silence after the last word Deepgram had heard when
    * it judged so (its own audio clock), when it says.
    */
-  onFinal(text: string, endOfTurn: boolean, silenceMs?: number): void;
+  onFinal(text: string, endOfTurn: boolean, silenceMs?: number, fromFinalize?: boolean): void;
   /** Deepgram's word-gap detector: the caller has stopped, whatever endpointing said. */
   onUtteranceEnd(silenceMs?: number): void;
   onError(err: Error): void;
@@ -21,6 +21,8 @@ export interface SttEvents {
 export interface SttStream {
   send(slin: Buffer): void;
   close(): void;
+  /** Ask recognition to finalise the words it holds now (Deepgram `Finalize`): the answer comes back marked fromFinalize. */
+  finalize?(): void;
 }
 
 export type SttLanguage = 'en' | 'ha';
@@ -119,12 +121,12 @@ export function dispatchDeepgram(msg: any, events: SttEvents): void {
   const alt = msg.channel?.alternatives?.[0];
   const text: string = alt?.transcript ?? '';
   if (msg.is_final) {
-    if (text.trim() || msg.speech_final) {
+    if (text.trim() || msg.speech_final || msg.from_finalize) {
       const words: any[] = Array.isArray(alt?.words) ? alt.words : [];
       const silence = msg.speech_final && words.length
         ? silenceAfterLastWord(Number(msg.start) + Number(msg.duration), words[words.length - 1]?.end)
         : undefined;
-      events.onFinal(text.trim(), msg.speech_final === true, silence);
+      events.onFinal(text.trim(), msg.speech_final === true, silence, msg.from_finalize === true);
     }
   } else if (text.trim()) {
     events.onInterim(text.trim());
@@ -170,6 +172,9 @@ export const deepgramStt: SttFactory = async (events, opts) => {
   return {
     send: (slin) => {
       if (ws.readyState === WebSocket.OPEN) ws.send(slin);
+    },
+    finalize: () => {
+      if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: 'Finalize' }));
     },
     close: () => {
       clearInterval(keepAlive);

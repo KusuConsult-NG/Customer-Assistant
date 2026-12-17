@@ -37,6 +37,7 @@
     "dotenv": "^16.4.5",
     "helmet": "^8.3.0",
     "mammoth": "^1.11.0",
+    "onnxruntime-node": "^1.31.1",
     "opusscript": "0.0.8",
     "passport": "^0.7.0",
     "passport-jwt": "^4.0.1",

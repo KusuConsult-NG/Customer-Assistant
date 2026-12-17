@@ -10,6 +10,7 @@ export type CallLanguage = 'en' | 'ha' | 'pcm';
 import { pronounced } from './pronounce';
 import { callerGenderNote, VoiceGender, type CallerGender } from './voice-gender';
 import { LANGUAGE_QUESTION, withoutWelcomeBack } from './call-setup';
+import { smartTurnMode, smartTurnQuietMs, smartTurnThreshold, type SmartTurnJudge } from './smart-turn';
 import { PLATEAU_LGAS } from '@ace/database';
 
 /**
@@ -62,7 +63,17 @@ export interface SessionDeps {
   runTool(name: string, args: Record<string, any>): Promise<unknown>;
   log(event: string, detail?: Record<string, unknown>): void;
   now?: () => number;
+  /** Smart Turn (smart-turn.ts): judges from the caller's sound whether they have finished. Null or absent: turns end as before. */
+  smartTurn?: SmartTurnJudge | null;
 }
+
+/** How a caller's turn was judged over: Deepgram's silence detector, its word-gap fallback, or Smart Turn (LOCAL_VOICE_SMART_TURN=on). */
+type TurnEndSignal = { by: 'speech_final' | 'utterance_end' | 'smart_turn'; silenceMs?: number };
+
+/** Smart Turn reads the caller's last 8 s: 400 frames of 20 ms. */
+const SMART_TURN_FRAMES = 400;
+/** Voice after a "finished" judgement that shows the caller went on: 10 frames, 200 ms. */
+const WENT_ON_FRAMES = 10;
 
 export interface SessionSetup {
   systemPrompt: string;
@@ -540,9 +551,24 @@ export class VoiceSession {
   private turnFirstSentence = 0;
   private turnFirstClip = 0;
   /** How recognition ended the turn now being answered, and the silence it had heard. */
-  private committedBy: { by: 'speech_final' | 'utterance_end'; silenceMs?: number } | null = null;
-  private turnEndedBy: { by: 'speech_final' | 'utterance_end'; silenceMs?: number } | null = null;
-  private endSignal: { by: 'speech_final' | 'utterance_end'; silenceMs?: number } | null = null;
+  private committedBy: TurnEndSignal | null = null;
+  private turnEndedBy: TurnEndSignal | null = null;
+  private endSignal: TurnEndSignal | null = null;
+  /** Smart Turn: the caller's last 8 s, when they last made a sound, and this turn's judgements. */
+  private readonly smartMode = smartTurnMode();
+  private recentCaller: Buffer[] = [];
+  private lastVoiceAt = 0;
+  private judgeTimer: ReturnType<typeof setTimeout> | null = null;
+  private judging = false;
+  private judgedPause = -1;
+  private turnJudgements: Array<{ p: number; at: number; pauseAt: number; voiced: number }> = [];
+  /** When the line asked recognition to finalise because Smart Turn heard a finished turn (mode on); 0 when not waiting. */
+  private finalizeAsked = 0;
+  /** Words recognition has heard of the current segment, not yet finalised: the end of what the caller is saying. */
+  private lastInterim = '';
+  /** A knowledge search started at the caller's pause, before recognition ended the turn (earlySearchEnabled). */
+  private earlySearch: { query: string; promise: Promise<any>; startedAt: number } | null = null;
+  private earlySearchesThisTurn = 0;
   /** The caller's loudness: when last above the barge-in level, and since when without a break. */
   private lastLoudAt = 0;
   private loudSince = 0;
@@ -643,7 +669,7 @@ export class VoiceSession {
   private sttEvents(): SttEvents {
     return {
       onInterim: (text) => this.onInterim(text),
-      onFinal: (text, end, silenceMs) => this.onFinal(text, end, silenceMs),
+      onFinal: (text, end, silenceMs, fromFinalize) => this.onFinal(text, end, silenceMs, fromFinalize),
       onUtteranceEnd: (silenceMs) => this.turnEnded({ by: 'utterance_end', silenceMs }),
       onError: (err) => this.fail(`speech recognition: ${err.message}`),
     };
@@ -819,6 +845,16 @@ export class VoiceSession {
       this.lastLoudAt = t;
     }
     this.listenForGender(frame, level);
+    if (this.deps.smartTurn) {
+      if (this.recentCaller.length >= SMART_TURN_FRAMES) this.recentCaller.shift();
+      this.recentCaller.push(Buffer.from(frame));
+    }
+    if (level > CALLER_VOICE_RMS) {
+      this.lastVoiceAt = this.now();
+      // They went on: whatever was asked of recognition, the turn is not over.
+      this.finalizeAsked = 0;
+      if (this.deps.smartTurn || earlySearchEnabled()) this.armPauseCheck();
+    }
     if (this.activeLanguage === 'ha' && this.deps.hausaStt && !this.inGreeting() && this.playQueue.length === 0) {
       if (this.turnAudio.length >= 1_250) this.turnAudio.shift();
       this.turnAudio.push(Buffer.from(frame));
@@ -874,6 +910,7 @@ export class VoiceSession {
 
   private onInterim(text: string): void {
     if (text) {
+      this.lastInterim = text;
       this.interims++;
       this.lastWordsAt = this.now();
     }
@@ -918,21 +955,147 @@ export class VoiceSession {
     }
   }
 
-  private onFinal(text: string, endOfTurn: boolean, silenceMs?: number): void {
+  private onFinal(text: string, endOfTurn: boolean, silenceMs?: number, fromFinalize?: boolean): void {
     if (text && this.calm && isDistress(text)) this.calm = false;
     if (text) {
+      this.lastInterim = '';
       this.finals++;
       this.heard.push(text);
       // The end-of-turn result comes AFTER recognition's own silence wait, so
-      // it is not when the caller stopped; segments within the turn are.
-      if (!endOfTurn) this.lastWordsAt = this.now();
+      // it is not when the caller stopped; segments within the turn are. A
+      // finalised one (Smart Turn) comes after the line's own wait: the caller
+      // stopped when their sound did.
+      if (fromFinalize && this.lastVoiceAt) this.lastWordsAt = Math.max(this.lastWordsAt, this.lastVoiceAt);
+      else if (!endOfTurn) this.lastWordsAt = this.now();
       // Hausa recognition often sends no words before the end of the turn, so the last words timed were from an
       // earlier turn (30 Nov 2026: endpoint_ms 11381 for a 1.5 s wait). The caller stopped silenceMs ago.
       else if (silenceMs != null && this.now() - this.lastWordsAt > silenceMs + STALE_WORDS_MS) this.lastWordsAt = this.now() - silenceMs;
       this.lastCallerSpeech = this.now();
       this.lastActivity = this.now();
     }
-    if (endOfTurn) this.turnEnded({ by: 'speech_final', silenceMs });
+    if (endOfTurn) {
+      this.finalizeAsked = 0;
+      this.turnEnded({ by: 'speech_final', silenceMs });
+    } else if (fromFinalize && this.finalizeAsked) {
+      this.finalizeAsked = 0;
+      this.turnEnded({ by: 'smart_turn' });
+    }
+  }
+
+  /**
+   * Once the caller has been quiet for smartTurnQuietMs(): judge the turn
+   * (Smart Turn) and start the knowledge search early. A timer, because some
+   * carriers send no audio while the caller is silent.
+   */
+  private armPauseCheck(): void {
+    if (this.judgeTimer) return;
+    const wait = smartTurnQuietMs();
+    const tick = () => {
+      this.judgeTimer = null;
+      if (this.outcome) return;
+      const quiet = this.now() - this.lastVoiceAt;
+      if (quiet < wait - 5) {
+        this.judgeTimer = setTimeout(tick, wait - quiet);
+        this.judgeTimer.unref?.();
+        return;
+      }
+      this.startEarlySearch();
+      void this.judgeTurn();
+    };
+    this.judgeTimer = setTimeout(tick, wait);
+    this.judgeTimer.unref?.();
+  }
+
+  /**
+   * The caller has paused after what sounds like a question for the records:
+   * search with the words heard so far, while recognition is still waiting to
+   * be sure the turn is over (0.8–1.5 s). On 17 Dec 2026 the search the line
+   * makes before asking the model (respond, PREFETCH) started only after that
+   * wait, and replies that needed one took 6.6 s of silence against 3.7 s.
+   * The result is used only if the caller's final words are the same question
+   * (sameQuestion); otherwise the line searches again, as before.
+   */
+  private startEarlySearch(): void {
+    if (!earlySearchEnabled() || !prefetchSearchEnabled() || this.outcome) return;
+    if (this.activeLanguage === 'ha' || this.inGreeting() || this.awaitingLanguage || this.responding) return;
+    if (this.earlySearchesThisTurn >= 3) return;
+    const words = [...this.heard, this.lastInterim].join(' ').replace(/\s+/g, ' ').trim();
+    if (!words || !asksForInformation(words) || words === this.earlySearch?.query) return;
+    this.earlySearchesThisTurn++;
+    this.earlySearch = { query: words, promise: this.deps.runTool('search-knowledge', { query: words }).catch(() => null), startedAt: this.now() };
+  }
+
+  /** The early search, if it was for the question the caller ended up asking; cleared either way. */
+  private takeEarlySearch(finalWords: string): { promise: Promise<any>; startedAt: number } | null {
+    const early = this.earlySearch;
+    this.earlySearch = null;
+    if (!early) return null;
+    if (!sameQuestion(early.query, finalWords)) {
+      this.deps.log('voice_local_early_search_unused');
+      return null;
+    }
+    return early;
+  }
+
+  /**
+   * Has the caller finished? Smart Turn's answer is kept for the turn's log
+   * line (voice_local_smart_turn). With LOCAL_VOICE_SMART_TURN=on, a sure
+   * "finished" asks recognition to finalise the words now; the turn then ends
+   * when they come back, through the same checks as any other end (a number
+   * being read out, a sentence that sounds unfinished). Never in Hausa, which
+   * the model does not know, nor while the line itself is talking.
+   */
+  private async judgeTurn(): Promise<void> {
+    const judge = this.deps.smartTurn;
+    if (!judge || this.judging || this.outcome) return;
+    if (this.activeLanguage === 'ha' || this.inGreeting() || this.responding || this.playQueue.length > 0) return;
+    if (this.voiceFramesSinceTurn < MIN_VOICE_FRAMES) return;
+    const pauseAt = this.lastVoiceAt;
+    if (pauseAt === this.judgedPause) return;
+    this.judgedPause = pauseAt;
+    const voiced = this.voiceFramesSinceTurn;
+    this.judging = true;
+    let p: number;
+    try {
+      p = await judge.judge(Buffer.concat(this.recentCaller));
+    } catch {
+      return;
+    } finally {
+      this.judging = false;
+    }
+    if (this.outcome) return;
+    this.turnJudgements.push({ p, at: this.now(), pauseAt, voiced });
+    if (this.smartMode !== 'on' || p < smartTurnThreshold()) return;
+    // They went on while it was judged, or the line is already answering.
+    if (this.lastVoiceAt !== pauseAt || this.responding || !this.stt?.finalize) return;
+    this.finalizeAsked = this.now();
+    this.stt.finalize();
+  }
+
+  /**
+   * One line per caller turn Smart Turn judged: how sure it was at the last
+   * pause, how often it called a pause finished when the caller went on (each
+   * one a caller it would have cut off), and how much sooner it could have
+   * answered than the line did. No words of the caller's.
+   */
+  private logSmartTurn(signal: TurnEndSignal | null, voiced: number): void {
+    const js = this.turnJudgements;
+    this.turnJudgements = [];
+    this.finalizeAsked = 0;
+    if (!js.length) return;
+    const thr = smartTurnThreshold();
+    const last = js[js.length - 1];
+    const lastHeld = voiced - last.voiced < WENT_ON_FRAMES;
+    this.deps.log('voice_local_smart_turn', {
+      mode: this.smartMode,
+      ended_by: signal?.by ?? null,
+      checks: js.length,
+      false_finish: js.filter((j) => j.p >= thr && voiced - j.voiced >= WENT_ON_FRAMES).length,
+      last_p: Math.round(last.p * 100) / 100,
+      judged_ms: last.at - last.pauseAt,
+      saved_ms: last.p >= thr && lastHeld ? Math.max(0, this.now() - last.at) : null,
+      language: this.activeLanguage,
+    });
   }
 
   /**
@@ -941,7 +1104,7 @@ export class VoiceSession {
    * is not the end (the ElevenLabs line had spellingPatience for this): the
    * turn is held until they have been quiet for spellingPatienceMs().
    */
-  private turnEnded(signal: { by: 'speech_final' | 'utterance_end'; silenceMs?: number }): void {
+  private turnEnded(signal: TurnEndSignal): void {
     this.endSignal = signal;
     const heard = this.heard.join(' ');
     const wait = spellingPatienceMs();
@@ -1006,11 +1169,18 @@ export class VoiceSession {
     if (requireVoiceForWords() && this.callerFrames >= MIN_AUDIO_FRAMES_TO_JUDGE && voiced < MIN_VOICE_FRAMES) {
       this.heard = [];
       this.turnAudio = [];
+      this.turnJudgements = [];
+      this.lastInterim = '';
+      this.earlySearch = null;
+      this.earlySearchesThisTurn = 0;
       this.deps.log('voice_local_words_without_voice', { words: said.split(/\s+/).length, voiced_ms: voiced * FRAME_MS });
       return;
     }
     this.committedBy = signal;
+    this.logSmartTurn(signal, voiced);
     this.heard = [];
+    this.lastInterim = '';
+    this.earlySearchesThisTurn = 0;
     this.nudges = 0;
     if (this.inGreeting()) {
       // Before the opening has asked its question. Answered now, "Good." (from
@@ -1565,9 +1735,12 @@ export class VoiceSession {
       this.pendingPrefetch = null;
       if (!searched && prefetchSearchEnabled() && this.messages[this.messages.length - 1]?.role === 'user') {
         const words = lastCallerWords(this.messages);
+        const early = this.takeEarlySearch(words);
         if (asksForInformation(words)) {
           const started = this.now();
-          const prefetchPromise = this.deps.runTool('search-knowledge', { query: words }).catch(() => null);
+          // Started at the caller's pause (startEarlySearch) when it was for these words: often done already.
+          const prefetchPromise = early ? early.promise : this.deps.runTool('search-knowledge', { query: words }).catch(() => null);
+          const earlyMs = early ? started - early.startedAt : undefined;
           const TIMED_OUT = Symbol('prefetch_timeout');
           const raced: any = await Promise.race([
             prefetchPromise,
@@ -1576,11 +1749,11 @@ export class VoiceSession {
           if (abort.signal.aborted || this.outcome) return;
           if (raced === TIMED_OUT) {
             this.pendingPrefetch = { query: words, promise: prefetchPromise };
-            this.deps.log('voice_local_prefetched_search', { ms: this.now() - started, found: false, timedOut: true });
+            this.deps.log('voice_local_prefetched_search', { ms: this.now() - started, found: false, timedOut: true, ...(early ? { early: true, early_ms: earlyMs } : {}) });
           } else {
             const result = raced;
             const found = !!result && result.ok !== false && result?.data?.found !== false && String(result?.speak ?? '').trim() !== '';
-            this.deps.log('voice_local_prefetched_search', { ms: this.now() - started, found });
+            this.deps.log('voice_local_prefetched_search', { ms: this.now() - started, found, ...(early ? { early: true, early_ms: earlyMs } : {}) });
             if (found) {
               const content = JSON.stringify({ ...result, howToSpeakIt: knowledgeGuidance(result, { prefetched: true }) }).slice(0, 12_000);
               this.messages.push({ role: 'user', content: `${PREFETCHED_SEARCH_NOTE}\n${content}` });
@@ -2986,6 +3159,26 @@ export function prefetchMatchesToolQuery(prefetchQuery: string, toolQuery: strin
   for (const w of b) if (a.has(w)) shared++;
   return shared >= Math.max(1, Math.ceil(b.length * 0.5));
 }
+/** LOCAL_VOICE_EARLY_SEARCH=0 starts the line's own search only once the turn has ended, as before 17 Dec 2026. */
+export function earlySearchEnabled(): boolean {
+  return !/^(0|off|false|no)$/i.test(process.env.LOCAL_VOICE_EARLY_SEARCH?.trim() ?? '');
+}
+
+/**
+ * Whether the words a search was started with at the caller's pause are the
+ * question they finally asked: every word of three letters or more in the
+ * final words was in the early ones, and the early ones had at most two more.
+ * Strict on purpose: a miss only costs the search being made again.
+ */
+export function sameQuestion(early: string, final: string): boolean {
+  const words = (t: string) => t.toLowerCase().replace(/[^\p{L}\p{N}\s]+/gu, ' ').split(/\s+/).filter((w) => w.length >= 3);
+  const a = words(early);
+  const b = words(final);
+  if (!a.length || !b.length) return false;
+  const have = new Set(a);
+  return b.every((w) => have.has(w)) && a.length <= b.length + 2;
+}
+
 /** LOCAL_VOICE_PREFETCH_SEARCH=0 turns the line's own search off. */
 export function prefetchSearchEnabled(): boolean {
   return !/^(0|off|false|no)$/i.test(process.env.LOCAL_VOICE_PREFETCH_SEARCH?.trim() ?? '');
