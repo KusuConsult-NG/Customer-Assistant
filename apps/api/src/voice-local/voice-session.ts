@@ -601,6 +601,12 @@ export class VoiceSession {
   private turnAudio: Buffer[] = [];
   private transcribing = false;
   private sttAbort: AbortController | null = null;
+  /**
+   * Aborted when the call ends. The opening's clips are all requested at
+   * once; a caller who hangs up during the opening left the rest of them,
+   * and their retries, holding Spitch slots that the next callers waited for.
+   */
+  private readonly callAbort = new AbortController();
   private finishing: Promise<void> | null = null;
   private resolveDone!: () => void;
   readonly done = new Promise<void>((r) => (this.resolveDone = r));
@@ -739,7 +745,8 @@ export class VoiceSession {
         } else {
           const parts = back.general ? welcomeClipsFor(this.activeLanguage) : clipSentences(back.text);
           for (let i = 0; i < parts.length; i++) {
-            const r = await this.activeVoice().speak(pronounced(parts[i], undefined, this.activeLanguage), { personal: this.setup.personal });
+            if (this.outcome) break;
+            const r = await this.activeVoice().speak(pronounced(parts[i], undefined, this.activeLanguage), { personal: this.setup.personal, signal: this.callAbort.signal });
             if (this.outcome) break;
             if (i > 0) this.enqueue(silence(this.sentenceGapMs()));
             this.enqueue(forPlayback(r.audio));
@@ -747,8 +754,11 @@ export class VoiceSession {
         }
       }
     } catch (err: any) {
+      // A call that ended during the opening is not a failed opening.
+      if (this.outcome) return;
       return this.fail(`opening: ${err?.message ?? err}`);
     }
+    if (this.outcome) return;
     // Fillers are only useful if they are instant, so they are only ever
     // PLAYED from disk. The prerender puts them all there; one still missing
     // is made here, ONE per call, so a fresh server does not queue a dozen
@@ -2200,25 +2210,28 @@ export class VoiceSession {
 
     // Kick off synthesis for all spoken segments in parallel, then enqueue in order.
     const openingStarted = this.now();
+    const signal = this.callAbort.signal;
     const tasks = expanded.map((seg) => {
       if (seg.kind === 'break') return { seg, promise: null as Promise<Buffer> | null };
       const voice = seg.kind === 'governor' && this.deps.governorVoice ? this.deps.governorVoice : this.deps.assistantVoice;
       const promise = (async () => {
         try {
-          const r = await voice.speak(seg.text, { personal: this.setup.personal, alwaysCache: seg.kind === 'governor' });
+          const r = await voice.speak(seg.text, { personal: this.setup.personal, alwaysCache: seg.kind === 'governor', signal });
           // How long each part of the opening took, and whether it came from
           // disk: the first thing to read when a caller reports silence.
           this.deps.log('voice_local_opening_part', { part: seg.kind, cached: r.cached, ms: this.now() - openingStarted, chars: seg.text.length });
           return r.audio;
         } catch (err) {
+          // The caller has gone: no fallback voice and no retry.
+          if (signal.aborted) throw err;
           if (voice === this.deps.governorVoice) {
             this.deps.log('voice_local_governor_unavailable', { error: (err as Error).message });
-            return (await this.deps.assistantVoice.speak(seg.text, { personal: this.setup.personal })).audio;
+            return (await this.deps.assistantVoice.speak(seg.text, { personal: this.setup.personal, signal })).audio;
           }
           // Once more before handing the caller to the backup agent: a slow
           // first render (a new speed, a cold cache) is not a dead provider.
           this.deps.log('voice_local_opening_retry', { error: (err as Error).message, chars: seg.text.length });
-          return (await voice.speak(seg.text, { personal: this.setup.personal })).audio;
+          return (await voice.speak(seg.text, { personal: this.setup.personal, signal })).audio;
         }
       })();
       // Attach a no-op catch so an earlier segment throwing doesn't cause an unhandled rejection.
@@ -2324,6 +2337,7 @@ export class VoiceSession {
     if (this.finishing) return this.finishing;
     this.outcome = outcome;
     this.finishing = (async () => {
+      this.callAbort.abort();
       this.turnAbort?.abort();
       this.sttAbort?.abort();
       this.turnAudio = [];
