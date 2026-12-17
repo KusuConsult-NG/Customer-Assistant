@@ -541,13 +541,65 @@ async function* streamChatCompletions(
 }
 
 /**
- * One streamed Responses API request (gpt-6.x). As streamChat: text deltas
+ * A reply from the Responses API (gpt-6.x). When OpenAI fails the reply
+ * because it is overloaded or broke on its side (`server_is_overloaded`,
+ * `server_error`) before anything of it has come back, it is asked once more
+ * after 300 ms (log `voice_local_llm_busy_retry`, 17 Dec 2026): before this
+ * the caller went to the backup line on the first such failure. Never asked
+ * again once any text or tool call has been yielded, since the caller may have
+ * heard part of it, and never more than once, so a real outage still fails
+ * over quickly. The idle timeout in streamChat still bounds the whole reply.
+ *
+ * Each try is one streamed request. As streamChat: text deltas
  * are yielded as they arrive; function calls are yielded once, complete (from
  * `response.output_item.done`, so incomplete arguments never leave here).
  * Reasoning is never yielded: it only rides along, encrypted, on the first
  * call's extra_content so the next request can echo it back.
  */
 async function* streamResponses(
+  model: string,
+  apiKey: string,
+  messages: ChatMessage[],
+  tools: OpenAiTool[],
+  signal: AbortSignal,
+  fetchImpl: typeof fetch,
+  onUsage?: OnUsage,
+): AsyncGenerator<LlmEvent> {
+  for (let attempt = 0; ; attempt++) {
+    let yielded = false;
+    try {
+      for await (const ev of streamResponsesOnce(model, apiKey, messages, tools, signal, fetchImpl, onUsage)) {
+        yielded = true;
+        yield ev;
+      }
+      return;
+    } catch (err) {
+      if (yielded || attempt >= 1 || signal.aborted || !(err instanceof ProviderBusyError)) throw err;
+      // eslint-disable-next-line no-console
+      console.warn(`voice_local_llm_busy_retry model=${model} code=${err.code}`);
+      await waitAbortable(OVERLOAD_RETRY_WAIT_MS, signal);
+      if (signal.aborted) throw err;
+    }
+  }
+}
+
+/** Codes OpenAI sends in a failed stream when the fault is on its side, and asking again may well succeed. */
+const PROVIDER_BUSY_CODES = new Set(['server_is_overloaded', 'server_error']);
+const OVERLOAD_RETRY_WAIT_MS = 300;
+
+/** A reply the provider gave up on before sending any of it, because it was overloaded or failed on its side. */
+export class ProviderBusyError extends Error {
+  constructor(readonly code: string, message: string) {
+    super(message);
+  }
+}
+
+/**
+ * One streamed Responses API request, as streamResponses describes. A
+ * `response.failed` with an overload or server-error code is thrown as
+ * ProviderBusyError, so streamResponses can ask once more.
+ */
+async function* streamResponsesOnce(
   model: string,
   apiKey: string,
   messages: ChatMessage[],
@@ -640,7 +692,9 @@ async function* streamResponses(
         case 'response.failed':
         case 'error': {
           const err = ev.response?.error ?? ev.error ?? {};
-          throw new Error(`Language model failed mid-reply (${err.code ?? 'error'}) ${String(err.message ?? '').slice(0, 200)}`);
+          const message = `Language model failed mid-reply (${err.code ?? 'error'}) ${String(err.message ?? '').slice(0, 200)}`;
+          if (PROVIDER_BUSY_CODES.has(String(err.code ?? ''))) throw new ProviderBusyError(String(err.code), message);
+          throw new Error(message);
         }
         default:
           break;
