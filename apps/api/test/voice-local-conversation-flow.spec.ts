@@ -369,6 +369,7 @@ describe('a report is registered only after a clear yes', () => {
 
   it('may open with the script\'s own short acknowledgements (ready on disk), varied, and not when the caller asked something', () => {
     expect(local).toMatch(/"Okay, thank you\.", "Thank you for that information\." or "Thank you for confirming that\."/);
+    expect(local).toMatch(/WITHOUT the caller's name/);
     expect(local).toMatch(/Vary them and never use the same one twice in a row/);
     expect(local).toMatch(/When the caller has asked you something, is upset, or is reporting an emergency, answer them directly instead/);
     // Each is a pre-rendered script line, so it plays from disk.

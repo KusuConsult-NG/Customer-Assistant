@@ -591,11 +591,13 @@ export class SpitchTts implements SpeechEngine {
       const format = process.env.SPITCH_TTS_FORMAT?.trim().toLowerCase() === 'wav' ? 'wav' : 'pcm_s16le';
       for (let tries = 0; tries < 3; tries++) {
         sentAt = Date.now();
+        const retain = process.env.SPITCH_DATA_RETENTION?.trim().toLowerCase() === 'true';
         const res = await fetch(`${this.baseUrl}/v1/speech`, {
           method: 'POST',
           headers: {
             Authorization: `Bearer ${this.opts.key}`,
             'Content-Type': 'application/json',
+            ...(retain ? {} : { 'X-Data-Retention': 'false' }),
           },
           body: JSON.stringify({
             text: clean,

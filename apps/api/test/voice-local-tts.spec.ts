@@ -759,4 +759,28 @@ describe('voice-local TTS providers & PCM downsampling', () => {
       (global as any).fetch = realFetch;
     }
   });
+
+  it('sends X-Data-Retention: false by default to skip server-side audio storage unless SPITCH_DATA_RETENTION=true', async () => {
+    const realFetch = global.fetch;
+    const saved = process.env.SPITCH_DATA_RETENTION;
+    const seenHeaders: Array<Record<string, string>> = [];
+    const wav = wavFile(Buffer.alloc(480), 1, 24000);
+    (global as any).fetch = async (_url: string, init: { headers?: Record<string, string> }) => {
+      seenHeaders.push(init?.headers ?? {});
+      return new Response(new Uint8Array(wav), { status: 200 });
+    };
+    try {
+      delete process.env.SPITCH_DATA_RETENTION;
+      await new SpitchTts({ key: 'k' }).synthesize('Thank you for confirming that.');
+      expect(seenHeaders[0]['X-Data-Retention']).toBe('false');
+
+      process.env.SPITCH_DATA_RETENTION = 'true';
+      await new SpitchTts({ key: 'k' }).synthesize('Thank you for confirming that.');
+      expect(seenHeaders[1]['X-Data-Retention']).toBeUndefined();
+    } finally {
+      (global as any).fetch = realFetch;
+      if (saved === undefined) delete process.env.SPITCH_DATA_RETENTION;
+      else process.env.SPITCH_DATA_RETENTION = saved;
+    }
+  });
 });

@@ -913,6 +913,8 @@ export class VoiceSession {
       this.lastInterim = text;
       this.interims++;
       this.lastWordsAt = this.now();
+      // Open the voice TCP/TLS connection while the caller is still speaking so the reply doesn't pay for it.
+      if (!this.inGreeting()) this.warmVoice('speech');
     }
     this.lastCallerSpeech = this.now();
     this.lastActivity = this.now();
@@ -1417,10 +1419,15 @@ export class VoiceSession {
       if (switching) await switching;
       return;
     }
+    this.warmVoice('turn');
     try {
       const parts = back && !back.general ? clipSentences(back.text) : lang === 'en' && this.setup.greetedByName ? clipSentences(welcome) : welcomeClipsFor(lang, this.setup.welcome);
-      for (let i = 0; i < parts.length; i++) {
-        const r = await this.activeVoice().speak(pronounced(parts[i], undefined, lang), { personal: this.setup.personal });
+      const pending = parts.map((p, i) =>
+        this.activeVoice().speak(pronounced(p, undefined, lang), { personal: this.setup.personal, urgent: i === 0 }),
+      );
+      for (const p of pending) p.catch(() => undefined);
+      for (let i = 0; i < pending.length; i++) {
+        const r = await pending[i];
         if (this.outcome) break;
         if (i > 0) this.enqueue(silence(this.sentenceGapMs()));
         this.enqueue(forPlayback(r.audio));
@@ -1555,7 +1562,7 @@ export class VoiceSession {
   }
 
   /** Warm the active voice's connection; the result is logged, never awaited. */
-  private warmVoice(when: 'turn' | 'tools'): void {
+  private warmVoice(when: 'turn' | 'tools' | 'speech'): void {
     const voice = this.activeVoice() as Partial<CachedSpeech>;
     if (typeof voice.warm !== 'function') return;
     void voice
