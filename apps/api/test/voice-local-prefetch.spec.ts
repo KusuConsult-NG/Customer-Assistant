@@ -65,7 +65,7 @@ describe('the line searches before the model answers a question', () => {
       'Wetin be the PLASCHEMA fee?',
     ])
       expect({ q, asks: asksForInformation(q) }).toEqual({ q, asks: true });
-    for (const q of ['Hello?', 'Can you hear me?', 'My road is broken.', 'Jos North.', 'Yes.'])
+    for (const q of ['Hello?', 'Can you hear me?', 'Why did you say thank you? That helps.', 'No. But why do you want to end the call when we are not done?', 'My road is broken.', 'Jos North.', 'Yes.'])
       expect({ q, asks: asksForInformation(q) }).toEqual({ q, asks: false });
     expect(KNOWLEDGE_RULE).toContain('unless the line has just given you its result for this question in a note');
   });

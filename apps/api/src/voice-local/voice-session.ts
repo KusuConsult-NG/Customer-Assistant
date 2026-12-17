@@ -1316,7 +1316,7 @@ export class VoiceSession {
     if (isDistress(callerWords)) return;
     // A caller asking for information hears a lookup line if the answer is not ready (owner, 15 Dec 2026, replacing
     // the 10 Dec "no filler on an enquiry"); a caller answering the agent's question hears a thank-you (2 Dec 2026).
-    if (isCallerEnquiry(callerWords)) {
+    if (isCallerEnquiry(callerWords) || asksForInformation(callerWords)) {
       if (!lookupLinesEnabled()) return;
       this.ackTimer = setTimeout(() => {
         this.ackTimer = null;
@@ -3196,7 +3196,7 @@ export function nameReadBack(name: string, agentSaid: string): boolean {
  * conversation check of 1 Dec 2026 showed gpt-4.1 searching for both.
  */
 const ABOUT_ASSISTANT =
-  /\b(are you|am i (talking|speaking) (to|with)|is this|is that)\s+(a |an )?(real |live )?(human( being)?|person|robot|machine|computer|bot|ai|artificial intelligence)\b|\bor (a |an )?(robot|machine|bot|ai)\s*\??\s*$/i;
+  /\b(are you|am i (talking|speaking) (to|with)|is this|is that)\s+(a |an )?(real |live )?(human( being)?|person|robot|machine|computer|bot|ai|artificial intelligence)\b|\bor (a |an )?(robot|machine|bot|ai)\s*\??\s*$|\bwhy\s+(?:did|do|are|would)\s+you\s+(?:say|ask|thank|tell|mention|want\s+to\s+end|end|cut|hang)\b/i;
 /** Words that carry no topic: a query made only of these ("What's she?", "Who is it?") is a garbled fragment. */
 const FRAGMENT_WORDS = new Set(
   "what what's whats who who's whos where where's is it it's this that she he her him they them i i'm im am are you er uh um eh hmm the a".split(' '),
