@@ -132,11 +132,14 @@ model_check() {
 # 2026 the disk was 86% full; nameless old images held 13.85 GB and the build
 # cache 48 GB, and nothing ever removed them. The running images and the
 # :previous ones rollback.sh uses are named, and `prune` never touches a named
-# image; the last DEPLOY_CACHE_KEEP_HOURS (168, a week) of build cache stay, so
-# the next build is still fast. A failure here never fails the deploy.
+# image; the last DEPLOY_CACHE_KEEP_HOURS (24) of build cache stay, so the next
+# build is still fast. `-a` is needed: without it `builder prune` removes only
+# cache no build refers to, and on 17 Dec 2026 a week of frequent deploys had
+# left 56 GB of build cache that a one-week, no-`-a` prune removed none of.
+# A failure here never fails the deploy.
 prune_old_builds() {
   docker image prune -f > /dev/null 2>&1 || true
-  docker builder prune -f --filter "until=${DEPLOY_CACHE_KEEP_HOURS:-168}h" 2>/dev/null | tail -1 || true
+  docker builder prune -af --filter "until=${DEPLOY_CACHE_KEEP_HOURS:-24}h" 2>/dev/null | tail -1 || true
 }
 
 # The call-replay gate (owner-approved, 2 Dec 2026): recorded calls listed in
