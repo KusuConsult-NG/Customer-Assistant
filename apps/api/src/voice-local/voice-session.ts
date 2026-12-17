@@ -1659,15 +1659,37 @@ export class VoiceSession {
         this.turnStreamDone = false;
         this.turnPendingSynths = 0;
         this.clearPrebuffer();
+        // Each request to the model, timed: how long it took to answer at all,
+        // to say its first words, and to ask for a tool. Shows which replies wait
+        // on a second request, and whether the model saves before it speaks.
+        const roundStarted = this.now();
+        let roundFirstEvent = 0;
+        let roundFirstText = 0;
+        let roundToolsAt = 0;
         for await (const ev of this.deps.llm(this.messages, this.deps.tools, abort.signal, (u) => this.addUsage(u))) {
           if (abort.signal.aborted) break;
+          if (!roundFirstEvent) roundFirstEvent = this.now();
           if (ev.type === 'text') {
             if (!this.turnFirstText && this.turnStartedAt) this.turnFirstText = this.now();
+            if (!roundFirstText) roundFirstText = this.now();
             text += ev.delta;
             for (const s of splitter.push(ev.delta)) emit(s);
           } else {
+            if (!roundToolsAt) roundToolsAt = this.now();
             calls = ev.calls;
           }
+        }
+        if (!abort.signal.aborted) {
+          const since = (t: number) => (t ? t - roundStarted : null);
+          this.deps.log('voice_local_model_round', {
+            round,
+            first_event_ms: since(roundFirstEvent),
+            first_text_ms: since(roundFirstText),
+            tools_ms: since(roundToolsAt),
+            end_ms: this.now() - roundStarted,
+            text_chars: text.length,
+            tools: calls.map((c) => c.function.name),
+          });
         }
         const rest = splitter.flush();
         if (rest && !abort.signal.aborted) emit(rest);

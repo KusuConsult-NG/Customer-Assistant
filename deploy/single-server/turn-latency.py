@@ -14,12 +14,19 @@ import json, re, sys
 from collections import defaultdict
 
 ANSI = re.compile(r"\x1b\[[0-9;]*m")
-LINE = re.compile(r"(voice_local_(?:turn|tool|prefetched_search)) uuid=(\S+) (\{.*\})\s*$")
+LINE = re.compile(r"(voice_local_(?:turn|tool|prefetched_search|model_round)) uuid=(\S+) (\{.*\})\s*$")
+SKIPPED = re.compile(r"voice_local_second_trip_skipped uuid=")
 
 turns = []
+rounds = []
+skipped = 0
 pending = defaultdict(lambda: {"tools": [], "prefetch": None})
 for raw in sys.stdin:
-    m = LINE.search(ANSI.sub("", raw))
+    clean = ANSI.sub("", raw)
+    if SKIPPED.search(clean):
+        skipped += 1
+        continue
+    m = LINE.search(clean)
     if not m:
         continue
     event, uuid, body = m.groups()
@@ -28,7 +35,9 @@ for raw in sys.stdin:
     except ValueError:
         continue
     p = pending[uuid]
-    if event == "voice_local_tool":
+    if event == "voice_local_model_round":
+        rounds.append(d)
+    elif event == "voice_local_tool":
         p["tools"].append(d)
     elif event == "voice_local_prefetched_search":
         p["prefetch"] = d
@@ -106,3 +115,27 @@ if tools:
 per_reply = [len(t["_tools"]) for t in turns if t["_tools"]]
 if per_reply:
     print(f"  tool calls per reply that used tools: median={pct(per_reply, .5)} max={max(per_reply)}")
+
+if rounds:
+    print(f"\n== Requests to the model (voice_local_model_round, from 17 Dec 2026 releases): {len(rounds)}")
+    by = defaultdict(list)
+    for r in rounds:
+        by[min(r.get("round", 0), 2)].append(r)
+    for i in sorted(by):
+        rs = by[i]
+        label = "first request of a reply" if i == 0 else ("second request" if i == 1 else "third or later")
+        print(f"  {label}: {len(rs)}")
+        print(row("    answered at all (first_event_ms)", [r.get("first_event_ms") for r in rs]))
+        print(row("    first words (first_text_ms)", [r.get("first_text_ms") for r in rs]))
+        print(row("    whole request (end_ms)", [r.get("end_ms") for r in rs]))
+    first = by.get(0, [])
+    with_tools = [r for r in first if r.get("tools")]
+    if with_tools:
+        silent = [r for r in with_tools if not r.get("text_chars")]
+        before = [r for r in with_tools if r.get("text_chars") and r.get("first_text_ms") is not None
+                  and (r.get("tools_ms") is None or r["first_text_ms"] <= r["tools_ms"])]
+        only_profile = [r for r in with_tools if set(r["tools"]) == {"update-caller-profile"}]
+        print(f"  first requests that called a tool: {len(with_tools)}; said nothing and only called tools: {len(silent)}; "
+              f"spoke before the tool: {len(before)}; only saved the profile: {len(only_profile)} "
+              f"(of which silent: {len([r for r in only_profile if not r.get('text_chars')])})")
+    print(f"  second request skipped (spoke and saved in one): {skipped}")

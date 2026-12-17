@@ -5,6 +5,7 @@
 // This resolves the file from the repo root rather than process.cwd(), which
 // is not the root under `turbo run dev`. Must stay the first import.
 import './config/load-env';
+import { installHttpKeepAlive } from './config/http-keep-alive';
 import { NestFactory } from '@nestjs/core';
 import { ValidationPipe, Logger } from '@nestjs/common';
 import { NestExpressApplication } from '@nestjs/platform-express';
@@ -24,6 +25,11 @@ async function bootstrap() {
   // validateEnvironment() calls process.exit(1) with a clear error message.
   // This ensures the server never starts in a misconfigured state.
   validateEnvironment();
+
+  // ── 1-. Keep outgoing HTTPS connections open between a caller's turns ─────
+  // A new connection to OpenAI or Spitch cost 0.45–0.77 s from the server;
+  // Node's fetch closed them after 4 s idle. See http-keep-alive.ts.
+  installHttpKeepAlive();
 
   const logger = new Logger('CustomerCareAgent');
 
