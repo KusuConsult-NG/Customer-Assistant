@@ -38,7 +38,7 @@ import { assistantGenderFromEnv, assistantTtsFromEnv, CachedSpeech, ElevenLabsTt
 import { TtsCache } from './tts-cache';
 import { clipCheckFromEnv } from './speech-check';
 import { WELCOME_DEFAULT } from '../agent-tools/caller-profile';
-import { LANGUAGE_QUESTION } from './call-setup';
+import { LANGUAGE_QUESTION, returningGreeting, SHORT_RECORDING_NOTICE } from './call-setup';
 import { pronounced } from './pronounce';
 import { hausaWelcomeRecording } from './hausa-welcome';
 import { CHECK_IN_LINES, FOLLOW_UP_LINES, REPEAT_LINES } from './fillers';
@@ -114,6 +114,9 @@ export function assistantStaticLines(org: AgentOrganization): string[] {
       ...shared,
       WELCOME_DEFAULT,
       LANGUAGE_QUESTION,
+      // A returning caller's opening (17 Dec 2026): its fixed sentences; the one with their name is made live.
+      returningGreeting(org),
+      SHORT_RECORDING_NOTICE,
       ...welcomeClipsFor('pcm'),
       ...clipSentences(farewellFor('pcm')),
       ...ALL_FILLERS,

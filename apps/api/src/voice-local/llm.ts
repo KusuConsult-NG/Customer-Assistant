@@ -272,6 +272,29 @@ export function prepareGeminiMessages(messages: ChatMessage[]): ChatMessage[] {
 
 const TRANSIENT_LLM_STATUSES = new Set([500, 502, 503, 504]);
 
+/** The error fetch throws when the connection broke before any answer came: a reset, or a kept-alive connection the provider had closed. */
+export function isConnectionError(err: any): boolean {
+  const code = String(err?.cause?.code ?? err?.code ?? '');
+  return /^(ECONNRESET|EPIPE|UND_ERR_SOCKET|UND_ERR_CLOSED)$/.test(code);
+}
+
+/**
+ * One request, asked once more on a fresh connection when the connection
+ * broke before anything came back. Connections are now kept open between a
+ * caller's turns (config/http-keep-alive.ts); one the provider closed while
+ * idle fails at once, and failing the call over for that would be wrong.
+ */
+export async function withReconnect(doFetch: () => Promise<Response>, signal: AbortSignal, model: string): Promise<Response> {
+  try {
+    return await doFetch();
+  } catch (err) {
+    if (signal.aborted || !isConnectionError(err)) throw err;
+    // eslint-disable-next-line no-console
+    console.warn(`voice_local_llm_reconnect model=${model} code=${String((err as any)?.cause?.code ?? (err as any)?.code)}`);
+    return doFetch();
+  }
+}
+
 function waitAbortable(ms: number, signal: AbortSignal): Promise<void> {
   if (signal.aborted) return Promise.resolve();
   return new Promise((resolve) => {
@@ -439,7 +462,7 @@ async function* streamChatCompletions(
       body,
       signal,
     });
-  let res = await doFetch();
+  let res = await withReconnect(doFetch, signal, model);
   // One fast retry before failing over to the backup line: on a transient
   // 5xx/503, and, for Gemini, on a 400 INVALID_ARGUMENT. On 29 Nov 2026 the
   // deploy's model check saw Gemini refuse a Pidgin call with "Request contains
@@ -541,7 +564,7 @@ async function* streamResponses(
       body,
       signal,
     });
-  let res = await doFetch();
+  let res = await withReconnect(doFetch, signal, model);
   if (!res.ok && !signal.aborted) {
     const status = res.status;
     const text = await res.text().catch(() => '');

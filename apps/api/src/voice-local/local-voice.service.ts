@@ -26,7 +26,7 @@ import { organizationForDialledNumber } from '../common/dialled-number';
 import { CALL_RECORDING_BUCKET, storageDriver, uploadObject } from '../common/object-storage';
 import { FRAME_BYTES, FrameReader, KIND, encodeFrame, uuidFromPayload } from './audiosocket';
 import { mulawBufferToSlin, warmResampler } from './pcm';
-import { askLanguageEnabled, callOpening, callSystemPrompt, callWelcome } from './call-setup';
+import { askLanguageEnabled, callOpening, callSystemPrompt, callWelcome, returningOpening, shortReturningOpeningEnabled } from './call-setup';
 import { genderFrom } from './voice-gender';
 import { streamChat, warmPromptCache, type OnUsage } from './llm';
 import { createSpitchHausaTranscriber, deepgramStt, spitchHausaSttEnabled, type SttFactory } from './stt';
@@ -433,7 +433,10 @@ export class LocalVoiceService implements OnModuleInit, OnModuleDestroy {
     const callerGender = genderFrom((savedContact?.metadata as Record<string, unknown> | null)?.gender) ?? undefined;
     const askLanguage = askLanguageEnabled();
     const systemPrompt = callSystemPrompt(agentOrg, persona, vars, now);
-    const opening = callOpening(agentOrg, persona, vars, now, start.conversation_config_override?.agent.first_message, { askLanguage });
+    const welcome = callWelcome(agentOrg, persona, vars, now, start.conversation_config_override?.agent.first_message);
+    // A caller known by name is welcomed back first, in a short opening (owner, 17 Dec 2026); anyone else hears the full one.
+    const short = shortReturningOpeningEnabled() ? returningOpening(agentOrg, persona, welcome, { askLanguage }) : null;
+    const opening = short ?? callOpening(agentOrg, persona, vars, now, start.conversation_config_override?.agent.first_message, { askLanguage });
 
     const speechEngine = this.assistantEngine(persona.gender);
     if (!speechEngine) throw new Error('speech is not configured');
@@ -471,7 +474,8 @@ export class LocalVoiceService implements OnModuleInit, OnModuleDestroy {
         nameOnFile: vars.sip_callerstatus === 'returning' || vars.sip_callerstatus === 'partial',
         askLanguage,
         callerGender,
-        welcome: callWelcome(agentOrg, persona, vars, now, start.conversation_config_override?.agent.first_message),
+        welcome,
+        greetedByName: short !== null,
       },
     );
     this.live.add(session);
