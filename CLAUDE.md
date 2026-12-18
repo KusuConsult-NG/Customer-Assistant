@@ -10,7 +10,7 @@ Read and obey **`AGENTS.md`** in full before making any code, infrastructure, or
 - [ ] **No banned providers:** Never introduce Microsoft Azure, Africa's Talking, DigitalOcean, Render, or Supabase.
 - [ ] **Preserve production data & assets:** Never delete citizen records, recordings (`/data/files`), transcripts, tickets, the 200 Plateau State personas, 82 indexed documents (369 chunks), or 545 tracked projects.
 - [ ] **Protect voice invariants:**
-  - Keep the production 20-call ceiling (`MAX_CONCURRENT_CALLS=20` in `bridge.env` / `LOCAL_VOICE_MAX_CALLS=20` in `server.env`; code default `30` when unset).
+  - Keep the production call ceiling. Owner's decision, 18 Dec 2026: **5 calls at once** (`MAX_CONCURRENT_CALLS=5` in `bridge.env`) until the Spitch account is upgraded beyond Tier 1 (3 requests at once, 180 s of speech a minute), then back to 20. Callers beyond it wait in the bridge's waiting room (`QUEUE_MAX_CALLS`, `QUEUE_MAX_WAIT`) and are let in as a line frees. `LOCAL_VOICE_MAX_CALLS` in `server.env` stays 20, a backstop above the bridge's limit, so an admitted caller is never refused by the API and sent to ElevenLabs. Code default `30` when unset.
   - Keep Spitch punctuation stripping (no spoken `"full stop"` / `"comma"`).
   - Keep `SpitchTts` semaphore + circuit breaker (`spitchCircuitState()` fast-fail in `LocalVoiceService.register()`).
   - Never cache citizen PII in `tts-cache` (`isCacheable()`).
