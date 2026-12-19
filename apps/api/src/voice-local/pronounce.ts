@@ -95,6 +95,44 @@ export function pronunciationsFromEnv(raw = process.env.LOCAL_VOICE_PRONOUNCE ??
 const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 /**
+ * Web and email addresses as the voice should say them. Owner's choice, 19 Dec
+ * 2026: plateaustate.gov.ng is said "plateau state dot gov dot N G". Spitch was
+ * given the address as written and read ".ng" as a letter ("gov D"); its
+ * "Writing for speech" guide says to write the words the listener should hear
+ * and to space letters meant to be read one by one ("G R E").
+ * Only the voice's text changes; transcripts and records keep the address.
+ */
+const ADDRESS_TLDS = new Set(['ng', 'com', 'org', 'net', 'gov', 'edu', 'int', 'io', 'info', 'co', 'uk', 'africa']);
+const ADDRESS_RE =
+  /(?<![\p{L}\p{N}@./_-])(?:https?:\/\/)?(?:[\p{L}\p{N}_-]+(?:\.[\p{L}\p{N}_-]+)*@)?(?:[a-z0-9-]+\.)+([a-z]{2,6})(?![\p{L}\p{N}@_-]|\.[\p{L}\p{N}])/giu;
+
+/** One address in words: "info.budget@plateaustate.gov.ng" → "info dot budget at Platoe state dot gov dot N G". */
+export function spokenAddress(address: string, plateau = 'Plateau'): string {
+  const bare = address.replace(/^https?:\/\//i, '');
+  const at = bare.lastIndexOf('@');
+  const parts = at >= 0 ? [bare.slice(0, at), bare.slice(at + 1)] : [bare];
+  const label = (l: string, isTld: boolean) => {
+    const w = l.toLowerCase();
+    if (w === 'www') return 'W W W';
+    if (w === 'plateaustate') return `${plateau} state`;
+    // A two-letter country code is read letter by letter: "ng" → "N G".
+    if (isTld && /^[a-z]{2}$/.test(w)) return w.toUpperCase().split('').join(' ');
+    return l.replace(/[-_]/g, ' ');
+  };
+  const words = parts.map((part, i) => {
+    const labels = part.split('.');
+    const domain = i === parts.length - 1;
+    return labels.map((l, j) => label(l, domain && j === labels.length - 1)).join(' dot ');
+  });
+  return words.join(' at ');
+}
+
+/** `text` with each web or email address replaced by `say(address)`; other text untouched. */
+function replaceAddresses(text: string, say: (address: string) => string): string {
+  return text.replace(ADDRESS_RE, (m: string, tld: string) => (ADDRESS_TLDS.has(tld.toLowerCase()) ? say(m) : m));
+}
+
+/**
  * `text` with every listed word replaced by its spoken spelling.
  * In Hausa (`lang === 'ha'`):
  * - "Plateau State" and "Jihar Filato" → "Jihar-Filato", and "Plateau" → "Filato" (never English "Platoe")
@@ -111,7 +149,10 @@ export function pronounced(
   // Always expand abbreviated official titles before TTS so Spitch speaks them in full
   // ("Honourable", "Right Honourable", "Barrister", "Engineer", etc.) regardless of how
   // the knowledge base or model wrote them. Transcripts and stored records stay unchanged.
-  let out = text
+  // Addresses are set aside first, so no rule below (the Hausa "Plateau State"
+  // one, the respellings) changes a part of one, and put back in words at the end.
+  const addresses: string[] = [];
+  let out = replaceAddresses(text, (a) => `\u0000${addresses.push(a) - 1}\u0000`)
     .replace(/(?<![\p{L}\p{N}'])Rt\.?\s+Hon\.?(?![\p{L}\p{N}'])/giu, 'Right Honourable')
     .replace(/(?<![\p{L}\p{N}'])Hon\.(?![\p{L}\p{N}'])/giu, 'Honourable')
     .replace(/(?<![\p{L}\p{N}'])Hon(?=\s+[A-Z])/gu, 'Honourable')
@@ -142,6 +183,11 @@ export function pronounced(
     if (!p.written.trim() || !p.say.trim()) continue;
     if (lang === 'ha' && p.written.trim().toLowerCase() === 'plateau') continue;
     out = out.replace(new RegExp(`(?<![\\p{L}\\p{N}'])${escape(p.written)}(?![\\p{L}\\p{N}'])`, 'giu'), p.say);
+  }
+  if (addresses.length) {
+    // "Plateau" in an address is said the way the owner confirmed it ("Platoe"), in every language.
+    const plateau = table.find((p) => p.written.trim().toLowerCase() === 'plateau')?.say.trim() || 'Plateau';
+    out = out.replace(/\u0000(\d+)\u0000/g, (_m, i: string) => spokenAddress(addresses[Number(i)], plateau));
   }
   return out;
 }
