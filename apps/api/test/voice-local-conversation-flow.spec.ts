@@ -48,6 +48,10 @@ import {
   unconfirmedReport,
   VoiceSession,
 } from '../src/voice-local/voice-session';
+
+// These tests cover the thank-you filler's behaviour when it is on; it is off by default since 19 Dec 2026
+// (thanksFillerOn). The default is tested in voice-local.spec.ts.
+process.env.LOCAL_VOICE_THANKS_FILLER = 'on';
 // eslint-disable-next-line @typescript-eslint/no-var-requires
 const state = require('../../../scripts/update-state-info-center.js');
 

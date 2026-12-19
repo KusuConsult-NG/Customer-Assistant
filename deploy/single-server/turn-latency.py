@@ -16,6 +16,8 @@ from collections import defaultdict
 ANSI = re.compile(r"\x1b\[[0-9;]*m")
 LINE = re.compile(r"(voice_local_(?:turn|tool|prefetched_search|model_round|smart_turn)) uuid=(\S+) (\{.*\})\s*$")
 SKIPPED = re.compile(r"voice_local_second_trip_skipped uuid=")
+# The caller carried on after the line ended their turn (19 Dec 2026: about 30 in one call).
+WENT_ON = re.compile(r"voice_local_(continuation|barge_in) uuid=(\S+)")
 UNUSED = re.compile(r"voice_local_early_search_unused uuid=")
 
 turns = []
@@ -24,8 +26,18 @@ smart = []
 skipped = 0
 early_unused = 0
 pending = defaultdict(lambda: {"tools": [], "prefetch": None})
+# Per call, the last Smart Turn verdict not yet followed by anything: a continuation right after it
+# means the line ended a turn the caller had not finished.
+last_judged = {}
+early_ends = []
 for raw in sys.stdin:
     clean = ANSI.sub("", raw)
+    w = WENT_ON.search(clean)
+    if w:
+        d = last_judged.pop(w.group(2), None)
+        if d is not None and w.group(1) == "continuation":
+            early_ends.append(d)
+        continue
     if SKIPPED.search(clean):
         skipped += 1
         continue
@@ -45,11 +57,14 @@ for raw in sys.stdin:
         rounds.append(d)
     elif event == "voice_local_smart_turn":
         smart.append(d)
+        last_judged[uuid] = d
     elif event == "voice_local_tool":
         p["tools"].append(d)
     elif event == "voice_local_prefetched_search":
         p["prefetch"] = d
     else:
+        if event == "voice_local_turn":
+            last_judged.pop(uuid, None)
         d["_tools"], d["_prefetch"] = p["tools"], p["prefetch"]
         pending[uuid] = {"tools": [], "prefetch": None}
         turns.append(d)
@@ -172,3 +187,12 @@ if smart:
     for k, xs in sorted(by.items(), key=lambda kv: -len(kv[1])):
         xs2 = [x for x in xs if x is not None]
         print(row(f"    turns recognition ended by {k} ({len(xs)}), saved_ms", xs2))
+
+if early_ends:
+    thr = 0.85
+    held = [d for d in early_ends if isinstance(d.get("last_p"), (int, float)) and d["last_p"] < thr]
+    print(f"\n== Turns the line ended too early (the caller carried on before the reply was heard): {len(early_ends)}")
+    print(f"  Smart Turn said 'not finished' (last_p below {thr}) on {len(held)} of them: it would have waited.")
+    ps = sorted(d["last_p"] for d in early_ends if isinstance(d.get("last_p"), (int, float)))
+    if ps:
+        print(f"  its last_p on those turns: median {ps[len(ps) // 2]:.2f}, lowest {ps[0]:.2f}, highest {ps[-1]:.2f}")

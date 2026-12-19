@@ -66,10 +66,43 @@ export const PLATEAU_ORG_WORDS: readonly string[] = ['Plateau', 'Jos', 'PLASCHEM
  * The ElevenLabs agent keeps the full list: its speech engine was not measured.
  */
 export function localLineRecognitionTerms(): string[] {
-  return [...new Set([...PLATEAU_LGAS, 'Caleb Mutfwang', 'Plateau', 'PLASCHEMA', 'SUBEB', 'SEMA', 'Hausa', 'Pidgin'])];
+  const lgas = lgaRecognitionTermsOn() ? PLATEAU_LGAS : [];
+  return [...new Set([...lgas, 'Caleb Mutfwang', 'Plateau', 'PLASCHEMA', 'SUBEB', 'SEMA', 'Hausa', 'Pidgin'])];
+}
+
+/**
+ * Whether the line's recognition is told to expect the 17 LGA names. On by
+ * default (26 Nov 2026 measurement). 19 Dec 2026, call fbea27ba: they were
+ * written into speech where nobody said them ("Yusuf Domshak" as "My name is
+ * Jos South", "I was" as "I'm calling from Bokkos"). LOCAL_VOICE_STT_LGA_TERMS=off
+ * stops it; compare both on a recording first: replay.js <slug> --hear <callSid>.
+ */
+export function lgaRecognitionTermsOn(): boolean {
+  return !/^(0|off|false|no)$/i.test(process.env.LOCAL_VOICE_STT_LGA_TERMS?.trim() ?? '');
 }
 
 /** Every place a caller may name: the 17 LGAs and the communities and wards above, once each. */
 export function plateauPlaceWords(): string[] {
   return [...new Set([...PLATEAU_LGAS, ...PLATEAU_PLACES])];
+}
+
+/**
+ * The place a "name" really is, or null. Phone recognition is told to expect
+ * the LGA names (localLineRecognitionTerms), and fits a caller's name to the
+ * nearest one: 19 Dec 2026, call fbea27ba, "Yusuf Domshak" was heard as "My
+ * name is Jos South" twice, read back, and saved as the caller's name. A name
+ * that IS an LGA, or holds a two-word LGA ("Jos South") or the words "Local
+ * Government" or "Plateau State", is a place. A surname that is also a place
+ * ("Joel Du", "Pam") is a name.
+ */
+export function placeNotName(name: string): string | null {
+  const said = name.toLowerCase().replace(/[^\p{L}\s']/gu, ' ').replace(/\s+/g, ' ').trim();
+  if (!said) return null;
+  for (const lga of PLATEAU_LGAS) {
+    const l = lga.toLowerCase();
+    if (said === l) return lga;
+    if (l.includes(' ') && ` ${said} `.includes(` ${l} `)) return lga;
+  }
+  const phrase = /\b(local government|plateau state)\b/.exec(said);
+  return phrase ? phrase[1] : null;
 }

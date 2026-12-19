@@ -35,6 +35,7 @@ import { AgentKeyGuard } from './agent-key.guard';
 import { caseClassFor } from './call-report';
 import { genderFrom } from '../voice-local/voice-gender';
 import { callReferenceText } from '../common/call-case-link';
+import { placeNotName } from './plateau-vocabulary';
 import {
   CALLER_VARIABLE_DEFAULTS,
   LOCATION_FIELDS,
@@ -774,6 +775,19 @@ export class AgentToolsService implements OnModuleInit, OnModuleDestroy {
             instruction:
               `"${rawName}" is a conversational filler, not a person's name. Do NOT save it or ask "is your name ${rawName}?". ` +
               'Politely ask the caller for their actual first and last name (or continue without a name if they prefer not to give one).',
+          },
+        };
+      }
+      const place = rawName ? placeNotName(rawName) : null;
+      if (place) {
+        return {
+          ok: false,
+          speak: '',
+          data: {
+            rejectedName: rawName,
+            instruction:
+              `"${rawName}" is a place in Plateau State (${place}), not a person's name: the phone line often hears a name as a place. ` +
+              `Do NOT save it and do NOT ask "is your name ${rawName}?". Say you did not catch their name clearly and ask them to spell their first name and surname, letter by letter. Nothing was saved.`,
           },
         };
       }

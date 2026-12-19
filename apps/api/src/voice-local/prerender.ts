@@ -41,7 +41,7 @@ import { WELCOME_DEFAULT } from '../agent-tools/caller-profile';
 import { LANGUAGE_QUESTION, returningGreeting, SHORT_RECORDING_NOTICE } from './call-setup';
 import { pronounced } from './pronounce';
 import { hausaWelcomeRecording } from './hausa-welcome';
-import { CHECK_IN_LINES, FOLLOW_UP_LINES, REPEAT_LINES } from './fillers';
+import { CHECK_IN_LINES, FOLLOW_UP_LINES, MORE_LINES, REPEAT_LINES } from './fillers';
 import { ALL_FILLERS, ALL_HAUSA_FILLERS, ALL_PIDGIN_FILLERS, clipSentences, farewellFor, openingSegments, openingSentences, spokenParts, welcomeClipsFor } from './voice-session';
 import { SentenceSplitter } from './llm';
 
@@ -126,9 +126,9 @@ export function assistantStaticLines(org: AgentOrganization): string[] {
       REPEAT_LINES.en,
       REPEAT_LINES.pcm,
       FOLLOW_UP_LINES.name.en,
-      FOLLOW_UP_LINES.more.en,
+      ...MORE_LINES.en,
       FOLLOW_UP_LINES.name.pcm,
-      FOLLOW_UP_LINES.more.pcm,
+      ...MORE_LINES.pcm,
       ...ALL_PIDGIN_FILLERS,
     ]),
   ];
@@ -147,7 +147,7 @@ export function hausaStaticLines(recorded = hausaWelcomeRecording() !== null): s
       CHECK_IN_LINES.ha,
       REPEAT_LINES.ha,
       FOLLOW_UP_LINES.name.ha,
-      FOLLOW_UP_LINES.more.ha,
+      ...MORE_LINES.ha,
     ].map((l) => pronounced(l, undefined, 'ha'))),
   ];
 }

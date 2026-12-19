@@ -14,6 +14,10 @@ import { TtsCache } from '../src/voice-local/tts-cache';
 import { holdAfterMs, repeatOrCheckIn, VoiceSession } from '../src/voice-local/voice-session';
 import { ALL_FILLERS, ALL_HAUSA_FILLERS, ALL_PIDGIN_FILLERS, HAUSA_HOLD_LINES, HOLD_LINES, LOOKUP_LINES, PIDGIN_HOLD_LINES, holdPool, THANKS_LINES } from '../src/voice-local/fillers';
 
+// These tests cover the thank-you filler's behaviour when it is on; it is off by default since 19 Dec 2026
+// (thanksFillerOn). The default is tested in voice-local.spec.ts.
+process.env.LOCAL_VOICE_THANKS_FILLER = 'on';
+
 jest.setTimeout(30_000);
 
 describe('a repeat is told from new words', () => {
