@@ -25,7 +25,10 @@ import {
   stillSpelling,
   unconfirmedReport,
   VoiceSession,
+  sameClosingAsBefore,
 } from '../src/voice-local/voice-session';
+import { MORE_LINES, nextMoreLine } from '../src/voice-local/fillers';
+import { assistantStaticLines, hausaStaticLines } from '../src/voice-local/prerender';
 import { reviewItems, renderReview, KNOWN_TROUBLE } from '../src/voice-local/pronunciation-review';
 import { callSystemPrompt, scriptForCaller } from '../src/voice-local/call-setup';
 import { PLATEAU_LGAS } from '@ace/database';
@@ -341,6 +344,85 @@ describe('helpers', () => {
     expect(t.messages().some((m) => m.role === 'user' && m.content === UNBACKED_FACT_NOTE)).toBe(true);
     await t.s.finish('completed');
     expect(rounds).toBe(1);
+  });
+
+  // 19 Dec 2026, call 73e4d654: the first part of a sentence, cut at its comma to speak sooner, was held (facts not in
+  // the search result) and the rest was spoken alone: the caller heard "including in Barkin Ladi." out of nowhere.
+  it('when the first part of a sentence is held, the rest of that sentence is not heard either', async () => {
+    const result = { ok: true, speak: 'Operation Rainbow coordinates community patrols.', data: { found: true } };
+    const { s, say } = await session((m) => {
+      const last = m[m.length - 1];
+      if (last.role === 'tool') {
+        return [{ type: 'text', delta: 'The state deployed 600 officers under Operation Rainbow last year, including in Barkin Ladi. Operation Rainbow coordinates community patrols.' }];
+      }
+      if (last.role === 'user' && /Note from the system/.test(String(last.content))) return [{ type: 'text', delta: 'Operation Rainbow coordinates community patrols.' }];
+      return [call('search-knowledge', { query: 'security' })];
+    }, (name) => (name === 'search-knowledge' ? result : { ok: true }));
+    await say('What has the government done about security in Barkin Ladi?');
+    const heard = s.transcript.filter((t: any) => t.role === 'agent').map((t: any) => t.message).join(' | ');
+    expect(heard).not.toMatch(/including in Barkin Ladi/);
+    expect(heard).not.toMatch(/600/);
+    expect(heard).toMatch(/Operation Rainbow coordinates community patrols/);
+    await s.finish('completed');
+  });
+
+  // 19 Dec 2026, 11:53 UTC call: "Please, go ahead with your question. Is there anything else I can assist you with today?"
+  it('no "anything else?" after inviting a question, or after a question already asked in the same reply', async () => {
+    const one = await session(() => [{ type: 'text', delta: 'Please, go ahead with your question. Is there anything else I can assist you with today?' }]);
+    await one.say('I just want to ask a few questions. May I proceed?');
+    const heard = one.s.transcript.filter((t: any) => t.role === 'agent').map((t: any) => t.message).join(' | ');
+    expect(heard).toMatch(/go ahead with your question\./);
+    expect(heard).not.toMatch(/anything else/);
+    expect(one.logs).toContain('voice_local_extra_closing_dropped');
+    await one.s.finish('completed');
+
+    const two = await session(() => [{ type: 'text', delta: 'Would you like me to book a callback from a desk officer? Is there anything else I can help with?' }]);
+    await two.say('Nobody has fixed the road.');
+    const heard2 = two.s.transcript.filter((t: any) => t.role === 'agent').map((t: any) => t.message).join(' | ');
+    expect(heard2).toMatch(/book a callback/);
+    expect(heard2).not.toMatch(/anything else/);
+    await two.s.finish('completed');
+
+    const three = await session(() => [{ type: 'text', delta: 'The office is at Liberty Boulevard in Jos. Is there anything else I can assist you with today?' }]);
+    await three.say('Where is the office?');
+    expect(three.s.transcript.filter((t: any) => t.role === 'agent').map((t: any) => t.message).join(' | ')).toMatch(/anything else/);
+    await three.s.finish('completed');
+  });
+
+  // Owner, 19 Dec 2026: "Is there anything else I can assist you with today?" after every answer sounded repeated.
+  it('the "anything else" line rotates: never the same twice in a row, every wording pre-recorded', () => {
+    const said: string[] = [];
+    for (let i = 0; i < 9; i++) {
+      const l = nextMoreLine('en', said);
+      if (said.length) expect(l).not.toBe(said[said.length - 1]);
+      said.push(l);
+    }
+    expect(new Set(said.slice(0, 4))).toEqual(new Set(MORE_LINES.en));
+    expect(nextMoreLine('pcm', [MORE_LINES.pcm[0]])).toBe(MORE_LINES.pcm[1]);
+    expect(nextMoreLine('ha', [MORE_LINES.ha[0]])).toBe(MORE_LINES.ha[0]);
+    const clips = assistantStaticLines({ name: 'Plateau State Government', slug: 'plateau-state', welcomeMessage: null } as any);
+    for (const l of [...MORE_LINES.en, ...MORE_LINES.pcm]) expect(clips).toContain(l);
+    expect(hausaStaticLines().length).toBeGreaterThan(0);
+  });
+
+  it('sameClosingAsBefore: the first part of the closing question, against the last reply', () => {
+    const prev: ChatMessage[] = [{ role: 'assistant', content: 'Its office is in Jos. Is there anything else I can assist you with today?' }];
+    expect(sameClosingAsBefore('Is there anything else I can assist you with today, or may I go ahead and end the call?', prev, [])).toBe(true);
+    expect(sameClosingAsBefore('Do you have any other question for me?', prev, [])).toBe(false);
+    expect(sameClosingAsBefore('Is there anything else I can assist you with today?', [{ role: 'assistant', content: 'Its office is in Jos.' }], [])).toBe(false);
+  });
+
+  it('the model asking the same closing question as its last reply is heard in another wording', async () => {
+    const t = await session(() => [{ type: 'text', delta: 'The office is on Liberty Boulevard in Jos. Is there anything else I can assist you with today?' }]);
+    await t.say('Where is the office?');
+    await t.say('And what time does it open?');
+    const agent = t.s.transcript.filter((x: any) => x.role === 'agent').map((x: any) => x.message);
+    const last2 = agent.slice(-2);
+    expect(last2[0]).toMatch(/anything else I can assist you with today\?$/);
+    expect(last2[1]).not.toMatch(/anything else I can assist you with today/);
+    expect(MORE_LINES.en.some((l) => last2[1].endsWith(l))).toBe(true);
+    expect(t.logs).toContain('voice_local_closing_varied');
+    await t.s.finish('completed');
   });
 
   it('an answer held back in full never leaves an empty message in the history: OpenAI refuses it and the caller goes to the backup line (2 Dec 2026)', async () => {

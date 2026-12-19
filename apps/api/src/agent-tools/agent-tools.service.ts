@@ -35,6 +35,7 @@ import { AgentKeyGuard } from './agent-key.guard';
 import { caseClassFor } from './call-report';
 import { genderFrom } from '../voice-local/voice-gender';
 import { callReferenceText } from '../common/call-case-link';
+import { placeNotName } from './plateau-vocabulary';
 import {
   CALLER_VARIABLE_DEFAULTS,
   LOCATION_FIELDS,
@@ -777,6 +778,19 @@ export class AgentToolsService implements OnModuleInit, OnModuleDestroy {
           },
         };
       }
+      const place = rawName ? placeNotName(rawName) : null;
+      if (place) {
+        return {
+          ok: false,
+          speak: '',
+          data: {
+            rejectedName: rawName,
+            instruction:
+              `"${rawName}" is a place in Plateau State (${place}), not a person's name: the phone line often hears a name as a place. ` +
+              `Do NOT save it and do NOT ask "is your name ${rawName}?". Say you did not catch their name clearly and ask them to spell their first name and surname, letter by letter. Nothing was saved.`,
+          },
+        };
+      }
       const rawCommunity = (body?.community || '').trim();
       if (rawCommunity && FILLER_INPUT.test(rawCommunity)) {
         return {
@@ -979,7 +993,7 @@ export class AgentToolsService implements OnModuleInit, OnModuleDestroy {
       const nextQuestion = ambiguousList
         ? `That place matches more than one location (${ambiguousList}). Ask which one they are calling from.`
         : !profile.values.community
-          ? 'Ask which community or area they are calling from — pass it as community so the postal code, ward, and LGA are mapped automatically. Do NOT ask for ward or LGA.'
+          ? 'Ask, word for word: "Where in Plateau State are you calling from?" — pass their answer as community so the postal code, ward, and LGA are mapped automatically. Do NOT ask for ward or LGA.'
           : !profile.followUp
             ? `${mappedPrefix}${mappedPrefix ? 'ask' : 'Ask'} whether they are comfortable with us using the number they are calling from for follow-up; if not, take another number and read it back.`
             : null;

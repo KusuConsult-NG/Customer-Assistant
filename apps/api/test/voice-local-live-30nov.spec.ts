@@ -19,6 +19,10 @@ import { TtsCache } from '../src/voice-local/tts-cache';
 import { ACK_AFTER_MS, asksForInformation, hausaShortYes, searchesSince, PREFETCHED_SEARCH_NOTE, VoiceSession } from '../src/voice-local/voice-session';
 import { ALL_FILLERS, ALL_HAUSA_FILLERS } from '../src/voice-local/fillers';
 
+// These tests cover the thank-you filler's behaviour when it is on; it is off by default since 19 Dec 2026
+// (thanksFillerOn). The default is tested in voice-local.spec.ts.
+process.env.LOCAL_VOICE_THANKS_FILLER = 'on';
+
 jest.setTimeout(40_000);
 
 const COMMISSIONER = 'The Commissioner for Information and Communication is Right Honourable Joyce Lohya Ramnap.';

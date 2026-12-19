@@ -10,6 +10,7 @@ import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 import type { ChatMessage, LlmEvent } from '../src/voice-local/llm';
+import { placeNotName } from '../src/agent-tools/plateau-vocabulary';
 import { CachedSpeech } from '../src/voice-local/tts';
 import { TtsCache } from '../src/voice-local/tts-cache';
 import { CHECK_IN_LINES } from '../src/voice-local/fillers';
@@ -23,6 +24,8 @@ import {
   presumedPurpose,
   readBackGuard,
   requireVoiceForWords,
+  isLateWords,
+  LATE_WORDS_MS,
 } from '../src/voice-local/voice-session';
 
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -201,6 +204,30 @@ describe('words with no voice behind them are not a turn', () => {
     expect(t.logs).not.toContain('voice_local_words_without_voice');
     await t.s.finish('completed');
   });
+
+  // 19 Dec 2026, call 73e4d654: "Okay, my name is Samuel" ended the turn; "Wilson" was finalised 4.6 s later
+  // with 60 ms of voice and dropped, so the agent asked for the surname the caller had already given.
+  it('a word finalised late, right after a voiced turn, is the caller\'s: answered, not dropped', async () => {
+    const t = await call();
+    for (let i = 0; i < 60; i++) t.s.onCallerAudio(quiet);
+    for (let i = 0; i < 40; i++) t.s.onCallerAudio(loud);
+    t.stt().onFinal('Okay, my name is Samuel.', true);
+    await wait(1_000);
+    expect(t.models()).toBe(1);
+    for (let i = 0; i < 20; i++) t.s.onCallerAudio(quiet);
+    t.stt().onFinal('Wilson.', true);
+    await wait(1_000);
+    expect(t.models()).toBe(2);
+    expect(t.logs).toContain('voice_local_late_words');
+    expect(t.logs).not.toContain('voice_local_words_without_voice');
+    await t.s.finish('completed');
+  });
+
+  it('late words only within LATE_WORDS_MS of a voiced turn', () => {
+    expect(isLateWords(4_600, 40)).toBe(true);
+    expect(isLateWords(LATE_WORDS_MS + 1, 40)).toBe(false);
+    expect(isLateWords(1_000, 0)).toBe(false);
+  });
 });
 
 describe('a name the caller spelled is saved as spelled', () => {
@@ -246,4 +273,19 @@ describe('the instructions', () => {
     expect(c9.check([turn(['Alright, Jos South. Your ward?']), turn(['Sorry, could you say your ward again?']), turn(['Are you asking about the Commissioner for Information?'])]).join('\n')).toMatch(/suggested a topic/);
     expect(c9.check([turn(['Alright, Jos South. Your ward?']), turn(['Sorry, could you say your ward again?']), turn(['I did not catch that. Which ward, please?'])])).toEqual([]);
   });
+});
+
+describe('a place is not a name (placeNotName)', () => {
+  it.each([
+    ['Jos South', 'Jos South'],
+    ['jos south.', 'Jos South'],
+    ['Bokkos', 'Bokkos'],
+    ['Yusuf Jos South', 'Jos South'],
+    ['Barkin Ladi Local Government', 'Barkin Ladi'],
+    ['Plateau State', 'plateau state'],
+    ['Yusuf Domshak', null],
+    ['Joel Du', null],
+    ['Ladi Pam', null],
+    ['Samuel Wilson', null],
+  ] as Array<[string, string | null]>)('%s → %s', (name, place) => expect(placeNotName(name)).toBe(place));
 });
