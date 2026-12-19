@@ -979,7 +979,7 @@ export class AgentToolsService implements OnModuleInit, OnModuleDestroy {
       const nextQuestion = ambiguousList
         ? `That place matches more than one location (${ambiguousList}). Ask which one they are calling from.`
         : !profile.values.community
-          ? 'Ask which community or area they are calling from — pass it as community so the postal code, ward, and LGA are mapped automatically. Do NOT ask for ward or LGA.'
+          ? 'Ask, word for word: "Where in Plateau State are you calling from?" — pass their answer as community so the postal code, ward, and LGA are mapped automatically. Do NOT ask for ward or LGA.'
           : !profile.followUp
             ? `${mappedPrefix}${mappedPrefix ? 'ask' : 'Ask'} whether they are comfortable with us using the number they are calling from for follow-up; if not, take another number and read it back.`
             : null;
