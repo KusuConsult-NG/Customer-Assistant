@@ -79,6 +79,22 @@ export const LOCAL_LOOKUP_DESCRIPTION =
   'This call has ALREADY looked the caller up: what was found (name, status, location, follow-up number) is in your instructions under "This call". ' +
   'It only looks up the number this call comes from, which is done: do not call it.';
 
+/**
+ * What the agent says next, written into the save itself. 19 Dec 2026 logs: every one of 24 replies whose first
+ * model request only saved the profile said nothing in it, despite the script's "write your reply in the SAME
+ * response as the save"; the caller waited for a second request (about 1 s to its first words) to hear the next
+ * question. 20 Dec 2026, gpt-6.2-sol with the call's real script: 0 of 6 confirmed names and locations spoke with
+ * the save, as is or with the rule repeated in the tool's description; with this field, 6 of 6 wrote the right next
+ * question in it. The line speaks it once the save succeeds (voice-session.ts). LOCAL_VOICE_SAY_WITH_SAVE=off removes it.
+ */
+export const SAY_WITH_SAVE_DESCRIPTION =
+  'What you say to the caller now, in the language of the call: your thanks and your next question from the script. ' +
+  'The caller hears it as soon as the details are saved; do not write it again as text.';
+
+export function sayWithSaveOn(): boolean {
+  return !/^(0|off|false|no)$/i.test(process.env.LOCAL_VOICE_SAY_WITH_SAVE?.trim() ?? '');
+}
+
 export function localToolDefinitions(opts: { contactCentre?: boolean } = {}): OpenAiTool[] {
   const catalog = agentToolCatalog({ baseUrl: 'http://local.invalid', authorization: 'local' });
   const names = opts.contactCentre ? LOCAL_TOOLS.filter((t) => CONTACT_CENTRE_TOOLS.has(t)) : LOCAL_TOOLS;
@@ -99,6 +115,11 @@ export function localToolDefinitions(opts: { contactCentre?: boolean } = {}): Op
       }
       properties[key] = { type: prop.type, ...(description ? { description } : {}) };
     }
+    const required: string[] = (schema.required ?? []).filter((r: string) => !bound.has(r));
+    if (name === 'update-caller-profile' && sayWithSaveOn()) {
+      properties.say = { type: 'string', description: SAY_WITH_SAVE_DESCRIPTION };
+      required.push('say');
+    }
     return {
       type: 'function' as const,
       function: {
@@ -107,7 +128,7 @@ export function localToolDefinitions(opts: { contactCentre?: boolean } = {}): Op
         parameters: {
           type: 'object',
           properties,
-          required: (schema.required ?? []).filter((r: string) => !bound.has(r)),
+          required,
         },
       },
     };

@@ -16,6 +16,7 @@ from collections import defaultdict
 ANSI = re.compile(r"\x1b\[[0-9;]*m")
 LINE = re.compile(r"(voice_local_(?:turn|tool|prefetched_search|model_round|smart_turn)) uuid=(\S+) (\{.*\})\s*$")
 SKIPPED = re.compile(r"voice_local_second_trip_skipped uuid=")
+SAID_WITH_SAVE = re.compile(r"voice_local_said_with_save uuid=")
 # The caller carried on after the line ended their turn (19 Dec 2026: about 30 in one call).
 WENT_ON = re.compile(r"voice_local_(continuation|barge_in) uuid=(\S+)")
 UNUSED = re.compile(r"voice_local_early_search_unused uuid=")
@@ -25,6 +26,7 @@ rounds = []
 smart = []
 skipped = 0
 early_unused = 0
+said_with_save = 0
 pending = defaultdict(lambda: {"tools": [], "prefetch": None})
 # Per call, the last Smart Turn verdict not yet followed by anything: a continuation right after it
 # means the line ended a turn the caller had not finished.
@@ -37,6 +39,9 @@ for raw in sys.stdin:
         d = last_judged.pop(w.group(2), None)
         if d is not None and w.group(1) == "continuation":
             early_ends.append(d)
+        continue
+    if SAID_WITH_SAVE.search(clean):
+        said_with_save += 1
         continue
     if SKIPPED.search(clean):
         skipped += 1
@@ -162,6 +167,7 @@ if rounds:
               f"spoke before the tool: {len(before)}; only saved the profile: {len(only_profile)} "
               f"(of which silent: {len([r for r in only_profile if not r.get('text_chars')])})")
     print(f"  second request skipped (spoke and saved in one): {skipped}")
+    print(f"  spoken from the save's own words (say, from 20 Dec 2026 releases): {said_with_save}")
 
 pre_all = [t["_prefetch"] for t in turns if t.get("_prefetch")]
 early = [p for p in pre_all if p.get("early")]
