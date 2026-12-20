@@ -62,7 +62,7 @@ export const PLATEAU_ORG_WORDS: readonly string[] = ['Plateau', 'Jos', 'PLASCHEM
  * caller the line was noisy — and no setting heard "Gyel B" or "Kabong" right
  * anyway. Only nova-3 with these words alone got every question right ("Caleb
  * Mutfwang" three times out of three) and inserted nothing in any call. A
- * misheard community is caught by the read-back instead (update-caller-profile).
+ * misheard community is corrected by staff in the call review (owner, 20 Dec 2026).
  * The ElevenLabs agent keeps the full list: its speech engine was not measured.
  */
 export function localLineRecognitionTerms(): string[] {
@@ -105,4 +105,13 @@ export function placeNotName(name: string): string | null {
   }
   const phrase = /\b(local government|plateau state)\b/.exec(said);
   return phrase ? phrase[1] : null;
+}
+
+/**
+ * A saved name that a person should check before the line says it (owner, 20 Dec 2026: names are saved as
+ * heard, never read back, and corrected by staff in the call review): a place (placeNotName), or one word.
+ */
+export function nameLooksWrong(name: string): boolean {
+  const words = name.replace(/[^\p{L}\s'-]/gu, ' ').trim().split(/\s+/).filter((w) => w.length >= 2);
+  return words.length < 2 || placeNotName(name) !== null;
 }

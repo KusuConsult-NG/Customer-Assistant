@@ -1,3 +1,4 @@
+import { CallReviewModule } from './call-review/call-review.module';
 import { Module } from '@nestjs/common';
 import { APP_GUARD } from '@nestjs/core';
 import { ThrottlerModule, ThrottlerGuard } from '@nestjs/throttler';
@@ -59,6 +60,7 @@ import { FilesModule } from './files/files.module';
     BudgetModule,
     CasesModule,
     CrmModule,
+    CallReviewModule,
     DiagnosticsModule,
     TelephonyModule,
     WhatsappModule,

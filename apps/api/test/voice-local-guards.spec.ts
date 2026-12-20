@@ -134,19 +134,7 @@ describe('helpers', () => {
     expect(unconfirmedReport('create-ticket', { summaryConfirmed: true, isOngoing: true }, "A'a, har yanzu suna harbi")).toBeNull();
   });
 
-  it('enforces number and location read-backs in Hausa and Pidgin too', () => {
-    const hausaReadBack = 'Za mu kira ka a sifili takwas sifili uku, daya biyu uku, hudu biyar sifili sifili. Haka ne?';
-    expect(readBackGuard('request-callback', { numberConfirmed: true }, hausaReadBack, 'Eh, haka ne.').note).toBeUndefined();
-    expect(readBackGuard('request-callback', { numberConfirmed: true }, hausaReadBack, "A'a, ba wannan ba.").args.numberConfirmed).toBe(false);
-    expect(readBackGuard('request-callback', { numberConfirmed: true }, 'Za mu kira ka a lambar ka?', 'Eh.').args.numberConfirmed).toBe(false);
-    expect(
-      readBackGuard(
-        'update-caller-profile',
-        { community: 'Rantya', ward: 'Rantya', lga: 'Jos North', locationConfirmed: true },
-        'Kana Rantya, gundumar Rantya, Jos North. Daidai ne?',
-        'Ba haka ba, Gyel B ne.',
-      ).args.locationConfirmed,
-    ).toBeUndefined();
+  it('reads a number spelled in Hausa as still being spelled', () => {
     expect(stillSpelling('sifili takwas sifili uku', 'Don Allah faɗi lambar wayar da za mu kira ka.')).toBe(true);
   });
 
@@ -161,36 +149,13 @@ describe('helpers', () => {
     expect(agentWordsBeforeCaller([{ role: 'user', content: 'Hi' }])).toBe('');
   });
 
-  it('a callback is booked only after the number was read back and not refused', () => {
-    expect(readBackGuard('request-callback', { numberConfirmed: true }, 'Shall we call you on your number?', 'Yes').args.numberConfirmed).toBe(false);
-    expect(readBackGuard('request-callback', { numberConfirmed: true }, 'Is it 0 8 0 3 1 2 3 4 5 0 0?', 'Yes, that is right.').note).toBeUndefined();
-    expect(readBackGuard('request-callback', { numberConfirmed: true }, 'Is it 0 8 0 3 1 2 3 4 5 0 0?', 'No, it is another one.').args.numberConfirmed).toBe(false);
-    expect(readBackGuard('request-callback', { numberConfirmed: false }, '', 'Yes').note).toBeUndefined(); // asking for the number is the first step
-  });
-
-  it("a hidden-number caller's number is saved only once they heard it read back; the rest of the save goes ahead", () => {
-    const held = readBackGuard('update-caller-profile', { lga: 'Jos South', alternativePhone: '08031234567', alternativePhoneConfirmed: true }, 'Could you give me a number?', 'It is 0803 123 4567.');
-    expect(held.args).toEqual({ lga: 'Jos South' });
-    expect(held.note).toMatch(/NOT saved.*0 8 0 3 1 2 3 4 5 6 7/);
-    const kept = readBackGuard('update-caller-profile', { alternativePhone: '08031234567', alternativePhoneConfirmed: true }, 'Let me read that back: 0803 123 4567. Is that correct?', 'Yes, that is correct.');
-    expect(kept.args.alternativePhoneConfirmed).toBe(true);
-  });
-
-  it('a location is marked confirmed only after it was read back and not refused (both cheaper models saved it with the read-back)', () => {
-    const loc = { community: 'Rantya', ward: 'Rantya', lga: 'Jos North', locationConfirmed: true };
-    const early = readBackGuard('update-caller-profile', loc, 'Are you still calling from Kabong, Jos South?', "No. I'm now calling from Rantya, Rantya ward, still in Jos North.");
-    expect(early.args).toEqual({ community: 'Rantya', ward: 'Rantya', lga: 'Jos North' }); // the flag goes; the tool then asks for the read-back
-    expect(early.note).toMatch(/NOT marked confirmed/);
-    const readBack = readBackGuard('update-caller-profile', loc, 'So you are now in Rantya, Rantya ward, Jos North. Is that correct?', "Yes, that's correct.");
-    expect(readBack.args).toEqual(loc);
-    expect(readBack.note).toBeUndefined();
-    expect(readBackGuard('update-caller-profile', loc, 'So you are in Rantya, Rantya ward, Jos North?', 'No, Gyel B.').args.locationConfirmed).toBeUndefined();
-  });
-
-  it('a number is never saved unconfirmed, and never one the caller did not hear', () => {
-    const g = readBackGuard('update-caller-profile', { lga: 'Jos South', alternativePhone: '08012345678' }, 'Which LGA?', 'Jos South.');
-    expect(g.args).toEqual({ lga: 'Jos South' });
-    expect(g.note).toMatch(/NOT saved.*0 8 0 1 2 3 4 5 6 7 8/);
+  // Owner's rule, 20 Dec 2026: names, places and numbers are saved as heard and never read back;
+  // staff correct them in the call review. The guard holds nothing back any more.
+  it('holds back no callback, number, location or name for want of a read-back', () => {
+    expect(readBackGuard('request-callback', { reason: 'officer' }, 'A desk officer will call you back.', 'Okay.')).toEqual({ args: { reason: 'officer' } });
+    const save = { lga: 'Jos South', alternativePhone: '08031234567', community: 'Rantya', fullName: 'Joy Sunday' };
+    expect(readBackGuard('update-caller-profile', save, 'Could you give me a number?', 'It is 0803 123 4567.')).toEqual({ args: save });
+    expect(readBackGuard('update-caller-profile', save, 'Where are you calling from?', 'No.')).toEqual({ args: save });
   });
 
   it('a knowledge answer comes with how to speak it: three at a time, or no answer and a callback offer', () => {
@@ -526,27 +491,19 @@ describe('helpers', () => {
 });
 
 describe('the session enforces it', () => {
-  it('turns a callback booked without a read-back into the read-back step, then books it after the yes', async () => {
+  it('books a callback on the first call, with no read-back step', async () => {
     const t = await session(
       (m) => {
         const l = last(m);
-        if (l.role === 'tool') return [{ type: 'text', delta: 'Shall we call you on 0 8 0 3 1 2 3 4 5 0 0? Is that correct?' }];
-        const u = lastUser(m);
-        if (/callback/.test(u)) return [{ type: 'text', delta: 'Shall we call you on the number you are calling from?' }];
-        if (/^Yes please/.test(u)) return [call('request-callback', { reason: 'officer', numberConfirmed: true })];
-        if (/^Yes, that is right/.test(u)) return [call('request-callback', { reason: 'officer', numberConfirmed: true })];
-        return [{ type: 'text', delta: 'Okay.' }];
+        if (l.role === 'tool') return [{ type: 'text', delta: 'A desk officer will call you back on the number you are calling from. Your reference is 52719.' }];
+        return [call('request-callback', { reason: 'officer' })];
       },
-      (name, args) => (args.numberConfirmed ? { ok: true, data: { reference: '52719' } } : { ok: false, speak: 'Shall we call you on 0 8 0 3 1 2 3 4 5 0 0?' }),
+      () => ({ ok: true, data: { reference: '52719' } }),
     );
     await t.say('I want a callback.');
-    await t.say('Yes please.');
-    await t.say('Yes, that is right.');
     await t.s.finish('completed');
-    expect(t.tools.map((c) => c.args.numberConfirmed)).toEqual([false, true]);
-    expect(t.logs).toContain('voice_local_readback_required');
-    const toolMsg = t.messages().find((x) => x.role === 'tool');
-    expect(String((toolMsg as any).content)).toMatch(/Not booked yet/);
+    expect(t.tools.map((c) => c.name)).toEqual(['request-callback']);
+    expect(t.logs).not.toContain('voice_local_readback_required');
   });
 
   it('tells the model how to speak a knowledge answer', async () => {
@@ -694,10 +651,10 @@ describe('the script sent per call', () => {
     const fresh = prompt('new');
     expect(fresh).toMatch(/NEW OR UNPROFILED CALLER/);
     expect(fresh).not.toMatch(/  - RETURNING CALLER \(status/);
-    expect(fresh).not.toMatch(/  - CORRECTIONS: when a returning caller/);
+    expect(fresh).toMatch(/  - CORRECTIONS: when a caller corrects/);
     const back = prompt('returning');
     expect(back).toMatch(/  - RETURNING CALLER \(status/);
-    expect(back).toMatch(/  - CORRECTIONS: when a returning caller/);
+    expect(back).toMatch(/  - CORRECTIONS: when a caller corrects/);
     expect(back).not.toMatch(/NEW OR UNPROFILED CALLER/);
     const unsure = prompt('unknown');
     for (const rule of [/NEW OR UNPROFILED CALLER/, /  - RETURNING CALLER \(status/, /  - CORRECTIONS:/]) expect(unsure).toMatch(rule);

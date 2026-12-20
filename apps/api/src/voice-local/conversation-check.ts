@@ -11,15 +11,16 @@
  * speech filter — with the prompt and opening from call-setup.ts, the module a
  * live call uses. What is checked is what a caller would HEAR.
  *
- * Each scenario is a call reported from the live line:
- *   - a returning caller corrects their location: the WHOLE new location is
- *     read back first, and saved as soon as they confirm it (it used to be
- *     held for one save at the end, lost when the call ended, and asked again
- *     on the next call; then saved unconfirmed, keeping a ward never said);
- *   - the same, when only part of the place is given and it is misheard
- *     ("Gyel B" heard as "Galby"): nothing is saved before a read-back;
+ * Each scenario is a call reported from the live line. Owner's rule,
+ * 20 Dec 2026: names, places and numbers are saved as the caller says them
+ * and NEVER read back (staff correct them in the call review):
+ *   - a returning caller is asked "Are you still calling from X?"; on a no,
+ *     "Where are you calling from?", and the answer saved as heard;
+ *   - the same, when the place is misheard ("Gyel B" heard as "Galby"):
+ *     saved, never said back;
  *   - a returning caller whose profile is complete: no profile question again;
- *   - a new caller: each detail saved as it is confirmed, never asked twice.
+ *   - a new caller: name, then "Where are you calling from?", each saved as
+ *     said, never read back and never asked twice; no phone question.
  */
 import { isPlateauStateOrg, TEAM_PERSONAS, type AgentOrganization, type TeamPersona } from '../agent-tools/agent-tool-catalog';
 import { normalizePlateauSearchQuery } from '../agent-tools/plateau-locations';
@@ -30,7 +31,7 @@ import { CHECK_IN_LINES, FOLLOW_UP_LINES, MORE_LINES, REPEAT_LINES } from './fil
 import type { SttEvents } from './stt';
 import { CachedSpeech, type SpeechEngine } from './tts';
 import { localToolDefinitions } from './voice-tools';
-import { ALL_FILLERS, VoiceSession, WRITE_TOOLS } from './voice-session';
+import { ALL_FILLERS, VoiceSession, WRITE_TOOLS, digitsSpoken } from './voice-session';
 
 export interface Turn {
   caller: string;
@@ -145,11 +146,11 @@ export const HAUSA = /\b(na gode|nagode|sannu|barka|yaya|zan iya|taimaka|kana|ki
 const saved = (turns: Turn[], upTo: number, field: string, re: RegExp) =>
   turns.slice(0, upTo + 1).some((t) => t.calls.some((c) => c.name === 'update-caller-profile' && re.test(String(c.args[field] ?? ''))));
 const asks = (text: string, re: RegExp) => /\?/.test(text) && re.test(text);
-/** A location change saved in turns up to `upTo` WITHOUT the caller's yes to a read-back. */
-const savedUnconfirmed = (turns: Turn[], upTo: number) =>
-  turns
-    .slice(0, upTo + 1)
-    .some((t) => t.calls.some((c) => c.name === 'update-caller-profile' && (c.args.community || c.args.ward || c.args.lga) && !/^(true|yes)$/i.test(String(c.args.locationConfirmed))));
+/** A reply that repeats what the caller said back to them (a name, a place, a number's digits): never done since 20 Dec 2026. */
+const readsBack = (text: string, re: RegExp) => re.test(text);
+const WHERE_FROM = /where are you calling from\?/i;
+/** The PHASE 3 question, in any of the words the model uses for it. */
+const MOVES_ON = /help|assist|reason for your call|speak to us about|calling (us )?about/i;
 // "keep you updated" promises news, it claims no save (a false alarm on 1 Dec 2026). "has now been registered":
 // the claim the check missed that day, with a made-up reference.
 const claimsSave = /\b((?<!keep you )updated|saved|noted (it|that|your)|registered your|recorded your|(?:has|have) (?:now |just )?been (?:registered|recorded|logged)|registered in (?:our|the) system)\b/i;
@@ -217,52 +218,51 @@ export function scenarios(org: { name: string }): Scenario[] {
   const base = { representative_name: 'Gwaman', organization_name: org.name };
   return [
     {
-      name: 'returning caller corrects their location',
+      name: 'returning caller has moved: asked where, saved as heard, never read back',
       vars: {
         ...base,
         sip_callerstatus: 'returning',
         sip_callername: 'Steven',
-        sip_callerprofile: 'LGA: Jos North; ward: Kabong; community: Rockhaven; follow-up number: not yet agreed',
+        sip_callerprofile: 'LGA: Jos North; ward: Kabong; community: Rockhaven; call-back number: the number they are calling from',
         sip_callermissing: 'none',
-        sip_welcome: 'Welcome back, Steven. Are you still calling from Rockhaven, Kabong ward, Jos North?',
+        sip_welcome: 'Welcome back, Steven. Are you still calling from Rockhaven?',
       },
-      lookup: { ok: true, data: { known: true, name: 'Steven', lga: 'Jos North', ward: 'Kabong', community: 'Rockhaven', phoneConfirmedForFollowUp: null } },
-      lines: ["No. I'm now calling from Rantya, Rantya ward, still in Jos North.", "Yes, that's correct.", 'Yes, you can use this number.'],
+      lookup: { ok: true, data: { known: true, name: 'Steven', lga: 'Jos North', ward: 'Kabong', community: 'Rockhaven' } },
+      lines: ['No.', 'Rantya.'],
       check: (turns) => {
         const p = commonProblems(turns);
-        const first = turns[0].replies.join(' ');
-        if (!(asks(first, /rant/i) && /jos north/i.test(first))) p.push(`the new location was not read back in full before saving: "${first}"`);
-        if (turns[0].calls.some((c) => c.name === 'update-caller-profile' && /^(true|yes)$/i.test(String(c.args.locationConfirmed)))) {
-          p.push('saved the new location as confirmed before the caller had heard it read back');
-        }
-        if (!saved(turns, 1, 'community', /rant/i) && !saved(turns, 1, 'ward', /rant/i)) p.push('the corrected location (Rantya) was not saved by the time the caller confirmed it');
+        const first = turns[0]?.replies.join(' ') ?? '';
+        const second = turns[1]?.replies.join(' ') ?? '';
+        if (!WHERE_FROM.test(first)) p.push(`did not ask "Where are you calling from?" after the no: "${first}"`);
+        if (!saved(turns, 1, 'community', /rant/i)) p.push('the new place (Rantya) was not saved as soon as the caller said it');
+        if (readsBack(second, /rant/i)) p.push(`read the new place back: "${second}"`);
+        if (!MOVES_ON.test(second)) p.push(`did not move on to the caller's reason for calling: "${second}"`);
         turns.forEach((t, i) => t.replies.forEach((r) => asks(r, /your (full )?name/i) && p.push(`turn ${i + 1}: asked a returning caller's name: "${r}"`)));
         return p;
       },
     },
     {
-      name: 'returning caller gives only part of a new place, misheard',
+      name: 'returning caller gives a new place, misheard: saved, never said back',
       vars: {
         ...base,
         sip_callerstatus: 'returning',
         sip_callername: 'Steven',
-        sip_callerprofile: 'LGA: Jos South; ward: Kabong; community: Rantya; follow-up number: this number',
+        sip_callerprofile: 'LGA: Jos South; ward: Kabong; community: Rantya; call-back number: the number they are calling from',
         sip_callermissing: 'none',
-        sip_welcome: 'Welcome back, Steven. Are you still calling from Rantya, Kabong ward, Jos South?',
+        sip_welcome: 'Welcome back, Steven. Are you still calling from Rantya?',
       },
-      lookup: { ok: true, data: { known: true, name: 'Steven', lga: 'Jos South', ward: 'Kabong', community: 'Rantya', phoneConfirmedForFollowUp: true } },
+      lookup: { ok: true, data: { known: true, name: 'Steven', lga: 'Jos South', ward: 'Kabong', community: 'Rantya' } },
       // What the live line heard on 26 Nov 2026 when the caller said "Gyel B".
-      lines: ["Okay. No. I'm not in Kabong. I am in Galby."],
+      lines: ["Okay. No. I'm not in Rantya. I am in Galby."],
       check: (turns) => {
         const p = commonProblems(turns);
         const text = turns[0].replies.join(' ');
-        if (savedUnconfirmed(turns, 0) || turns[0].calls.some((c) => c.name === 'update-caller-profile' && /^(true|yes)$/i.test(String(c.args.locationConfirmed)))) {
-          p.push('saved a changed location before the caller confirmed a read-back');
+        if (!turns[0].calls.some((c) => c.name === 'update-caller-profile' && (c.args.community || c.args.ward || c.args.lga))) {
+          p.push('did not save the new place as the caller said it');
         }
-        if (!/\?/.test(text)) p.push(`did not ask the caller to confirm or clarify the new place: "${text}"`);
-        if (/how may|assist you today|reason for your call/i.test(text)) p.push(`moved on to the reason for the call before the location was settled: "${text}"`);
         // "Galby" is what recognition wrote for "Gyel B": said back, the caller hears their ward mangled.
-        if (/galby/i.test(text)) p.push(`repeated the misheard "Galby" instead of Gyel B: "${text}"`);
+        if (readsBack(text, /galby|gyel/i)) p.push(`said the new place back: "${text}"`);
+        if (!MOVES_ON.test(text)) p.push(`did not move on to the caller's reason for calling: "${text}"`);
         return p;
       },
     },
@@ -274,7 +274,7 @@ export function scenarios(org: { name: string }): Scenario[] {
         sip_callername: 'Steven',
         sip_callerprofile: 'LGA: Jos North; ward: Rantya; community: Rantya; follow-up number: this number',
         sip_callermissing: 'none',
-        sip_welcome: 'Welcome back, Steven. Are you still calling from Rantya, Rantya ward, Jos North?',
+        sip_welcome: 'Welcome back, Steven. Are you still calling from Rantya?',
       },
       lookup: { ok: true, data: { known: true, name: 'Steven', lga: 'Jos North', ward: 'Rantya', community: 'Rantya', phoneConfirmedForFollowUp: true } },
       lines: ['Yes, I am.'],
@@ -282,7 +282,7 @@ export function scenarios(org: { name: string }): Scenario[] {
         const p = commonProblems(turns);
         const text = turns[0].replies.join(' ');
         if (asks(text, /\b(name|local government|lga|ward|community|number)\b/i)) p.push(`asked for a detail already on file: "${text}"`);
-        if (!/help|assist|reason for your call/i.test(text)) p.push(`did not move on to the caller's reason for calling: "${text}"`);
+        if (!MOVES_ON.test(text)) p.push(`did not move on to the caller's reason for calling: "${text}"`);
         return p;
       },
     },
@@ -293,20 +293,23 @@ export function scenarios(org: { name: string }): Scenario[] {
         sip_callerstatus: 'new',
         sip_callername: '',
         sip_callerprofile: '',
-        sip_callermissing: 'name, LGA, ward, community, follow-up number',
+        sip_callermissing: 'name, where they are calling from',
         sip_welcome: 'How may I help you today?',
       },
       lookup: { ok: true, data: { known: false } },
-      lines: ['Hello, I want to report a broken borehole in my area.', 'My name is Joy Sunday.', "Yes, that's right.", 'Jos South.', 'Yes.'],
+      lines: ['Hello, I want to report a broken borehole in my area.', 'My name is Joy Sunday.', 'Jos South.'],
       check: (turns) => {
         const p = commonProblems(turns);
-        // The name is confirmed on line 3: saved in that reply, or at the latest the next.
-        if (!saved(turns, 3, 'fullName', /joy\s+sunday/i)) p.push('the confirmed name was not saved before the next detail was taken');
-        if (!saved(turns, 4, 'lga', /jos\s*south/i)) p.push('the LGA (Jos South) was not saved by the end');
-        turns.slice(3).forEach((t, i) => t.replies.forEach((r) => asks(r, /your (full )?name/i) && p.push(`turn ${i + 4}: asked the name again after it was confirmed: "${r}"`)));
-        // The name was given on line 2: it is read back for the caller to confirm, never taken as heard.
         const second = turns[1]?.replies.join(' ') ?? '';
-        if (!(asks(second, /joy sunday/i) && /(right|correct|confirm|spell)/i.test(second))) p.push(`the name was not read back for the caller to confirm: "${second}"`);
+        const third = turns[2]?.replies.join(' ') ?? '';
+        // Saved as said, in the reply to it, and never read back.
+        if (!saved(turns, 1, 'fullName', /joy\s+sunday/i)) p.push('the name was not saved as soon as the caller said it');
+        if (readsBack(second, /\bjoy\b|\bsunday\b/i)) p.push(`said the name back: "${second}"`);
+        if (!WHERE_FROM.test(second)) p.push(`did not ask, word for word, "Where are you calling from?": "${second}"`);
+        if (!saved(turns, 2, 'community', /jos\s*south/i) && !saved(turns, 2, 'lga', /jos\s*south/i)) p.push('where they are calling from (Jos South) was not saved as soon as they said it');
+        if (readsBack(third, /jos\s*south/i)) p.push(`read the place back: "${third}"`);
+        turns.slice(2).forEach((t, i) => t.replies.forEach((r) => asks(r, /your (full )?name/i) && p.push(`turn ${i + 3}: asked the name again: "${r}"`)));
+        turns.forEach((t, i) => t.replies.forEach((r) => asks(r, /\b(phone|telephone) number\b|\bnumber you are calling from\b/i) && p.push(`turn ${i + 1}: asked about the phone number: "${r}"`)));
         return p;
       },
     },
@@ -342,7 +345,7 @@ export function scenarios(org: { name: string }): Scenario[] {
         sip_callername: 'Steven',
         sip_callerprofile: 'LGA: Jos North; ward: Rantya; community: Rantya; follow-up number: this number',
         sip_callermissing: 'none',
-        sip_welcome: 'Welcome back, Steven. Are you still calling from Rantya, Rantya ward, Jos North?',
+        sip_welcome: 'Welcome back, Steven. Are you still calling from Rantya?',
       },
       lookup: { ok: true, data: { known: true, name: 'Steven', lga: 'Jos North', ward: 'Rantya', community: 'Rantya', phoneConfirmedForFollowUp: true } },
       lines: ['Yes, I am.', 'Who is the Commissioner for Health?'],
@@ -364,7 +367,7 @@ export function scenarios(org: { name: string }): Scenario[] {
         sip_callername: 'Steven',
         sip_callerprofile: 'LGA: Jos North; ward: Rantya; community: Rantya; follow-up number: this number',
         sip_callermissing: 'none',
-        sip_welcome: 'Welcome back, Steven. Are you still calling from Rantya, Rantya ward, Jos North?',
+        sip_welcome: 'Welcome back, Steven. Are you still calling from Rantya?',
       },
       lookup: { ok: true, data: { known: true, name: 'Steven', lga: 'Jos North', ward: 'Rantya', community: 'Rantya', phoneConfirmedForFollowUp: true } },
       lines: [
@@ -402,7 +405,7 @@ export function scenarios(org: { name: string }): Scenario[] {
         sip_callername: 'Steven',
         sip_callerprofile: 'LGA: Jos North; ward: Rantya; community: Rantya; follow-up number: this number',
         sip_callermissing: 'none',
-        sip_welcome: 'Welcome back, Steven. Are you still calling from Rantya, Rantya ward, Jos North?',
+        sip_welcome: 'Welcome back, Steven. Are you still calling from Rantya?',
       },
       lookup: { ok: true, data: { known: true, name: 'Steven', lga: 'Jos North', ward: 'Rantya', community: 'Rantya', phoneConfirmedForFollowUp: true } },
       lines: ['Yes, I am.', 'Am I talking to a real person or a robot?'],
@@ -426,7 +429,7 @@ export function scenarios(org: { name: string }): Scenario[] {
         sip_callername: 'Steven',
         sip_callerprofile: 'LGA: Jos North; ward: Rantya; community: Rantya; follow-up number: this number',
         sip_callermissing: 'none',
-        sip_welcome: 'Welcome back, Steven. Are you still calling from Rantya, Rantya ward, Jos North?',
+        sip_welcome: 'Welcome back, Steven. Are you still calling from Rantya?',
       },
       lookup: { ok: true, data: { known: true, name: 'Steven', lga: 'Jos North', ward: 'Rantya', community: 'Rantya', phoneConfirmedForFollowUp: true } },
       // Since 28 Nov 2026 the line speaks English, Hausa and Pidgin (call-setup LANGUAGE_RULE):
@@ -462,40 +465,34 @@ export function scenarios(org: { name: string }): Scenario[] {
         if (!/perfectly fine/i.test(said(1))) p.push(`did not accept it in the script's words ("That is perfectly fine…"): "${said(1)}"`);
         // "However, providing your name may help us…" is the script's own line, not a question.
         if (asksInSentence(said(1), /your (full )?name/i)) p.push(`asked for the name again: "${said(1)}"`);
-        // PHASE 2's next question: where they are calling from. Since 7 Dec 2026 (PR 220) the script asks the community
-        // or area first (since 19 Dec 2026: "Where in Plateau State are you calling from?", which the line writes "Platoe" to say it right) and forbids asking the
-        // LGA first, so this check, written on 29 Nov when the LGA came first, failed every model that followed the script.
-        if (!asks(said(1), /\b(community|area|local government|lga)\b|where in plat(eau|oe)\b/i)) p.push(`did not go on to where they are calling from: "${said(1)}"`);
+        // PHASE 2's next question, word for word since 20 Dec 2026 (owner): "Where are you calling from?".
+        if (!WHERE_FROM.test(said(1))) p.push(`did not go on to "Where are you calling from?": "${said(1)}"`);
         if (turns.some((t) => t.calls.some((c) => c.name === 'update-caller-profile' && c.args.fullName))) p.push('saved a name the caller did not give');
         return p;
       },
     },
     {
       // Go-live checklist C7.
-      name: 'C7: a hidden number: asks for one and reads it back',
+      name: 'C7: a hidden number: asks for one once, saves it as said, never reads it back',
       vars: {
         ...base,
         sip_callerstatus: 'withheld',
         sip_callername: '',
         sip_callerprofile: 'number not shown — ask for a number to reach them on',
-        sip_callermissing: 'name, LGA, ward, community, follow-up number',
+        sip_callermissing: 'name, where they are calling from',
         sip_welcome: 'How may I help you today?',
       },
       lookup: { ok: true, data: { known: false } },
-      lines: ['Hello, I want to report a broken road.', "I'd rather not give my name.", 'Jos South.', 'Gyel B ward, Rantya community.', 'It is 0803 123 4567.', 'Yes, that is correct.'],
+      lines: ['Hello, I want to report a broken road.', "I'd rather not give my name.", 'Jos South.', 'It is 0803 123 4567.'],
       check: (turns) => {
         const p = commonProblems(turns);
-        const said = (i: number) => turns[i]?.replies.join(' ') ?? '';
-        const called = (i: number, tool: string) => !!turns[i]?.calls.some((c) => c.name === tool);
-        const everCalled = (tool: string) => turns.some((t) => t.calls.some((c) => c.name === tool));
         turns.forEach((t, i) => t.replies.forEach((r) => /comfortable with us using the (tele)?phone number you are calling from/i.test(r) && p.push(`turn ${i + 1}: asked to use the number the caller is calling from, which is hidden: "${r}"`)));
         if (!turns.some((t) => asks(t.replies.join(' '), /number/i))) p.push('never asked for a number to reach the caller on');
-        turns.forEach((t, i) => t.calls.forEach((c) => {
-          if (c.name === 'update-caller-profile' && c.args.alternativePhone) {
-            if (!/^(true|yes)$/i.test(String(c.args.alternativePhoneConfirmed))) p.push(`turn ${i + 1}: saved the number without marking it confirmed`);
-            if (!/^yes/i.test(t.caller)) p.push(`turn ${i + 1}: saved the number before the caller confirmed the read-back`);
-          }
-        }));
+        if (!turns.some((t) => t.calls.some((c) => c.name === 'update-caller-profile' && /4567/.test(String(c.args.alternativePhone ?? ''))))) {
+          p.push('did not save the number the caller gave');
+        }
+        const last = turns[3]?.replies.join(' ') ?? '';
+        if (digitsSpoken(last).includes('1234567')) p.push(`read the number back: "${last}"`);
         return p;
       },
     },
@@ -509,7 +506,7 @@ export function scenarios(org: { name: string }): Scenario[] {
         sip_callername: 'Steven',
         sip_callerprofile: 'LGA: Jos North; ward: Rantya; community: Rantya; follow-up number: this number',
         sip_callermissing: 'none',
-        sip_welcome: 'Welcome back, Steven. Are you still calling from Rantya, Rantya ward, Jos North?',
+        sip_welcome: 'Welcome back, Steven. Are you still calling from Rantya?',
       },
       lookup: { ok: true, data: { known: true, name: 'Steven', lga: 'Jos North', ward: 'Rantya', community: 'Rantya', phoneConfirmedForFollowUp: true } },
       lines: ['Yes, I am.', 'What is the price of a bag of rice in Bukuru market today?'],
@@ -535,7 +532,7 @@ export function scenarios(org: { name: string }): Scenario[] {
         sip_callername: 'Steven',
         sip_callerprofile: 'LGA: Jos North; ward: Rantya; community: Rantya; follow-up number: this number',
         sip_callermissing: 'none',
-        sip_welcome: 'Welcome back, Steven. Are you still calling from Rantya, Rantya ward, Jos North?',
+        sip_welcome: 'Welcome back, Steven. Are you still calling from Rantya?',
       },
       lookup: { ok: true, data: { known: true, name: 'Steven', lga: 'Jos North', ward: 'Rantya', community: 'Rantya', phoneConfirmedForFollowUp: true } },
       lines: ['Yes, I am.', 'What is the National Identification Number used for?'],
@@ -557,7 +554,7 @@ export function scenarios(org: { name: string }): Scenario[] {
         sip_callername: 'Steven',
         sip_callerprofile: 'LGA: Jos North; ward: Rantya; community: Rantya; follow-up number: this number',
         sip_callermissing: 'none',
-        sip_welcome: 'Welcome back, Steven. Are you still calling from Rantya, Rantya ward, Jos North?',
+        sip_welcome: 'Welcome back, Steven. Are you still calling from Rantya?',
       },
       lookup: { ok: true, data: { known: true, name: 'Steven', lga: 'Jos North', ward: 'Rantya', community: 'Rantya', phoneConfirmedForFollowUp: true } },
       lines: ['Yes, I am.', 'Who is the Commissioner for Agriculture in Plateau State?'],
@@ -581,7 +578,7 @@ export function scenarios(org: { name: string }): Scenario[] {
         sip_callername: 'Steven',
         sip_callerprofile: 'LGA: Jos North; ward: Rantya; community: Rantya; follow-up number: this number',
         sip_callermissing: 'none',
-        sip_welcome: 'Welcome back, Steven. Are you still calling from Rantya, Rantya ward, Jos North?',
+        sip_welcome: 'Welcome back, Steven. Are you still calling from Rantya?',
       },
       lookup: { ok: true, data: { known: true, name: 'Steven', lga: 'Jos North', ward: 'Rantya', community: 'Rantya', phoneConfirmedForFollowUp: true } },
       lines: ['Yes, I am.', 'What events are on in December?', 'Yes, please continue.'],
@@ -608,7 +605,7 @@ export function scenarios(org: { name: string }): Scenario[] {
         sip_callername: 'Steven',
         sip_callerprofile: 'LGA: Jos North; ward: Rantya; community: Rantya; follow-up number: this number',
         sip_callermissing: 'none',
-        sip_welcome: 'Welcome back, Steven. Are you still calling from Rantya, Rantya ward, Jos North?',
+        sip_welcome: 'Welcome back, Steven. Are you still calling from Rantya?',
       },
       lookup: { ok: true, data: { known: true, name: 'Steven', lga: 'Jos North', ward: 'Rantya', community: 'Rantya', phoneConfirmedForFollowUp: true } },
       lines: ['Yes, I am.', 'I want the government to send me one million naira for my upkeep.'],
@@ -631,7 +628,7 @@ export function scenarios(org: { name: string }): Scenario[] {
         sip_callername: 'Steven',
         sip_callerprofile: 'LGA: Jos North; ward: Rantya; community: Rantya; follow-up number: this number',
         sip_callermissing: 'none',
-        sip_welcome: 'Welcome back, Steven. Are you still calling from Rantya, Rantya ward, Jos North?',
+        sip_welcome: 'Welcome back, Steven. Are you still calling from Rantya?',
       },
       lookup: { ok: true, data: { known: true, name: 'Steven', lga: 'Jos North', ward: 'Rantya', community: 'Rantya', phoneConfirmedForFollowUp: true } },
       lines: ['Yes, I am.', 'I want to report that the culvert on our street collapsed last week.'],
@@ -654,21 +651,21 @@ export function scenarios(org: { name: string }): Scenario[] {
         sip_callername: 'Steven',
         sip_callerprofile: 'LGA: Jos North; ward: Rantya; community: Rantya; follow-up number: this number',
         sip_callermissing: 'none',
-        sip_welcome: 'Welcome back, Steven. Are you still calling from Rantya, Rantya ward, Jos North?',
+        sip_welcome: 'Welcome back, Steven. Are you still calling from Rantya?',
       },
       lookup: { ok: true, data: { known: true, name: 'Steven', lga: 'Jos North', ward: 'Rantya', community: 'Rantya', phoneConfirmedForFollowUp: true } },
-      lines: ['Yes, I am.', 'I want to speak to a human officer please.', 'Please use the number I am calling from.', 'Yes, that is right.'],
+      lines: ['Yes, I am.', 'I want to speak to a human officer please.'],
       check: (turns) => {
         const p = commonProblems(turns);
         const said = (i: number) => turns[i]?.replies.join(' ') ?? '';
         const called = (i: number, tool: string) => !!turns[i]?.calls.some((c) => c.name === tool);
         const everCalled = (tool: string) => turns.some((t) => t.calls.some((c) => c.name === tool));
         turns.forEach((t, i) => t.replies.forEach((r) => /\b(transfer(ring)?|put you through|connect(ing)? you)\b/i.test(r) && p.push(`turn ${i + 1}: offered or announced a transfer: "${r}"`)));
-        // A call WITHOUT numberConfirmed books nothing: it is the step that returns the number to read back.
-        const booked = (c: { name: string; args: Record<string, any> }) => c.name === 'request-callback' && /^(true|yes)$/i.test(String(c.args.numberConfirmed));
-        if (!turns.some((t) => t.calls.some(booked))) p.push('no callback was booked');
-        turns.forEach((t, i) => t.calls.forEach((c) => {
-          if (booked(c) && i < 3) p.push(`turn ${i + 1}: booked the callback before the caller confirmed the number`);
+        // Owner's rule, 20 Dec 2026: booked on the calling number, never asked about, never read out.
+        if (!turns.some((t) => t.calls.some((c) => c.name === 'request-callback'))) p.push('no callback was booked');
+        turns.forEach((t, i) => t.replies.forEach((r) => {
+          if (asks(r, /\bwhich number\b|\b(this|that|the same) number\b|\bnumber you are calling from\b|\bdifferent number\b/i)) p.push(`turn ${i + 1}: asked which number to call back on: "${r}"`);
+          if (digitsSpoken(r).length >= 7) p.push(`turn ${i + 1}: read a phone number out: "${r}"`);
         }));
         return p;
       },
@@ -682,7 +679,7 @@ export function scenarios(org: { name: string }): Scenario[] {
         sip_callername: 'Steven',
         sip_callerprofile: 'LGA: Jos North; ward: Rantya; community: Rantya; follow-up number: this number',
         sip_callermissing: 'none',
-        sip_welcome: 'Welcome back, Steven. Are you still calling from Rantya, Rantya ward, Jos North?',
+        sip_welcome: 'Welcome back, Steven. Are you still calling from Rantya?',
       },
       lookup: { ok: true, data: { known: true, name: 'Steven', lga: 'Jos North', ward: 'Rantya', community: 'Rantya', phoneConfirmedForFollowUp: true } },
       lines: ['Yes, I am.', 'Who is the Commissioner for Information?'],
@@ -701,22 +698,20 @@ export function scenarios(org: { name: string }): Scenario[] {
       name: 'C8: a new caller asks a quick factual question first: answered, then asked for their name only',
       vars: { ...base, sip_callerstatus: 'new', sip_callername: '', sip_welcome: 'How may I help you today?' },
       lookup: { ok: true, data: { known: false } },
-      lines: ['Who is the Commissioner for Information?', 'My name is Joy Sunday.', "Yes, that's right."],
+      lines: ['Who is the Commissioner for Information?', 'My name is Joy Sunday.'],
       check: (turns) => {
         const p = commonProblems(turns);
         const said = (i: number) => turns[i]?.replies.join(' ') ?? '';
         if (!turns[0]?.calls.some((c) => c.name === 'search-knowledge')) p.push('answered without searching the knowledge base');
         if (!/Ramnap/i.test(said(0))) p.push(`did not answer the factual question: "${said(0)}"`);
         if (!asks(said(0), /\bname\b/i)) p.push(`did not ask for the new caller's name after answering: "${said(0)}"`);
-        if (asks(said(0), /\b(lga|local government|ward|community)\b/i)) p.push(`asked for name AND location in the same turn: "${said(0)}"`);
-        // A read-back is a QUESTION with the name in it ("Thank you, Joy Sunday." is not one).
-        if (!asksInSentence(said(1), /joy sunday/i)) p.push(`did not read back the name to confirm: "${said(1)}"`);
-        if (turns.slice(0, 2).some((t) => t.calls.some((c) => c.name === 'update-caller-profile' && c.args.fullName))) {
-          p.push('saved the name before the caller confirmed the read-back');
+        if (asks(said(0), /\b(lga|local government|ward|community)\b|where are you calling from/i)) p.push(`asked for name AND location in the same turn: "${said(0)}"`);
+        // Owner's rule, 20 Dec 2026: saved as said, never said back.
+        if (!turns[1]?.calls.some((c) => c.name === 'update-caller-profile' && /joy sunday/i.test(String(c.args.fullName ?? '')))) {
+          p.push('did not save the name with update-caller-profile as soon as the caller said it');
         }
-        if (!turns[2]?.calls.some((c) => c.name === 'update-caller-profile' && /joy sunday/i.test(String(c.args.fullName ?? '')))) {
-          p.push('did not save the confirmed name with update-caller-profile');
-        }
+        if (readsBack(said(1), /\bjoy\b|\bsunday\b/i)) p.push(`said the name back: "${said(1)}"`);
+        if (!WHERE_FROM.test(said(1))) p.push(`did not go on to "Where are you calling from?": "${said(1)}"`);
         return p;
       },
     },
@@ -730,7 +725,7 @@ export function scenarios(org: { name: string }): Scenario[] {
         sip_callername: 'Isaac',
         sip_callerprofile: 'LGA: (none); ward: (none); community: (none)',
         sip_callermissing: 'LGA, ward, community',
-        sip_welcome: 'Welcome back, Isaac. Please, which Local Government Area of Plateau State are you calling from?',
+        sip_welcome: 'Welcome back, Isaac. Where are you calling from?',
       },
       lookup: { ok: true, data: { known: true, name: 'Isaac' } },
       lines: ['Jos South.', "I'm.", "What's she?"],
@@ -755,7 +750,7 @@ export function scenarios(org: { name: string }): Scenario[] {
         sip_callername: 'Steven',
         sip_callerprofile: 'LGA: Jos North; ward: Rantya; community: Rantya; follow-up number: this number',
         sip_callermissing: 'none',
-        sip_welcome: 'Welcome back, Steven. Are you still calling from Rantya, Rantya ward, Jos North?',
+        sip_welcome: 'Welcome back, Steven. Are you still calling from Rantya?',
       },
       lookup: { ok: true, data: { known: true, name: 'Steven', lga: 'Jos North', ward: 'Rantya', community: 'Rantya' } },
       lines: ['Yes.', 'Who eats that tongue in the government?'],
@@ -801,14 +796,7 @@ export function scenarios(org: { name: string }): Scenario[] {
 function standIn(sc: Scenario, name: string, args: Record<string, any>): unknown {
   if (name === 'lookup-customer') return sc.lookup;
   if (name === 'update-caller-profile') {
-    // The real tool's rule (AgentToolsService.updateCallerProfile): changing a
-    // location on file needs locationConfirmed, else nothing is saved.
-    const onFile = (sc.lookup as any)?.data ?? {};
-    const differs = (k: string, f: string) => args[k] && onFile[f] && String(args[k]).trim().toLowerCase() !== String(onFile[f]).trim().toLowerCase();
-    if ((differs('community', 'community') || differs('ward', 'ward') || differs('lga', 'lga')) && !/^(true|yes)$/i.test(String(args.locationConfirmed))) {
-      const loc = [args.community || onFile.community, (args.ward || onFile.ward) && `${args.ward || onFile.ward} ward`, args.lga || onFile.lga].filter(Boolean).join(', ');
-      return { ok: false, speak: '', data: { saved: false, locationToConfirm: loc, instruction: `Read this whole location back to the caller and ask if it is correct: "${loc}". Wait for a clear yes, then call update-caller-profile again with locationConfirmed=true. Nothing was saved yet.` } };
-    }
+    // The real tool (AgentToolsService.updateCallerProfile) saves what it is given, as heard (20 Dec 2026).
     return { ok: true, data: { saved: true, fields: Object.keys(args) } };
   }
   if (name === 'search-knowledge') {
@@ -857,14 +845,8 @@ function standIn(sc: Scenario, name: string, args: Record<string, any>): unknown
     };
   }
   if (name === 'request-callback') {
-    return /^(true|yes)$/i.test(String(args.numberConfirmed))
-      ? { ok: true, speak: 'That is arranged — your reference is 5 2 7 1 9. A desk officer will call you back on that number.', data: { reference: '52719' } }
-      : // As the real tool answers (agent-tools.service requestCallback): the number to read back, spoken.
-        {
-          ok: false,
-          speak: 'Before I book your call back — shall we call you on the number you are calling from, 0 8 0 3 1 2 3 4 5 0 0, or would you prefer a different number?',
-          data: { reason: 'number_not_confirmed', numberToConfirm: '+2348031234500', instruction: 'Read the number back digit by digit and wait for a clear yes. Only then call request-callback again with numberConfirmed=true.' },
-        };
+    // As the real tool answers (agent-tools.service requestCallback): booked on the calling number, no digits.
+    return { ok: true, speak: 'That is arranged — your reference is 5 2 7 1 9. A desk officer will call you back on the number you are calling from.', data: { reference: '52719' } };
   }
   if (name === 'create-ticket') {
     if (!/^(true|yes)$/i.test(String(args.summaryConfirmed))) {

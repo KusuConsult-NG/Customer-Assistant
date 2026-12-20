@@ -239,12 +239,12 @@ describe('a name the caller spelled is saved as spelled', () => {
     ['Call me on 0 8 0 3 1 2 3', null],
   ] as Array<[string, string | null]>)('%s → %s', (said, want) => expect(lastSpelledWord(said)).toBe(want));
 
-  it('"Dattong" after "d a t o n g" is not saved; the spelling is', () => {
+  it('"Dattong" after "d a t o n g" is saved as spelled, silently (no read-back since 20 Dec 2026)', () => {
     const earlier = "English Can you correct my name? Dattong. That's d a t o n g.";
-    const g = readBackGuard('update-caller-profile', { fullName: 'Dattong' }, 'Just to be sure, is it Dattong?', 'Yes.', earlier);
-    expect(g.args.fullName).toBeUndefined();
-    expect(g.note).toMatch(/spelled it "d a t o n g".*Use their spelling \("Datong"\)/);
-    const ok = readBackGuard('update-caller-profile', { fullName: 'Datong' }, 'Just to be sure, is it Datong?', 'Yes.', earlier);
+    const g = readBackGuard('update-caller-profile', { fullName: 'Ezekiel Dattong' }, 'Thank you.', 'Dattong.', earlier);
+    expect(g.args.fullName).toBe('Ezekiel Datong');
+    expect(g.note).toBeUndefined();
+    const ok = readBackGuard('update-caller-profile', { fullName: 'Datong' }, 'Thank you.', 'Yes.', earlier);
     expect(ok.args.fullName).toBe('Datong');
   });
 

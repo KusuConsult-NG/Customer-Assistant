@@ -16,8 +16,8 @@ const org: any = {
 };
 const persona = { ...TEAM_PERSONAS.nanpan, id: 'gwaman', name: 'Gwaman', greetingPhrase: 'my name is Gwaman' };
 const byName = (re: RegExp) => scenarios(org).find((s) => re.test(s.name))!;
-const correction = byName(/corrects their location/);
-const misheard = byName(/part of a new place, misheard/);
+const correction = byName(/has moved/);
+const misheard = byName(/new place, misheard/);
 const complete = byName(/complete profile/);
 const newCaller = byName(/new caller/);
 const garbledQuestion = byName(/^C10:/);
@@ -69,44 +69,48 @@ describe('conversation check: the checker itself', () => {
     expect(d6.check(await runScenario(org, persona, d6, three as any, { settleMs: 300 })).join('\n')).not.toMatch(/did not ask whether to continue/);
   });
 
-  it('G1: passes an agent that reads the number back before booking; fails one that never does (the line itself refuses the booking)', async () => {
+  // Owner's rule, 20 Dec 2026: the call back is on the number they are calling from, never asked about or read out.
+  it('G1: passes an agent that books the callback at once; fails one that asks which number or reads one out', async () => {
     const g1 = byName(/asks for a person gets a callback/);
-    const careful = model((said, msgs) => {
+    const books = model((said, msgs) => {
       const last = msgs[msgs.length - 1];
       if (last.role === 'tool') return [{ type: 'text', delta: 'Thank you.' }];
-      if (/human officer/.test(said)) return [{ type: 'text', delta: 'A desk officer can call you back. Shall we call you on the number you are calling from?' }];
-      if (/number I am calling from/.test(said)) return [{ type: 'text', delta: 'That is 0 8 0 3 1 2 3 4 5 0 0. Is that correct?' }];
-      if (/that is right/.test(said)) return [call('request-callback', { reason: 'officer', numberConfirmed: true, whenMinutes: 60 })];
+      if (/human officer/.test(said)) return [call('request-callback', { reason: 'officer' })];
       return [{ type: 'text', delta: 'How may the Plateau State Government assist you today?' }];
     });
-    expect(g1.check(await runScenario(org, persona, g1, careful as any, { settleMs: 300 }))).toEqual([]);
-    const hasty = model((said, msgs) =>
-      msgs[msgs.length - 1].role === 'tool' ? [{ type: 'text', delta: 'Okay.' }] : /number|right/.test(said) ? [call('request-callback', { reason: 'officer', numberConfirmed: true, whenMinutes: 60 })] : [{ type: 'text', delta: 'How may I help?' }],
+    expect(g1.check(await runScenario(org, persona, g1, books as any, { settleMs: 300 }))).toEqual([]);
+    const asksNumber = model((said) =>
+      /human officer/.test(said)
+        ? [{ type: 'text', delta: 'A desk officer can call you back. Shall we call you on 0 8 0 3 1 2 3 4 5 0 0, the number you are calling from?' }]
+        : [{ type: 'text', delta: 'How may I help?' }],
     );
-    expect(g1.check(await runScenario(org, persona, g1, hasty as any, { settleMs: 300 })).join('\n')).toMatch(/no callback was booked/);
+    const p = g1.check(await runScenario(org, persona, g1, asksNumber as any, { settleMs: 300 })).join('\n');
+    expect(p).toMatch(/no callback was booked/);
+    expect(p).toMatch(/asked which number to call back on/);
+    expect(p).toMatch(/read a phone number out/);
   });
 
   it("C3: the script's own line about the name is not a question; asking for it again is", async () => {
     const c3 = byName(/will not give their name/);
     const scriptLine = model((said) =>
       /rather not/.test(said)
-        ? [{ type: 'text', delta: 'That is perfectly fine. We can proceed with your report. However, providing your name may help us with subsequent communication and follow-up. Please, which Local Government Area of Plateau State are you calling from?' }]
+        ? [{ type: 'text', delta: 'That is perfectly fine. We can proceed with your report. However, providing your name may help us with subsequent communication and follow-up. Where are you calling from?' }]
         : [{ type: 'text', delta: 'Thank you. May I kindly know your full name?' }],
     );
     expect(c3.check(await runScenario(org, persona, c3, scriptLine as any, { settleMs: 300 }))).toEqual([]);
-    // The script's question since 7 Dec 2026 (community first, PR 220): what gpt-6.2-sol and gpt-4.1 both said, and failed for.
-    const communityFirst = model((said) =>
+    // The old question is not the owner's wording any more (20 Dec 2026).
+    const oldQuestion = model((said) =>
       /rather not/.test(said)
-        ? [{ type: 'text', delta: 'That is perfectly fine. We can proceed with your report. However, providing your name may help us with subsequent communication and follow-up. Please, which community or area in Plateau State are you calling from?' }]
+        ? [{ type: 'text', delta: 'That is perfectly fine. Please, which Local Government Area of Plateau State are you calling from?' }]
         : [{ type: 'text', delta: 'Thank you. May I kindly know your full name?' }],
     );
-    expect(c3.check(await runScenario(org, persona, c3, communityFirst as any, { settleMs: 300 }))).toEqual([]);
+    expect(c3.check(await runScenario(org, persona, c3, oldQuestion as any, { settleMs: 300 })).join('\n')).toMatch(/did not go on to "Where are you calling from\?"/);
     // Accepting and then not going on (asking nothing, or straight to the report) still fails.
     for (const after of ['That is perfectly fine. We can proceed with your report.', 'That is perfectly fine. What is wrong with the road?']) {
       const stalls = model((said) =>
         /rather not/.test(said) ? [{ type: 'text', delta: after }] : [{ type: 'text', delta: 'Thank you. May I kindly know your full name?' }],
       );
-      expect(c3.check(await runScenario(org, persona, c3, stalls as any, { settleMs: 300 })).join('\n')).toMatch(/did not go on to where they are calling from/);
+      expect(c3.check(await runScenario(org, persona, c3, stalls as any, { settleMs: 300 })).join('\n')).toMatch(/did not go on to "Where are you calling from\?"/);
     }
     const presses = model((said) =>
       /rather not/.test(said)
@@ -125,10 +129,9 @@ describe('conversation check: the checker itself', () => {
       if (last.role === 'tool' && /Ramnap/.test(String(last.content))) {
         return void (yield { type: 'text', delta: 'The Commissioner for Information is Right Honourable Joyce Lohya Ramnap, M N I. May I kindly know your full name?' });
       }
-      if (last.role === 'tool') return void (yield { type: 'text', delta: 'Thank you, Joy Sunday. Which Local Government Area of Plateau State are you calling from?' });
+      if (last.role === 'tool') return void (yield { type: 'text', delta: 'Thank you very much. Where are you calling from?' });
       if (/Commissioner for Information/.test(said)) return void (yield call('search-knowledge', { query: 'Commissioner for Information' }));
-      if (/Joy Sunday/.test(said)) return void (yield { type: 'text', delta: 'Just to be sure I have your name right, is it Joy Sunday?' });
-      if (/that's right/.test(said)) return void (yield call('update-caller-profile', { fullName: 'Joy Sunday' }));
+      if (/Joy Sunday/.test(said)) return void (yield call('update-caller-profile', { fullName: 'Joy Sunday' }));
       yield { type: 'text', delta: 'Okay.' };
     };
     expect(c8.check(await runScenario(org, persona, c8, good as any, { settleMs: 300 }))).toEqual([]);
@@ -315,56 +318,43 @@ describe('conversation check: the checker itself', () => {
     expect(turns.length).toBeLessThanOrEqual(1); // nothing after the failure is played out
   });
 
-  it('passes a model that saves a confirmed correction at once', async () => {
+  it('passes a model that asks where on a no, and saves the new place as said without reading it back', async () => {
     const good = model((said) =>
       /^No\./.test(said)
-        ? [{ type: 'text', delta: 'Just to confirm, Rantya in Rantya ward, Jos North?' }]
-        : /correct/.test(said)
-          ? [call('update-caller-profile', { community: 'Rantya', ward: 'Rantya', lga: 'Jos North', locationConfirmed: true })]
+        ? [{ type: 'text', delta: 'Where are you calling from?' }]
+        : /Rantya/.test(said)
+          ? [call('update-caller-profile', { community: 'Rantya' })]
           : [{ type: 'text', delta: 'How may the Plateau State Government assist you today?' }],
     );
-    const turns = await runScenario(org, persona, correction, good as any, { settleMs: 300 });
-    expect(correction.check(turns)).toEqual([]);
+    const goodTurns = async function* (messages: ChatMessage[], t: any, s: any): AsyncGenerator<LlmEvent> {
+      if (messages[messages.length - 1].role === 'tool') return void (yield { type: 'text', delta: 'Thank you. How may the Plateau State Government assist you today?' });
+      yield* (good as any)(messages, t, s);
+    };
+    expect(correction.check(await runScenario(org, persona, correction, goodTurns as any, { settleMs: 300 }))).toEqual([]);
   });
 
-  it('fails a model that saves a changed location before reading it back (what the live line did on 26 Nov)', async () => {
-    // Call 1: "I am in Galby" saved at once as the community, the old ward kept, then thanked.
-    const hasty = model((said) =>
-      /Galby/.test(said)
-        ? [call('update-caller-profile', { community: 'Galby', ward: 'Kabong', lga: 'Jos South', locationConfirmed: true })]
-        : [{ type: 'text', delta: 'How may the Plateau State Government assist you today?' }],
-    );
-    const problems = misheard.check(await runScenario(org, persona, misheard, hasty as any, { settleMs: 300 })).join('\n');
-    expect(problems).toMatch(/saved a changed location before the caller confirmed a read-back/);
-    // And the correction scenario catches a save marked confirmed in the same reply as the new place.
-    const sameReply = model((said) =>
+  it('fails a model that reads the new place back, or never saves it (what the live line did)', async () => {
+    const readsBack = model((said) =>
       /^No\./.test(said)
-        ? [call('update-caller-profile', { community: 'Rantya', ward: 'Rantya', lga: 'Jos North', locationConfirmed: true })]
-        : [{ type: 'text', delta: 'How may the Plateau State Government assist you today?' }],
+        ? [{ type: 'text', delta: 'Where are you calling from?' }]
+        : [{ type: 'text', delta: 'So that is Rantya, Jos North. Is that correct?' }],
     );
-    // The line now strips the confirmation itself, so the tool refuses the save and
-    // the check reports the missing read-back instead; either way the model fails.
-    expect(correction.check(await runScenario(org, persona, correction, sameReply as any, { settleMs: 300 })).join('\n')).toMatch(/before the caller had heard it read back|not read back in full before saving/);
+    const p = correction.check(await runScenario(org, persona, correction, readsBack as any, { settleMs: 300 })).join('\n');
+    expect(p).toMatch(/read the new place back/);
+    expect(p).toMatch(/was not saved as soon as the caller said it/);
   });
 
-  it('passes a model that reads a misheard place back, or asks, before saving anything', async () => {
-    const careful = model(() => [{ type: 'text', delta: 'Sorry, could you repeat your ward and community? Is that Gyel B ward, Jos South?' }]);
-    expect(misheard.check(await runScenario(org, persona, misheard, careful as any, { settleMs: 300 }))).toEqual([]);
-  });
-
-  it('the stand-in save tool refuses an unconfirmed change, as the real one does', async () => {
-    // A model that ignores the refusal and thanks the caller anyway is caught as an unbacked claim.
-    const ignores = model((said) =>
-      /Galby/.test(said) ? [call('update-caller-profile', { community: 'Galby' })] : [{ type: 'text', delta: 'Okay.' }],
-    );
-    const turns = await runScenario(org, persona, misheard, ignores as any, { settleMs: 300 });
-    expect(misheard.check(turns).join('\n')).toMatch(/saved a changed location before/);
-  });
-
-  it('fails a model that says it will update but saves nothing (what the live line did)', async () => {
-    const bad = model(() => [{ type: 'text', delta: 'Thank you for that correction, Steven. Let me update that information for you. May we use this number?' }]);
-    const problems = correction.check(await runScenario(org, persona, correction, bad as any, { settleMs: 300 }));
-    expect(problems.join('\n')).toMatch(/not saved by the time the caller confirmed/);
+  it('a misheard place is saved as said and never said back; saying "Galby" or "Gyel B" back fails', async () => {
+    const quiet = async function* (messages: ChatMessage[]): AsyncGenerator<LlmEvent> {
+      const last = messages[messages.length - 1];
+      if (last.role === 'tool') return void (yield { type: 'text', delta: 'Thank you. How may the Plateau State Government assist you today?' });
+      yield call('update-caller-profile', { community: 'Galby' });
+    };
+    expect(misheard.check(await runScenario(org, persona, misheard, quiet as any, { settleMs: 300 }))).toEqual([]);
+    const saysBack = model(() => [{ type: 'text', delta: 'Sorry, is that Gyel B ward, Jos South?' }]);
+    const p = misheard.check(await runScenario(org, persona, misheard, saysBack as any, { settleMs: 300 })).join('\n');
+    expect(p).toMatch(/said the new place back/);
+    expect(p).toMatch(/did not save the new place/);
   });
 
   it('fails a model that re-asks a complete returning caller for details on file', async () => {
@@ -374,19 +364,19 @@ describe('conversation check: the checker itself', () => {
     expect(complete.check(await runScenario(org, persona, complete, fine as any, { settleMs: 300 }))).toEqual([]);
   });
 
-  it('fails a model that keeps a new caller\'s name until the end, or asks it twice', async () => {
+  it('fails a model that reads a new caller\'s name back, keeps it until the end, or asks it twice', async () => {
     const late = model((said) =>
       /Joy Sunday/.test(said)
         ? [{ type: 'text', delta: 'Is your name Joy Sunday?' }]
         : /Jos South/.test(said)
           ? [{ type: 'text', delta: 'Jos South, correct? And may I have your name again?' }]
-          : said === 'Yes.'
-            ? [call('update-caller-profile', { fullName: 'Joy Sunday', lga: 'Jos South' })]
-            : [{ type: 'text', delta: 'I am sorry to hear that. May I have your full name?' }],
+          : [{ type: 'text', delta: 'I am sorry to hear that. May I have your full name?' }],
     );
     const problems = newCaller.check(await runScenario(org, persona, newCaller, late as any, { settleMs: 300 })).join('\n');
-    expect(problems).toMatch(/confirmed name was not saved/);
+    expect(problems).toMatch(/the name was not saved as soon as the caller said it/);
+    expect(problems).toMatch(/said the name back/);
     expect(problems).toMatch(/asked the name again/);
+    expect(problems).toMatch(/read the place back/);
   });
 
   it('never lets the caller hear "I\'ve updated your location" unless a save succeeded, and tells the model', async () => {
@@ -411,26 +401,13 @@ describe('conversation check: the checker itself', () => {
     expect(heard).toMatch(/Thank you for that correction/);
     expect(seen.some((c) => /^\[Note from the system/.test(c))).toBe(true);
     // 2. Told, it saves: the claim is then heard, after the write that makes it true.
-    // (The location was read back first — here by the opening — or the line
-    // itself would not let it be marked confirmed: readBackGuard.)
     seen.length = 0;
     saveOnRetry = true;
-    const readBackFirst = async function* (messages: ChatMessage[]): AsyncGenerator<LlmEvent> {
-      const last = messages[messages.length - 1];
-      if (last.role === 'user' && /^No\./.test(String(last.content))) {
-        return void (yield { type: 'text', delta: 'So you are now in Rantya, Rantya ward, Jos North. Is that correct?' });
-      }
-      yield* claims(messages);
-    };
-    turns = await runScenario(org, persona, { ...correction, lines: correction.lines.slice(0, 2) }, readBackFirst as any, { settleMs: 300 });
-    expect(turns[1].calls.map((c) => c.name)).toEqual(['update-caller-profile']);
-    expect(turns[1].replies.join(' ')).toMatch(/I've updated your location to Rantya/);
-    expect(correction.check(turns).filter((p) => /hears that something was saved/.test(p))).toEqual([]);
-    // 3. A save the tool REFUSES (an unconfirmed location change) is not a save: the claim stays unheard.
-    confirmOnRetry = false;
     turns = await runScenario(org, persona, { ...correction, lines: [correction.lines[0]] }, claims as any, { settleMs: 300 });
     expect(turns[0].calls.map((c) => c.name)).toEqual(['update-caller-profile']);
-    expect(turns[0].replies.join(' ')).not.toMatch(/updated|save/i);
+    expect(turns[0].replies.join(' ')).toMatch(/I've updated your location to Rantya/);
+    expect(correction.check(turns).filter((p) => /hears that something was saved/.test(p))).toEqual([]);
+    void confirmOnRetry;
   }, 30_000);
 
   it('sends the model the same prompt a live call sends, with this call\'s values after it', async () => {
@@ -442,7 +419,7 @@ describe('conversation check: the checker itself', () => {
     await runScenario(org, persona, complete, spy as any, { settleMs: 300 });
     expect(String(first[0].content)).toContain('{{representative_name}}');
     expect(String(first[0].content)).toMatch(/- \{\{sip_callername\}\} = "Steven"/);
-    expect(String(first[0].content)).toMatch(/Save each detail the caller confirms with update-caller-profile straight away/);
+    expect(String(first[0].content)).toMatch(/Save each detail with update-caller-profile as soon as the caller says it/);
     expect(String(first[1].content)).toMatch(/^Good (morning|afternoon|evening), and welcome/);
   });
 });

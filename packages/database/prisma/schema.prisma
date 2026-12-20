@@ -745,7 +745,20 @@ model CallLog {
   startedAt         DateTime              @default(now())
   endedAt           DateTime?
 
+  // ── Staff review (owner's rule, 20 Dec 2026) ──────────────────────────────
+  /// A staff member listened to the call and checked what the line wrote down.
+  /// The agent never reads a name, place or number back, so this check is
+  /// where a misheard one is corrected.
+  reviewedAt              DateTime?
+  reviewedById            String?
+  /// The transcript as a staff member corrected it. `transcript` is never
+  /// overwritten: it stays what the line heard.
+  transcriptCorrected     String?   @db.Text
+  transcriptCorrectedAt   DateTime?
+  transcriptCorrectedById String?
+
   @@index([organizationId, startedAt])
+  @@index([organizationId, reviewedAt])
   @@index([contactId])
   @@map("call_logs")
 }

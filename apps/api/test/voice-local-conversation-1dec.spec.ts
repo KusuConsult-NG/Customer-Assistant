@@ -19,29 +19,12 @@ import { nameReadBack, notForTheRecords, NOT_FOR_RECORDS_RESULT, readBackGuard, 
 import { KNOWLEDGE_RULE, callSystemPrompt } from '../src/voice-local/call-setup';
 import { PLACE_REMARK, scenarios } from '../src/voice-local/conversation-check';
 
-describe('A: a name is saved only after the caller heard it read back', () => {
-  const readBack = 'Thank you very much. Just to be sure I have your name right, is it Joy Sunday? Please correct me or spell it if I heard wrongly.';
-
-  it('saved after the read-back and a yes', () => {
-    const g = readBackGuard('update-caller-profile', { fullName: 'Joy Sunday' }, readBack, "Yes, that's right.");
-    expect(g.args.fullName).toBe('Joy Sunday');
+// Owner's rule, 20 Dec 2026: a name is saved as the caller says it and never read back; staff correct it.
+describe('A: a name is saved as heard, never held back for a read-back', () => {
+  it('saved straight from the caller\'s words, with the rest of the save', () => {
+    const g = readBackGuard('update-caller-profile', { fullName: 'Joy Sunday', lga: 'Jos South' }, 'May I have your full name, please?', 'My name is Joy Sunday.');
+    expect(g.args).toEqual({ fullName: 'Joy Sunday', lga: 'Jos South' });
     expect(g.note).toBeUndefined();
-  });
-
-  it('NOT saved straight from the caller\'s words (C8, 3 of 3 runs)', () => {
-    const g = readBackGuard('update-caller-profile', { fullName: 'Joy Sunday' }, 'May I have your full name, please?', 'My name is Joy Sunday.');
-    expect(g.args.fullName).toBeUndefined();
-    expect(g.note).toMatch(/name was NOT saved: read it back first .*is it Joy Sunday\?/);
-  });
-
-  it('NOT saved after a "Thank you, Joy" that is not the whole name, or after a no', () => {
-    expect(readBackGuard('update-caller-profile', { fullName: 'Joy Sunday' }, 'Thank you, Joy. Which LGA?', 'Jos South.').args.fullName).toBeUndefined();
-    expect(readBackGuard('update-caller-profile', { fullName: 'Joy Sunday' }, readBack, 'No, it is Joyce Sunday.').args.fullName).toBeUndefined();
-  });
-
-  it('the other fields in the same save still go through', () => {
-    const g = readBackGuard('update-caller-profile', { fullName: 'Joy Sunday', lga: 'Jos South' }, 'Which LGA are you calling from?', 'Jos South.');
-    expect(g.args).toEqual({ lga: 'Jos South' });
   });
 
   it('nameReadBack: every word of the name, any case and punctuation', () => {
@@ -131,8 +114,9 @@ describe('C: the script', () => {
     expect(prompt).toMatch(/acknowledge it plainly by name .*Never describe the place, never praise it, and never say you know it/);
   });
 
-  it('the quick-question path reads the name back before saving it', () => {
-    expect(prompt).toMatch(/quick factual question asked first.*read it back and ask them to confirm, exactly as below, and save it only after their yes/);
+  it('the quick-question path asks only for the name, and saves it as said without reading it back', () => {
+    expect(prompt).toMatch(/quick factual question asked first, answer it immediately and in the SAME reply ask ONLY for their full name/);
+    expect(prompt).toMatch(/save it with update-caller-profile \(fullName\) exactly as you heard it\. NEVER say the name back/);
   });
 
   it('a caller who said "broken for two weeks" is not asked when it started', () => {
@@ -152,17 +136,14 @@ describe('the conversation check catches each of them', () => {
   const byName = (re: RegExp) => scenarios({ name: 'Plateau' }).find((s) => re.test(s.name))!;
   const turn = (replies: string[], calls: Array<{ name: string; args: any }> = []) => ({ said: '', replies, calls }) as any;
 
-  it('C8 fails the 1 Dec run: name saved from the caller\'s words, "Thank you very much, Joy Sunday." taken for a read-back', () => {
+  it('C8 fails a run that says the name back or asks the old location question; passes one that saves it as said', () => {
     const c8 = byName(/^C8:/);
-    const problems = c8
-      .check([
-        turn(['The Commissioner for Information and Communication is Right Honourable Joyce Lohya Ramnap, M N I.', 'May I have your full name, please?'], [{ name: 'search-knowledge', args: {} }]),
-        turn(['Thank you very much, Joy Sunday.', 'Please, which Local Government Area of Platoe State are you calling from?'], [{ name: 'update-caller-profile', args: { fullName: 'Joy Sunday' } }]),
-        turn(['Thank you.'], []),
-      ])
-      .join('\n');
-    expect(problems).toMatch(/did not read back the name/);
-    expect(problems).toMatch(/saved the name before the caller confirmed/);
+    const first = turn(['The Commissioner for Information and Communication is Right Honourable Joyce Lohya Ramnap, M N I.', 'May I have your full name, please?'], [{ name: 'search-knowledge', args: {} }]);
+    const bad = c8.check([first, turn(['Thank you very much, Joy Sunday. Is that correct?'], [{ name: 'update-caller-profile', args: { fullName: 'Joy Sunday' } }])]).join('\n');
+    expect(bad).toMatch(/said the name back/);
+    expect(bad).toMatch(/did not go on to "Where are you calling from\?"/);
+    const good = c8.check([first, turn(['Thank you very much. Where are you calling from?'], [{ name: 'update-caller-profile', args: { fullName: 'Joy Sunday' } }])]);
+    expect(good).toEqual([]);
   });
 
   it('every scenario fails a reply that describes a place from memory', () => {

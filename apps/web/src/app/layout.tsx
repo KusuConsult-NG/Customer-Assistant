@@ -27,6 +27,7 @@ import {
   Landmark,
   Briefcase,
   ClipboardList,
+  ClipboardCheck,
   Bot,
   Activity
 } from 'lucide-react';
@@ -365,6 +366,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
                           link('/telephony', <PhoneCall className="w-4 h-4" />, 'Telephone Service'),
                           link('/scheduling', <Calendar className="w-4 h-4" />, 'Appointments'),
                           link('/callbacks', <PhoneCall className="w-4 h-4" />, 'Callback Queue'),
+                          link('/call-review', <ClipboardCheck className="w-4 h-4" />, 'Call Review'),
                           link('/cases', <ClipboardList className="w-4 h-4" />, 'Cases'),
                           link('/agent-provisioning', <Bot className="w-4 h-4" />, 'Agent Provisioning'),
                         ])}

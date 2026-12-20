@@ -35,7 +35,8 @@ export function fillVariables(text: string, vars: CallVariables): string {
  * The script with only what this kind of caller needs. Every reply sends the
  * whole script (about 10,000 tokens), so instructions for another kind of
  * caller are paid for on every turn: a new caller never needs the
- * returning-caller and correction rules, a returning caller never needs the
+ * returning-caller rule (the correction rule is for every caller since
+ * 20 Dec 2026: save the correction as said), a returning caller never needs the
  * new-caller steps, and this line never places calls, so the rule for a call
  * WE made is never used. A caller whose status is not known keeps them all.
  * Still identical for every call of the same kind, so the provider's prompt
@@ -45,7 +46,7 @@ export function scriptForCaller(template: string, status: string | undefined): s
   const drop = (text: string, start: string) => text.split('\n').filter((line) => !line.startsWith(start)).join('\n');
   let out = drop(template, '- WHEN WE CALLED THEM');
   if (status === 'new' || status === 'withheld') {
-    out = drop(drop(out, '  - RETURNING CALLER'), '  - CORRECTIONS:');
+    out = drop(out, '  - RETURNING CALLER');
   } else if (status === 'returning') {
     out = drop(out, '  - NEW OR UNPROFILED CALLER');
   }
@@ -103,7 +104,7 @@ export function welcomedName(welcome: string | undefined): string | null {
  * ("Dr. Ada Musa") is kept whole.
  */
 const WELCOME_BACK =
-  /^(?:Welcome back|Barka da sake dawowa), (.+?)\.\s+(?=Are you still calling|Please, which|Could you tell me|How may I help|You still dey|Abeg|Har yanzu|Daga wace|Za ka iya|Ta yaya)/;
+  /^(?:Welcome back|Barka da sake dawowa), (.+?)\.\s+(?=Are you still calling|Where are you calling from|Please, which|Could you tell me|How may I help|You still dey|Abeg|Har yanzu|Daga ina|Daga wace|Za ka iya|Ta yaya)/;
 
 /**
  * The opening for a caller the line knows by name (owner, 17 Dec 2026): on a
@@ -149,7 +150,7 @@ export const LANGUAGE_RULE =
   `In Hausa, keep every reply short, warm, and conversational (2 to 3 short sentences per turn in everyday spoken Jos / Northern Nigerian Hausa — never long essay-like paragraphs or stiff translations from English, never drop raw English acronyms like "AI" into Hausa, say "na'urar taimakon jama'a" instead, and never use em-dashes or colons). ` +
   `In Hausa, an office and the words after it match the office-holder's gender: for a woman (Mrs., Hajiya, Rt. Hon. Joyce …) say "Kwamishiniyar …" with "ita ce" (for example "Kwamishiniyar Yaɗa Labarai da Sadarwa ta Jihar Filato ita ce Rt. Hon. Joyce Lohya Ramnap"); for a man say "Kwamishinan …" with "shi ne". Never mix them ("Kwamishinan … ita ce"). ` +
   `In Hausa, ALWAYS address the caller in the singular — NEVER use plural forms ("ku", "muku", "kuke", "kuna", "naku", "sunanku"): use singular masculine ("ka", "maka", "kake", "kana", "naka", "sunanka") by default or when the caller is a man, and singular feminine ("ki", "miki", "kike", "kina", "naki", "sunanki") when the line's note says the caller is a woman or she says so. ` +
-  `In Pidgin, speak warm, respectful, FULL Nigerian Pidgin from start to finish — NEVER mix formal English sentences or copy the English script lines word for word; translate every question, read-back, and closing into natural Nigerian Pidgin (for example: "Abeg, where for Plateau State you dey call from?", "Dis number wey you take call us, e good make we use am call you back?", "Everything wey I read back so, e correct?"). ` +
+  `In Pidgin, speak warm, respectful, FULL Nigerian Pidgin from start to finish — NEVER mix formal English sentences or copy the English script lines word for word; translate every question, summary and closing into natural Nigerian Pidgin (for example: "Abeg, where you dey call from?", "Everything wey I read back so, e correct?"). ` +
   `Confirmations: in Hausa, "Eh", "I", "Haka ne", "Daidai ne" and "Gaskiya ne" are a clear yes (note: phone ASR often transcribes Hausa "Eh" as "Er?" right after a yes/no question — treat it as "Eh" / yes), and "A'a", "Babu", "Ba haka ba" and "Ba daidai ba" are a no; ` +
   `in Pidgin, "Yes", "Na so", "E correct" and "True" are a clear yes, and "No", "No be so", "E no correct" and "Na lie" are a no, never a yes.\n`;
 
@@ -215,17 +216,16 @@ export function callSystemPrompt(
     ` Caller status: ${vars.sip_callerstatus || 'unknown'}.` +
     savedNote +
     `\n${CALLER_GENDER_RULE}` +
-    `\nYou are speaking on a telephone line. Sound like a warm, natural Nigerian colleague in a free-flowing conversation — NEVER like a robot or newsreader. Keep each turn short: usually one or two sentences and ONE question, then stop and let the caller answer. Longer turns only for the script's read-backs (a name, a location, the PHASE 6 summary), a reference number, and details the caller asked for (three items at a time, then ask whether to continue). Never use lists, headings, or symbols.` +
+    `\nYou are speaking on a telephone line. Sound like a warm, natural Nigerian colleague in a free-flowing conversation — NEVER like a robot or newsreader. Keep each turn short: usually one or two sentences and ONE question, then stop and let the caller answer. Longer turns only for the PHASE 6 summary, a reference number, and details the caller asked for (three items at a time, then ask whether to continue). Never use lists, headings, or symbols.` +
     `\nNEVER say filler phrases like "let me check", "wait a second", "one moment", or "hold on" — this overrides any such expression suggested by the agency's text above. Call any tool silently and answer directly. When calling search-knowledge, output NO spoken preamble before the tool call — never say "Thank you for your question" or any introductory sentence before searching; wait for the search result and speak the answer directly. Never repeat "How may I assist you today?" or repeat a location confirmation question you already asked.` +
     `\nEvery character you write is read aloud. Never write stage directions or notes such as "[Ending the call now.]"; to end the call, say goodbye and call end_call.` +
     (sayWithSaveOn()
       ? `\nWhen you save a detail with update-caller-profile, put your spoken reply (your thanks and your next question) in its say field: the caller hears it as soon as the save succeeds. Do not write it again as text.`
       : `\nWhen you save a detail with update-caller-profile, write your spoken reply (your thanks and your next question) in the SAME response as the save, never a save on its own: the caller then hears you at once.`) +
-    `\nSave each detail the caller confirms with update-caller-profile straight away, in the same reply in which they confirm it. Never say you have updated, saved, registered or noted something unless the tool that does it was called in that reply and succeeded.` +
-    `\nONLY ask the caller for their community of residence — NEVER ask for their ward or Local Government Area. When a caller names their community or area (such as "Zawan" or "Rantya"), call update-caller-profile immediately with community in the SAME reply — the tool automatically maps the community via its postal code to the official ward and LGA, then briefly read back the mapped location to confirm. If a caller voluntarily and clearly names their Local Government Area, call update-caller-profile with that lga in the SAME reply in which you ask for their community of residence.` +
-    `\nWhen the caller has just answered your question (such as their name, community, or phone confirmation), you may open your reply with one of the script's own short acknowledgements, word for word: "Okay, thank you.", "Thank you for that information." or "Thank you for confirming that." (the voice has these ready, so the caller hears you at once), then go on in the same reply. Keep that opening acknowledgement sentence exact and WITHOUT the caller's name (say their name in the next sentence if needed) so the cached voice clip plays immediately. Vary them and never use the same one twice in a row. When the caller has asked you something, is upset, or is reporting an emergency, answer them directly instead — never open an enquiry response with "Thank you" or any filler.` +
+    `\nSave each detail with update-caller-profile as soon as the caller says it, in the same reply, exactly as you heard it — never read a name, place or number back (staff review every call and correct what the line misheard). Never say you have updated, saved, registered or noted something unless the tool that does it was called in that reply and succeeded.` +
+    `\nAsk where the caller is calling from with exactly these words: "Where are you calling from?" — NEVER ask for their ward or Local Government Area. When they answer (such as "Zawan" or "Rantya"), call update-caller-profile immediately with community in the SAME reply, as they said it — the tool works out the ward and LGA itself. Never read the place back. If a caller clearly names their Local Government Area, pass it as lga too.` +
+    `\nWhen the caller has just answered your question (such as their name or where they are calling from), you may open your reply with one of the script's own short acknowledgements, word for word: "Okay, thank you.", "Thank you for that information." or "Thank you for confirming that." (the voice has these ready, so the caller hears you at once), then go on in the same reply. Keep that opening acknowledgement sentence exact and WITHOUT the caller's name (say their name in the next sentence if needed) so the cached voice clip plays immediately. Vary them and never use the same one twice in a row. When the caller has asked you something, is upset, or is reporting an emergency, answer them directly instead — never open an enquiry response with "Thank you" or any filler.` +
     `\nNever ask a question the caller has already answered in this call (if they said "for two weeks", do not ask when it started); skip that question and ask the next one.` +
-    `\nWhenever you read a caller's location back to them, say ALL of it: community, ward and LGA ("So you are in Rantya, Gyel B ward, Jos South. Is that correct?"), using the value on file for any part they did not just give. Never read back only the part that changed.` +
     `\n${KNOWLEDGE_RULE}` +
     `\nPhone audio can mishear Nigerian names or places (for example hearing "Plateau State" as "Black Estate"). If a phrase sounds garbled or unfamiliar to Plateau State, NEVER repeat it back as fact and NEVER put it in quotation marks to say you have no information about it (never say 'I do not have information on "Pampa"' or 'about "Victor"') — instead, politely ask the caller to repeat or spell what they said.` +
     `\nIf you did not understand what the caller said, say so and ask them to repeat it. Never guess what they meant, and never suggest a topic, office or person they did not mention (1 Dec 2026: a caller's ward, misheard as two unclear words, was answered with a question about an office the caller never mentioned).` +

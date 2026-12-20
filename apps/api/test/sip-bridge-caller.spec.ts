@@ -79,13 +79,14 @@ describe('the bridge asks who is calling before the agent answers', () => {
     expect(f.sip_callername).toBe('Amina Dachung');
     expect(f.sip_callerprofile).toContain('Jos North');
     expect(f.sip_callermissing).toBe('none');
-    expect(f.sip_welcome).toBe('Welcome back, Amina Dachung. Are you still calling from Angwan Rogo, Naraguta B ward, Jos North?');
+    // Owner's rule, 20 Dec 2026: "Are you still calling from [the place they gave]?".
+    expect(f.sip_welcome).toBe('Welcome back, Amina Dachung. Are you still calling from Angwan Rogo?');
   });
 
-  it('greets a partly profiled caller by name and asks only for what is missing', async () => {
+  it('any place on file is enough: a caller with only an LGA is asked whether they are still calling from it', async () => {
     const f = fields((await ask('+2348031234002')).text);
-    expect(f.sip_callerstatus).toBe('partial');
-    expect(f.sip_welcome).toMatch(/^Welcome back, Gyang Bot\. Could you tell me your ward and community\?$/);
+    expect(f.sip_callerstatus).toBe('returning');
+    expect(f.sip_welcome).toBe('Welcome back, Gyang Bot. Are you still calling from Jos South?');
   });
 
   it('a caller nobody knows hears the default question, and nothing about anyone else', async () => {

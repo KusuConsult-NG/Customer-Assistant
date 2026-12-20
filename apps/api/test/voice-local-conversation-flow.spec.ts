@@ -74,10 +74,12 @@ describe('the instructions agree with themselves', () => {
     expect(prompt).toMatch(/that IS the lookup — answer the caller at once and do not call lookup-customer/);
   });
 
-  it('thanks a caller by name only after the name was read back and confirmed', () => {
+  // Owner's rule, 20 Dec 2026: the name is saved as said and never said back; staff correct it in the call review.
+  it('thanks a caller for their name without saying it back', () => {
     const line = prompt.split('\n').find((l) => l.includes('It is a pleasure speaking with you.'))!;
-    expect(line).toMatch(/CONFIRMED the name you read back/);
-    expect(prompt).toMatch(/repeat it back and ask them to confirm it/);
+    expect(line).toMatch(/never say their name back to them/);
+    expect(prompt).toMatch(/NEVER repeat the name back, never ask "is it …\?", and never ask them to confirm or spell it/);
+    expect(prompt).not.toMatch(/repeat it back and ask them to confirm it/);
   });
 
   it('says "let me check" nowhere it is asked for, and the line overrides the stored persona', () => {
@@ -92,7 +94,7 @@ describe('the instructions agree with themselves', () => {
   });
 
   it('asks a withheld caller for a number, and nobody else', () => {
-    expect(prompt).toMatch(/When the caller's number is shown, never ask them to tell you their phone number/);
+    expect(prompt).toMatch(/When the caller's number is shown, never ask them for a phone number, never ask whether we may use it, and never read it out/);
     expect(prompt).not.toMatch(/Never ask the caller to tell you their phone number — the system already has it\./);
   });
 
@@ -368,7 +370,7 @@ describe('a report is registered only after a clear yes', () => {
   it('says what is and is not a yes, asks the closing question first, and saves the LGA when named', () => {
     expect(prompt).toMatch(/"No", "Nothing else", a correction or anything unclear is NOT a yes/);
     expect(prompt).toMatch(/always ask the PHASE 3 closing question \("Is there any additional information, evidence or detail/);
-    expect(local).toMatch(/clearly names their Local Government Area, call update-caller-profile with that lga in the SAME reply/);
+    expect(local).toMatch(/If a caller clearly names their Local Government Area, pass it as lga too/);
   });
 
   it('may open with the script\'s own short acknowledgements (ready on disk), varied, and not when the caller asked something', () => {
@@ -380,10 +382,10 @@ describe('a report is registered only after a clear yes', () => {
     for (const ack of ['Okay, thank you.', 'Thank you for that information.', 'Thank you for confirming that.']) expect(scriptLines()).toContain(ack);
   });
 
-  it('reads a location back whole: community, ward and LGA, the on-file value for any part not just given', () => {
-    // 28 Nov call: the caller corrected the ward and the agent read back only "Gyel B".
-    expect(local).toMatch(/read a caller's location back to them, say ALL of it: community, ward and LGA/);
-    expect(local).toMatch(/using the value on file for any part they did not just give\. Never read back only the part that changed\./);
+  it('asks "Where are you calling from?" word for word and never reads the place back (owner, 20 Dec 2026)', () => {
+    expect(local).toMatch(/Ask where the caller is calling from with exactly these words: "Where are you calling from\?"/);
+    expect(local).toMatch(/Never read the place back\./);
+    expect(local).not.toMatch(/read a caller's location back to them/);
   });
 
   it('refuses create-ticket after the caller says "No…", and only then', () => {

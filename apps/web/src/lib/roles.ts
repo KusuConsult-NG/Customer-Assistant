@@ -54,6 +54,8 @@ export const SCREENS: Record<string, { view: Role[]; write: Role[]; label: strin
   '/telephony':           { view: ALL,    write: DESK,   label: 'Telephone Service' },
   '/scheduling':          { view: ALL,    write: DESK,   label: 'Appointments' },
   '/callbacks':           { view: ALL,    write: DESK,   label: 'Callback Queue' },
+  // Every call is checked by a person (owner's rule, 20 Dec 2026): front-desk work, so AGENT corrects too.
+  '/call-review':         { view: ALL,    write: DESK,   label: 'Call Review' },
   '/agent-provisioning':  { view: ADMINS, write: ADMINS, label: 'Agent Provisioning' },
   '/services':            { view: ALL,    write: ADMINS, label: 'Services & Locations' },
   '/budget':              { view: ALL,    write: ADMINS, label: 'Budget & Projects' },

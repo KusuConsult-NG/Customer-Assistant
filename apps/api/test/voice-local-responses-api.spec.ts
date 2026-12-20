@@ -226,7 +226,7 @@ describe('gpt-6.x speaks through the Responses API', () => {
     expect(Object.keys(profile.parameters.properties)).toContain('phoneConfirmedForFollowUp');
     // A callback time is asked of nobody by the script; missing, it is booked within the hour (never "0", one minute).
     const callback = body.tools.find((t: any) => t.name === 'request-callback');
-    expect(callback.parameters.required).toEqual(['reason', 'numberConfirmed']);
+    expect(callback.parameters.required).toEqual(['reason']);
     expect(callbackMinutes(undefined)).toBe(60);
   });
 
