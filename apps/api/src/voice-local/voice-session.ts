@@ -1971,6 +1971,21 @@ export class VoiceSession {
           if (ran.wrote) wrote = true;
           allOk = ran.allOk;
         }
+        // A save with nothing said: the words the model wrote into the save (its `say`), spoken now that it
+        // succeeded, through the same checks as any reply. Not when it failed: the model is asked again, as before.
+        const sayNow = !told() && allOk && !abort.signal.aborted && !this.hangupRequested ? wordsWithSave(calls) : '';
+        if (sayNow) {
+          this.turnStreamDone = false;
+          const parts = new SentenceSplitter({ firstAtComma });
+          for (const sentence of [...parts.push(sayNow), parts.flush()].filter((x): x is string => !!x && !!x.trim())) emit(sentence);
+          this.turnStreamDone = true;
+          if (!this.outcome && this.turnPendingSynths === 0 && this.turnPrebuffer.length > 0) this.flushPrebuffer();
+          const lastAssistant = [...this.messages].reverse().find((m) => m.role === 'assistant') as { content: string | null } | undefined;
+          if (lastAssistant && told()) lastAssistant.content = told();
+          if (this.transcript[record]) this.transcript[record].message = told();
+          saidThisReply[saidThisReply.length - 1] = told();
+          this.deps.log('voice_local_said_with_save', { chars: told().length });
+        }
         await this.saveNamedLga(calls, told());
         if (ran.searched) {
           searched = true;
@@ -2204,6 +2219,8 @@ export class VoiceSession {
         this.messages.push({ role: 'tool', tool_call_id: call.id, content: '{"ok":false,"message":"The arguments were not valid JSON. Try again."}' });
         continue;
       }
+      // The words to speak (wordsWithSave) are not a detail of the caller's profile.
+      if (call.function.name === 'update-caller-profile') delete args.say;
       const refusal = unconfirmedReport(call.function.name, args, lastCallerWords(this.messages));
       if (refusal) {
         // The model read a "No, nothing else." as the yes to its summary and
@@ -2784,6 +2801,24 @@ export function isClauseCut(piece: string): boolean {
 }
 export const MIN_VOICE_FRAMES = 5;
 /** Words finalised this long after a voiced turn are that turn's late words, not noise (19 Dec 2026: 4.6 s). */
+/**
+ * What a response that only saved the caller's profile wrote for the caller to hear (update-caller-profile's
+ * `say`, voice-tools.ts), or '' when it called anything else or wrote nothing there.
+ */
+export function wordsWithSave(calls: readonly ToolCall[]): string {
+  if (!calls.length || !calls.every((c) => c.function.name === 'update-caller-profile')) return '';
+  const said: string[] = [];
+  for (const c of calls) {
+    try {
+      const v = JSON.parse(c.function.arguments || '{}')?.say;
+      if (typeof v === 'string' && v.trim() && !said.includes(v.trim())) said.push(v.trim());
+    } catch {
+      return '';
+    }
+  }
+  return said.join(' ');
+}
+
 export const LATE_WORDS_MS = 6_000;
 export function isLateWords(sinceLastCommitMs: number, lastCommitVoicedFrames: number): boolean {
   return lastCommitVoicedFrames >= MIN_VOICE_FRAMES && sinceLastCommitMs >= 0 && sinceLastCommitMs <= LATE_WORDS_MS;

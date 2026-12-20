@@ -221,7 +221,8 @@ describe('gpt-6.x speaks through the Responses API', () => {
     expect(body.tools.length).toBeGreaterThan(0);
     for (const t of body.tools) expect(t.strict).toBe(false);
     const profile = body.tools.find((t: any) => t.name === 'update-caller-profile');
-    expect(profile.parameters.required).toEqual([]);
+    // Every profile field stays optional; only the words to speak once it is saved are asked for (say, 20 Dec 2026).
+    expect(profile.parameters.required).toEqual(['say']);
     expect(Object.keys(profile.parameters.properties)).toContain('phoneConfirmedForFollowUp');
     // A callback time is asked of nobody by the script; missing, it is booked within the hour (never "0", one minute).
     const callback = body.tools.find((t: any) => t.name === 'request-callback');

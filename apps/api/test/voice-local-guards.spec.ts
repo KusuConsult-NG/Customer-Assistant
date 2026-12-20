@@ -26,8 +26,10 @@ import {
   unconfirmedReport,
   VoiceSession,
   sameClosingAsBefore,
+  wordsWithSave,
 } from '../src/voice-local/voice-session';
 import { MORE_LINES, nextMoreLine } from '../src/voice-local/fillers';
+import { localToolDefinitions, SAY_WITH_SAVE_DESCRIPTION } from '../src/voice-local/voice-tools';
 import { assistantStaticLines, hausaStaticLines } from '../src/voice-local/prerender';
 import { reviewItems, renderReview, KNOWN_TROUBLE } from '../src/voice-local/pronunciation-review';
 import { callSystemPrompt, scriptForCaller } from '../src/voice-local/call-setup';
@@ -611,6 +613,79 @@ describe('the session enforces it', () => {
   });
 });
 
+describe('the words written into a save (update-caller-profile say, 20 Dec 2026: 24 of 24 profile-only first requests said nothing)', () => {
+  const thenAsked = 'Thank you for confirming that. Where in Plateau State are you calling from?';
+  const readBack = 'Just to be sure I have your name right, is it Samuel Wilson?';
+  const saidToCaller = (m: ChatMessage[]) => m.filter((x) => x.role === 'assistant').map((x) => String(x.content ?? '')).join(' | ');
+
+  it('speaks them once the save succeeds, keeps them out of the save, and makes no second model request', async () => {
+    const t = await session((m) =>
+      /My name is/.test(lastUser(m)) ? [{ type: 'text', delta: readBack }] : last(m).role === 'tool' ? [{ type: 'text', delta: 'Where in Plateau State are you calling from?' }] : [call('update-caller-profile', { fullName: 'Samuel Wilson', say: thenAsked })],
+    );
+    await t.say('My name is Samuel Wilson.');
+    const before = t.modelCalls();
+    await t.say('Yes, that is correct.');
+    await t.s.finish('completed');
+    expect(t.tools).toEqual([{ name: 'update-caller-profile', args: { fullName: 'Samuel Wilson' } }]);
+    expect(t.modelCalls() - before).toBe(1);
+    expect(saidToCaller(t.messages())).toContain(thenAsked);
+    expect(t.logs).toEqual(expect.arrayContaining(['voice_local_said_with_save', 'voice_local_second_trip_skipped']));
+  });
+
+  it('never speaks them when the save failed: the model is asked again, as before', async () => {
+    const t = await session(
+      (m) => (last(m).role === 'tool' ? [{ type: 'text', delta: 'Could you spell your name for me, please?' }] : [call('update-caller-profile', { fullName: 'Jos South', say: 'Thank you, Jos South. Where are you calling from?' })]),
+      () => ({ ok: false, message: 'a place, not a name' }),
+    );
+    await t.say('My name is Jos South.');
+    await t.s.finish('completed');
+    expect(t.modelCalls()).toBe(2);
+    expect(saidToCaller(t.messages())).not.toContain('Thank you, Jos South');
+    expect(saidToCaller(t.messages())).toContain('Could you spell your name');
+    expect(t.logs).not.toContain('voice_local_said_with_save');
+  });
+
+  it('does not speak them twice when the model also spoke in the same response', async () => {
+    const t = await session((m) =>
+      /My name is/.test(lastUser(m))
+        ? [{ type: 'text', delta: readBack }]
+        : last(m).role === 'tool'
+          ? [{ type: 'text', delta: 'Okay.' }]
+          : [{ type: 'text', delta: 'Thank you. Where in Plateau State are you calling from?' }, call('update-caller-profile', { fullName: 'Samuel Wilson', say: thenAsked })],
+    );
+    await t.say('My name is Samuel Wilson.');
+    const before = t.modelCalls();
+    await t.say('Yes, that is correct.');
+    await t.s.finish('completed');
+    expect(t.modelCalls() - before).toBe(1);
+    expect(saidToCaller(t.messages())).not.toContain(thenAsked);
+    expect(t.logs).not.toContain('voice_local_said_with_save');
+  });
+
+  it('only for a response that did nothing but save the profile', () => {
+    const c = (name: string, args: object) => (call(name, args) as any).calls[0] as ToolCall;
+    expect(wordsWithSave([c('update-caller-profile', { lga: 'Mangu', say: ' Thank you. Which community? ' })])).toBe('Thank you. Which community?');
+    expect(wordsWithSave([c('update-caller-profile', { lga: 'Mangu', say: 'A?' }), c('update-caller-profile', { ward: 'B', say: 'A?' })])).toBe('A?');
+    expect(wordsWithSave([c('update-caller-profile', { lga: 'Mangu', say: 'A?' }), c('search-knowledge', { query: 'x' })])).toBe('');
+    expect(wordsWithSave([c('update-caller-profile', { lga: 'Mangu' })])).toBe('');
+    expect(wordsWithSave([])).toBe('');
+  });
+
+  it('is offered to the model as a required field of the profile save on this line only, and LOCAL_VOICE_SAY_WITH_SAVE=off removes it', () => {
+    const profile = () => localToolDefinitions({ contactCentre: true }).find((x) => x.function.name === 'update-caller-profile')!.function.parameters as any;
+    expect(profile().properties.say.description).toBe(SAY_WITH_SAVE_DESCRIPTION);
+    expect(profile().required).toContain('say');
+    expect(localToolDefinitions({ contactCentre: true }).filter((x) => (x.function.parameters as any).properties?.say).map((x) => x.function.name)).toEqual(['update-caller-profile']);
+    process.env.LOCAL_VOICE_SAY_WITH_SAVE = 'off';
+    try {
+      expect(profile().properties.say).toBeUndefined();
+      expect(profile().required ?? []).not.toContain('say');
+    } finally {
+      delete process.env.LOCAL_VOICE_SAY_WITH_SAVE;
+    }
+  });
+});
+
 describe('the script sent per call', () => {
   const org: any = { name: 'Plateau State Government Citizen Contact Centre', slug: 'plateau-state', timezone: 'Africa/Lagos', welcomeMessage: '<governor>x</governor>' };
   const prompt = (status: string) => callSystemPrompt(org, { id: 'x', name: 'Ngozi', gender: 'female' } as any, { sip_callerstatus: status }, new Date('2026-11-28T10:00:00Z'));
@@ -637,8 +712,14 @@ describe('the script sent per call', () => {
     expect(prompt('new')).toMatch(/Never ask a question the caller has already answered in this call/);
   });
 
-  it('asks for the spoken reply in the same response as a save', () => {
-    expect(prompt('new')).toMatch(/write your spoken reply \(your thanks and your next question\) in the SAME response as the save, never a save on its own/);
+  it('asks for the spoken reply in the save itself (its say field), or in the same response when that is switched off', () => {
+    expect(prompt('new')).toMatch(/put your spoken reply \(your thanks and your next question\) in its say field/);
+    process.env.LOCAL_VOICE_SAY_WITH_SAVE = 'off';
+    try {
+      expect(prompt('new')).toMatch(/write your spoken reply \(your thanks and your next question\) in the SAME response as the save, never a save on its own/);
+    } finally {
+      delete process.env.LOCAL_VOICE_SAY_WITH_SAVE;
+    }
   });
 });
 
