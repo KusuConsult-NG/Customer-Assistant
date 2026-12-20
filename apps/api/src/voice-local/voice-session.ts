@@ -1,6 +1,6 @@
 import { FRAME_BYTES, FRAME_MS } from './audiosocket';
 import { CallRecorder, forPlayback, rms, silence, StreamingPlaybackEdges, toFrames } from './pcm';
-import { ALL_FILLERS, ALL_HAUSA_FILLERS, ALL_PIDGIN_FILLERS, agentAskedSomething, CHECK_IN_LINES, FOLLOW_UP_LINES, LOOKUP_TOOLS, REPEAT_LINES, isCallerEnquiry, isDistress, lookupPool, pickFiller, thanksPool, withoutEchoedAck } from './fillers';
+import { ALL_FILLERS, ALL_HAUSA_FILLERS, ALL_PIDGIN_FILLERS, agentAskedSomething, CHECK_IN_LINES, FOLLOW_UP_LINES, nextMoreLine, LOOKUP_TOOLS, REPEAT_LINES, isCallerEnquiry, isDistress, lookupPool, pickFiller, thanksPool, withoutEchoedAck } from './fillers';
 import { SentenceSplitter, TITLE_ABBREVIATIONS, type ChatMessage, type LlmEvent, type LlmUsage, type OnUsage, type ToolCall } from './llm';
 import type { CachedSpeech, SpitchTiming } from './tts';
 import type { HausaTurnTranscriber, SttEvents, SttFactory, SttLanguage, SttStream } from './stt';
@@ -348,6 +348,14 @@ export function lookupLinesEnabled(): boolean {
   const raw = process.env.LOCAL_VOICE_LOOKUP_LINES?.trim().toLowerCase();
   return !(raw === 'off' || raw === '0' || raw === 'false');
 }
+/**
+ * The thank-you filler after a caller answers the agent's question: OFF since 19 Dec 2026 (owner). It played
+ * while callers paused mid-sentence and talked over them (call fbea27ba: "Alright, thank you." half a second
+ * before the caller went on). Lookup lines stay. LOCAL_VOICE_THANKS_FILLER=on brings it back.
+ */
+export function thanksFillerOn(): boolean {
+  return /^(1|on|true|yes)$/i.test(process.env.LOCAL_VOICE_THANKS_FILLER?.trim() ?? '');
+}
 /** Owner, 16 Dec 2026: at most 2 fillers across an entire call (thank-you or lookup). */
 export const MAX_FILLERS_PER_CALL = 2;
 export function maxFillersPerCall(): number {
@@ -497,6 +505,9 @@ export class VoiceSession {
   private callerVoiceFrames = 0;
   /** Frames loud enough to be speech since the last caller turn was taken (words without voice are not a turn). */
   private voiceFramesSinceTurn = 0;
+  /** When the last turn was committed, and how much voice it had: late words follow a voiced turn (isLateWords). */
+  private lastCommitAt = 0;
+  private lastCommitVoiced = 0;
   /** A name was saved on this call (update-caller-profile with fullName succeeded). */
   private nameSaved = false;
   private callerPeak = 0;
@@ -1168,7 +1179,13 @@ export class VoiceSession {
     // loud enough to be speech. Recognition wrote them from noise or silence; they are not the caller's.
     const voiced = this.voiceFramesSinceTurn;
     this.voiceFramesSinceTurn = 0;
-    if (requireVoiceForWords() && this.callerFrames >= MIN_AUDIO_FRAMES_TO_JUDGE && voiced < MIN_VOICE_FRAMES) {
+    // Recognition can finalise the last words of a turn after the turn has ended: their voice was
+    // counted in that turn, not this one. 19 Dec 2026, call 73e4d654: "Okay, my name is Samuel" ended
+    // the turn and "Wilson" came 4.6 s later with 60 ms of voice; dropped, the agent asked for the
+    // surname the caller had already given. Words that close behind a voiced turn are the caller's.
+    const lateWords = voiced < MIN_VOICE_FRAMES && isLateWords(this.now() - this.lastCommitAt, this.lastCommitVoiced);
+    if (lateWords) this.deps.log('voice_local_late_words', { words: said.split(/\s+/).length, after_ms: this.now() - this.lastCommitAt });
+    if (requireVoiceForWords() && !lateWords && this.callerFrames >= MIN_AUDIO_FRAMES_TO_JUDGE && voiced < MIN_VOICE_FRAMES) {
       this.heard = [];
       this.turnAudio = [];
       this.turnJudgements = [];
@@ -1179,6 +1196,8 @@ export class VoiceSession {
       return;
     }
     this.committedBy = signal;
+    this.lastCommitAt = this.now();
+    this.lastCommitVoiced = lateWords ? 0 : voiced;
     this.logSmartTurn(signal, voiced);
     this.heard = [];
     this.lastInterim = '';
@@ -1516,7 +1535,7 @@ export class VoiceSession {
       this.ackTimer.unref?.();
       return;
     }
-    if (this.thanksPlayedInCall || !agentAskedSomething(agentWordsBeforeCaller(this.messages))) return;
+    if (!thanksFillerOn() || this.thanksPlayedInCall || !agentAskedSomething(agentWordsBeforeCaller(this.messages))) return;
     this.ackTimer = setTimeout(() => {
       this.ackTimer = null;
       if (this.turnFirstAudio || this.outcome || this.playQueue.length || this.ackPlayedThisTurn || this.fillerAwaitingAnswer) return;
@@ -1641,8 +1660,13 @@ export class VoiceSession {
   followUpAfterAnswer(told: string): string | null {
     if (!told.trim() || /\?/.test(told)) return null;
     const lang = this.activeLanguage;
-    return this.nameStillNeeded() ? FOLLOW_UP_LINES.name[lang] : FOLLOW_UP_LINES.more[lang];
+    if (this.nameStillNeeded()) return FOLLOW_UP_LINES.name[lang];
+    const line = nextMoreLine(lang, this.moreLinesSaid);
+    this.moreLinesSaid.push(line);
+    return line;
   }
+  /** The "anything else" lines this call has heard, oldest first (MORE_LINES). */
+  private moreLinesSaid: string[] = [];
 
   /** No name on file, none saved on this call, and the caller has not declined to give one. */
   private nameStillNeeded(): boolean {
@@ -1790,6 +1814,7 @@ export class VoiceSession {
         // 2026 the answer was held (named before the search) while what came after it ("She also
         // oversees Tourism…", "Is there anything else…?") was spoken, BEFORE the answer.
         let holdRest = false;
+        let factTail = false;
         const heldAfter: string[] = [];
         const spokenParts: string[] = [];
         // Earlier in the call: what the caller and the agent said (the caller's LGA, their name…) and this
@@ -1809,8 +1834,33 @@ export class VoiceSession {
             heldAfter.push(sentence);
             return;
           }
+          // The rest of a sentence whose first part (cut at its comma, SentenceSplitter firstAtComma) was held.
+          // Spoken alone it was a fragment: 19 Dec 2026, call 73e4d654, the caller heard only "including in
+          // Barkin Ladi." after the Operation Rainbow clause before it was held.
+          if (factTail) {
+            factTail = false;
+            heldFacts[heldFacts.length - 1] += ` ${sentence}`;
+            return;
+          }
           const extra = searched ? unbackedHolder(sentence, searchText) ?? unbackedFacts(sentence, searchText, earlier) : null;
           const invented = presumedPurpose(sentence, callerWords);
+          // "Please, go ahead with your question. Is there anything else I can assist you with today?" (19 Dec
+          // 2026, the 11:53 UTC call): inviting a question and offering to end in one breath. Nor after a question already
+          // asked in this reply: the caller is left two questions to answer.
+          if (isGenericMoreQuestion(sentence) && spokenParts.some((p) => invitesOrAsks(p))) {
+            this.deps.log('voice_local_extra_closing_dropped');
+            return;
+          }
+          // The same closing question as the last reply (owner, 19 Dec 2026: "Is there anything else I can assist
+          // you with today?" after every answer): another approved wording, already on disk, instead.
+          if (isGenericMoreQuestion(sentence) && sameClosingAsBefore(sentence, this.messages, this.moreLinesSaid)) {
+            const varied = nextMoreLine(this.activeLanguage, [...this.moreLinesSaid, sentence.trim()]);
+            this.moreLinesSaid.push(varied);
+            this.deps.log('voice_local_closing_varied');
+            spokenParts.push(varied);
+            this.say(varied, abort.signal);
+            return;
+          }
           if (nameNeededNow && searched && isGenericMoreQuestion(sentence)) {
             swappedForName = true;
             this.deps.log('voice_local_name_question_swapped');
@@ -1831,6 +1881,7 @@ export class VoiceSession {
           } else if (extra) {
             // Only the added sentence: the answer before it was already spoken, and the question after it still is.
             heldFacts.push(sentence);
+            factTail = isClauseCut(sentence);
             this.deps.log('voice_local_unbacked_fact', { facts: extra.slice(0, 8) });
           } else if (!wrote && isSaveClaim(sentence)) held.push(sentence);
           else {
@@ -2727,7 +2778,16 @@ export function unbackedHolder(sentence: string, result: string): string[] | nul
 }
 
 /** Since the last caller turn, at least this much speech-level sound (5 frames, 100 ms) for words to count. */
+/** A piece cut at a comma (SentenceSplitter firstAtComma), not at the end of its sentence. */
+export function isClauseCut(piece: string): boolean {
+  return /,\s*$/.test(piece);
+}
 export const MIN_VOICE_FRAMES = 5;
+/** Words finalised this long after a voiced turn are that turn's late words, not noise (19 Dec 2026: 4.6 s). */
+export const LATE_WORDS_MS = 6_000;
+export function isLateWords(sinceLastCommitMs: number, lastCommitVoicedFrames: number): boolean {
+  return lastCommitVoicedFrames >= MIN_VOICE_FRAMES && sinceLastCommitMs >= 0 && sinceLastCommitMs <= LATE_WORDS_MS;
+}
 /** Judged only once the line's audio is arriving (1 s): no audio at all is a different fault, logged elsewhere. */
 const MIN_AUDIO_FRAMES_TO_JUDGE = 50;
 /** LOCAL_VOICE_REQUIRE_VOICE=0 turns the words-without-voice check off. */
@@ -2826,6 +2886,23 @@ export const UNISSUED_REFERENCE_NOTE =
  * abu dabam?", "You need any other thing?"): swapped for the name question while a new caller's name is needed.
  */
 const GENERIC_MORE = /\b(anything else|any other (?:thing|question|information|way)|something else|wani abu(?: kuma| dabam| daban)?|karin bayani|ƙarin bayani|other thing)\b[^?]*\?\s*$/i;
+/** The closing question `sentence` was already the last one the caller heard: in the previous reply, or the line's last. */
+export function sameClosingAsBefore(sentence: string, messages: readonly ChatMessage[], linesSaid: readonly string[]): boolean {
+  const norm = (t: string) => t.toLowerCase().replace(/[^a-z' ]/g, ' ').replace(/\s+/g, ' ').trim();
+  // Its first part: "Is there anything else I can assist you with today, or may I go ahead and end the call?" repeats
+  // "Is there anything else I can assist you with today?".
+  const want = norm(sentence.split(',')[0]);
+  if (want.split(' ').length < 3) return false;
+  const prev = [...messages].reverse().find((m) => m.role === 'assistant' && typeof m.content === 'string' && m.content.trim());
+  const heard = `${prev ? norm(String(prev.content)) : ''} ${linesSaid.length ? norm(linesSaid[linesSaid.length - 1]) : ''}`;
+  return heard.includes(want);
+}
+
+/** A sentence that asks the caller something or invites their question: nothing else may be asked after it. */
+export function invitesOrAsks(sentence: string): boolean {
+  const t = sentence.trim();
+  return /\?\s*$/.test(t) || /\bgo ahead with your (?:next )?question\b|\bwhat would you like to ask\b/i.test(t);
+}
 export function isGenericMoreQuestion(sentence: string): boolean {
   return GENERIC_MORE.test(sentence.trim());
 }
@@ -3207,7 +3284,7 @@ const DONE_ANSWER =
   /^(?:(?:no|nope|nah|okay|ok|alright|all\s+right)\b[\s,.!]*)*(?:thank(?:s| you)(?:\s+(?:so|very)\s+much)?[\s,.!]*)?(?:no|nope|nothing(?:\s+(?:else|more))?|that'?s\s+all|that\s+is\s+all|that'?s\s+it|i'?m\s+(?:fine|good|okay|ok|done)|i\s+am\s+(?:fine|good|okay|ok|done)|we(?:'re|\s+are)\s+(?:done|good)|(?:you\s+(?:can|may)\s+)?(?:end|drop)\s+(?:the\s+)?call|a'?a|babu|ba\s+komai|i\s+dey\s+okay|na\s+all)\b/i;
 /** The agent's closing question (PHASE 10, or the line's own FOLLOW_UP_LINES.more). */
 // Not "something else": the language check asks "…or did you say something else?" (confirmLanguageSwitchPrompt).
-const CLOSING_QUESTION = /\b(anything\s+else|any\s+other\s+(?:thing|matter|issue|question)|end\s+the\s+call|akwai\s+wani\s+abu\s+kuma)\b/i;
+const CLOSING_QUESTION = /\b(anything\s+else|any\s+other\s+(?:thing|matter|issue|question)|end\s+the\s+call|akwai\s+wani\s+abu\s+kuma|what\s+else\s+would\s+you\s+like|how\s+else\s+may\s+i|wetin\s+else\s+you\s+wan)\b/i;
 /** Words that mean the caller is not finished, whatever else they say. */
 const NOT_FINISHED = /\b(but|before|wait|another|also|question|what|who|where|when|why|how|which|wetin|tell|can\s+you|could\s+you|one\s+more|again|still|problem\s+with|complain\w*|report\w*|help\s+me|please\s+help)\b/i;
 

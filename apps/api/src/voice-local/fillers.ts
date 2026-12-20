@@ -71,6 +71,26 @@ export const FOLLOW_UP_LINES = {
 } as const;
 
 /**
+ * The "anything else" question the line adds, in turns (owner, 19 Dec 2026: the same sentence after every
+ * answer sounded repeated). The first is FOLLOW_UP_LINES.more; a call never hears the same one twice in a row
+ * (nextMoreLine). Hausa keeps its one approved line until the owner approves others by ear.
+ */
+export const MORE_LINES = {
+  en: [FOLLOW_UP_LINES.more.en, 'Do you have any other question for me?', 'What else would you like to know?', 'How else may I help you today?'],
+  pcm: [FOLLOW_UP_LINES.more.pcm, 'You get any other question?', 'Wetin else you wan know?'],
+  ha: [FOLLOW_UP_LINES.more.ha],
+} as const;
+
+/** The next "anything else" line for a call that has said `said` (oldest first): one not yet said, else the least recent. */
+export function nextMoreLine(lang: 'en' | 'ha' | 'pcm', said: readonly string[]): string {
+  const pool: readonly string[] = MORE_LINES[lang];
+  const unsaid = pool.find((l) => !said.includes(l));
+  if (unsaid) return unsaid;
+  const last = said[said.length - 1];
+  return [...pool].sort((a, b) => said.lastIndexOf(a) - said.lastIndexOf(b)).find((l) => l !== last) ?? pool[0];
+}
+
+/**
  * Added by the line when the caller's words could not be understood (a garbled fragment such as "What's she?")
  * and the reply asked nothing (owner-approved 1 Dec 2026; C9: "Thank you for your question." and then silence).
  */

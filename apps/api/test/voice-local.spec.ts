@@ -30,6 +30,10 @@ import type { SttEvents } from '../src/voice-local/stt';
 import { testCall } from '../src/voice-local/post-deploy-call';
 import { THANKS_LINES } from '../src/voice-local/fillers';
 
+// These tests cover the thank-you filler's behaviour when it is on; it is off by default since 19 Dec 2026
+// (thanksFillerOn). The default is tested in voice-local.spec.ts.
+process.env.LOCAL_VOICE_THANKS_FILLER = 'on';
+
 const SECRET = 'local-voice-test-secret-0123456789';
 const saved = { ...process.env };
 let app: INestApplication;
@@ -485,6 +489,38 @@ describe('voice-local: a whole call over AudioSocket', () => {
       for (const k of ['llm_requests', 'llm_warmups', 'llm_prompt_tokens', 'llm_cached_tokens', 'llm_output_tokens']) expect(line).toMatch(new RegExp(`${k}=\\d+`));
     } finally {
       spy.mockRestore();
+      pbx.stop();
+    }
+  }, 20_000);
+
+  // Owner, 19 Dec 2026: the thank-you filler talked over callers who paused mid-sentence (call fbea27ba). Off by default.
+  it('by default no thank-you filler plays, even when the reply is slow', async () => {
+    const was = process.env.LOCAL_VOICE_THANKS_FILLER;
+    delete process.env.LOCAL_VOICE_THANKS_FILLER;
+    const logged: string[] = [];
+    const spy = jest.spyOn((voice as any).log, 'log').mockImplementation((m: any) => void logged.push(String(m)));
+    // Its own reply text: the speech cache is shared, and a reply cached here would be instant in the next test.
+    const savedLlm = voice.llm;
+    voice.llm = async function* (): AsyncGenerator<LlmEvent> {
+      yield { type: 'text', delta: 'Thank you. Which community in Plateau State is that?' };
+    };
+    const reg = await register('+2348031110017');
+    const pbx = asterisk(reg.text.split(' ')[1]);
+    try {
+      await until(() => stt.events !== null);
+      const cache = (voice as any).cache as TtsCache;
+      for (const t of ALL_FILLERS) await new CachedSpeech(assistant, cache).speak(t, { alwaysCache: true });
+      await until(() => pbx.played.length > 100 && pbx.played.slice(-70).every((f) => f.every((b) => b === 0)), 10_000);
+      assistant.delayMs = 2_000;
+      stt.events!.onFinal('Hello there.', true);
+      await until(() => logged.some((l) => l.startsWith('voice_local_turn')), 6_000);
+      expect(logged.some((l) => l.startsWith('voice_local_ack'))).toBe(false);
+    } finally {
+      voice.llm = savedLlm;
+      process.env.LOCAL_VOICE_THANKS_FILLER = was;
+      if (was === undefined) delete process.env.LOCAL_VOICE_THANKS_FILLER;
+      spy.mockRestore();
+      pbx.hangUp();
       pbx.stop();
     }
   }, 20_000);
@@ -1310,7 +1346,7 @@ describe('voice-local: parts', () => {
     for (const q of SCRIPT_QUOTES) expect(SYSTEM_PROMPT).toContain(`"${q}"`);
     const lines = scriptLines();
     // Respelled as a reply is (Plateau → Platoe), never the written form.
-    expect(lines).toContain('Please, which community or area in Platoe State are you calling from?');
+    expect(lines).toContain('Where in Platoe State are you calling from?');
     expect(lines.some((t) => /\bPlateau\b/.test(t))).toBe(false);
     // A sentence with a blank to fill differs per call: left out. The rest of its quote is kept.
     expect(lines.some((t) => /[[\]{}]|\d/.test(t))).toBe(false);

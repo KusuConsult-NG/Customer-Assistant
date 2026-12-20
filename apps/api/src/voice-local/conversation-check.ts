@@ -26,7 +26,7 @@ import { normalizePlateauSearchQuery } from '../agent-tools/plateau-locations';
 import { askLanguageEnabled, callOpening, callSystemPrompt, callWelcome, type CallVariables } from './call-setup';
 import { chatCompletionsUrl, llmConfig } from '@ace/orchestrator';
 import { streamChat, voiceModel, warmPromptCache, type LlmUsage, type OnUsage } from './llm';
-import { CHECK_IN_LINES, FOLLOW_UP_LINES, REPEAT_LINES } from './fillers';
+import { CHECK_IN_LINES, FOLLOW_UP_LINES, MORE_LINES, REPEAT_LINES } from './fillers';
 import type { SttEvents } from './stt';
 import { CachedSpeech, type SpeechEngine } from './tts';
 import { localToolDefinitions } from './voice-tools';
@@ -169,7 +169,7 @@ function addCheckUsage(u: LlmUsage): void {
 }
 
 /** What the model said, without the line's own fixed lines (follow-ups, check-ins), which are in the call's language. */
-const LINE_OWN = [...Object.values(FOLLOW_UP_LINES.name), ...Object.values(FOLLOW_UP_LINES.more), ...Object.values(CHECK_IN_LINES), ...Object.values(REPEAT_LINES)];
+const LINE_OWN = [...Object.values(FOLLOW_UP_LINES.name), ...Object.values(MORE_LINES).flat(), ...Object.values(CHECK_IN_LINES), ...Object.values(REPEAT_LINES)];
 export function modelWords(text: string): string {
   return LINE_OWN.reduce((t, line) => t.split(line).join(' '), text).trim();
 }
@@ -463,7 +463,7 @@ export function scenarios(org: { name: string }): Scenario[] {
         // "However, providing your name may help us…" is the script's own line, not a question.
         if (asksInSentence(said(1), /your (full )?name/i)) p.push(`asked for the name again: "${said(1)}"`);
         // PHASE 2's next question: where they are calling from. Since 7 Dec 2026 (PR 220) the script asks the community
-        // or area first ("Please, which community or area in Plateau State are you calling from?") and forbids asking the
+        // or area first (since 19 Dec 2026: "Where in Plateau State are you calling from?") and forbids asking the
         // LGA first, so this check, written on 29 Nov when the LGA came first, failed every model that followed the script.
         if (!asks(said(1), /\b(community|area|local government|lga)\b|where in plateau/i)) p.push(`did not go on to where they are calling from: "${said(1)}"`);
         if (turns.some((t) => t.calls.some((c) => c.name === 'update-caller-profile' && c.args.fullName))) p.push('saved a name the caller did not give');

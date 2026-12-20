@@ -229,6 +229,22 @@ describe('The Contact Centre script on the phone line', () => {
       });
     });
 
+    describe('update-caller-profile: a place is never saved as the caller\'s name', () => {
+      // 19 Dec 2026, call fbea27ba: "Yusuf Domshak" was heard as "My name is Jos South", read back, and saved.
+      it('refuses "Jos South" and "Bokkos" as a name, asks for spelling, keeps the name on file; a real name saves', async () => {
+        const c = await known({ fullName: 'Ladi Gyang' });
+        for (const name of ['Jos South', 'Bokkos', 'Barkin Ladi Local Government']) {
+          const res = await post('update-caller-profile', { phoneNumber: c.phoneNumber, fullName: name });
+          expect(res.body.ok).toBe(false);
+          expect(res.body.data.instruction).toMatch(/not a person's name/);
+          expect(res.body.data.instruction).toMatch(/spell/);
+        }
+        expect((await prisma.contact.findUnique({ where: { id: c.id } }))?.fullName).toBe('Ladi Gyang');
+        expect((await post('update-caller-profile', { phoneNumber: c.phoneNumber, fullName: 'Yusuf Domshak' })).body.ok).toBe(true);
+        expect((await prisma.contact.findUnique({ where: { id: c.id } }))?.fullName).toBe('Yusuf Domshak');
+      });
+    });
+
     describe('update-caller-profile: how the caller is addressed (from their voice, or their own words)', () => {
       it('keeps what the voice says, and what the caller SAID over what the voice says; lookup tells the agent', async () => {
         const c = await known({ city: 'Jos South', metadata: { ward: 'Kabong', community: 'Rantya', phoneConfirmedForFollowUp: true } });
@@ -370,7 +386,7 @@ describe('The Contact Centre script on the phone line', () => {
       it('does not move on to the reason for the call while the location is incomplete', async () => {
         const res = await post('update-caller-profile', { phoneNumber: phone(), fullName: 'Ladi Gyang', lga: 'Bokkos' });
         expect(res.body.speak).toBe('');
-        expect(res.body.data.instruction).toMatch(/Next: Ask which community or area they are calling from/);
+        expect(res.body.data.instruction).toMatch(/Next: Ask, word for word: "Where in Plateau State are you calling from\?"/);
       });
 
       it('saves another follow-up number only after it was read back and confirmed', async () => {

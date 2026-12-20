@@ -32,6 +32,11 @@
  *     fails the gate only if the problem comes back (2 of 3).
  *
  *   node apps/api/dist/voice-local/replay.js <agency-slug> [--gate]
+ *
+ * To see only what recognition hears on one recorded call (no model, nothing
+ * judged), for example with and without LOCAL_VOICE_STT_LGA_TERMS=off:
+ *
+ *   node apps/api/dist/voice-local/replay.js <agency-slug> --hear local-<uuid>
  */
 import * as fs from 'fs';
 import * as path from 'path';
@@ -42,6 +47,7 @@ import { localRecordingFrom } from '../common/call-recording';
 import { commonProblems, HAUSA, runScenario, type Scenario, type Turn } from './conversation-check';
 import { createSpitchHausaTranscriber, deepgramStt, type HausaTurnTranscriber, type SttFactory } from './stt';
 import { rms } from './pcm';
+import { lgaRecognitionTermsOn } from '../agent-tools/plateau-vocabulary';
 
 import type { CallLanguage } from './voice-session';
 export type { CallLanguage };
@@ -314,13 +320,26 @@ async function main() {
   const gate = args.includes('--gate');
   const [slug] = args.filter((a) => !a.startsWith('--'));
   if (!slug) {
-    console.error('Usage: node apps/api/dist/voice-local/replay.js <agency-slug> [--gate]');
+    console.error('Usage: node apps/api/dist/voice-local/replay.js <agency-slug> [--gate | --hear local-<uuid>]');
     process.exit(2);
   }
   if (!process.env.DEEPGRAM_API_KEY?.trim()) throw new Error('DEEPGRAM_API_KEY is not set: the replay needs the line\'s own recognition.');
   const { prisma } = await import('@ace/database');
   const org = await prisma.organization.findUnique({ where: { slug }, select: { id: true, name: true, slug: true, timezone: true, welcomeMessage: true, aiPersonaPrompt: true } });
   if (!org) throw new Error(`No agency with slug "${slug}".`);
+  const hearAt = args.indexOf('--hear');
+  if (hearAt >= 0) {
+    const callSid = args[hearAt + 1] ?? '';
+    if (!/^local-[0-9a-f-]{36}$/.test(callSid)) throw new Error('--hear needs a call id: local-<uuid>');
+    const call = await prisma.callLog.findUnique({ where: { callSid }, select: { organizationId: true, recordingUrl: true } });
+    const stored = localRecordingFrom(call?.recordingUrl);
+    if (!call || call.organizationId !== org.id || !stored) throw new Error(`${callSid}: no recording kept for this agency`);
+    console.log(`Recognition on ${callSid}, caller side, in real time. LGA names expected: ${lgaRecognitionTermsOn() ? 'yes' : 'no (LOCAL_VOICE_STT_LGA_TERMS=off)'}.`);
+    const heard = await recognise(callerChannel(await downloadObject(CALL_RECORDING_BUCKET, stored)));
+    heard.forEach((t, i) => console.log(`${String(i + 1).padStart(3)}  ${t}`));
+    await prisma.$disconnect();
+    process.exit(0);
+  }
   const persona: TeamPersona = { ...TEAM_PERSONAS.nanpan, id: 'gwaman', name: 'Gwaman', greetingPhrase: 'my name is Gwaman' };
   const cases = loadCases();
   console.log(`Replaying ${cases.length} recorded call(s) through this build's recognition and model.`);
