@@ -5,7 +5,7 @@
  * did not make, re-asking what it was told) is caught, with the reason.
  */
 import { TEAM_PERSONAS } from '../src/agent-tools/agent-tool-catalog';
-import { asksInSentence, describeRequest, diagnoseRefusal, runScenario, scenarios } from '../src/voice-local/conversation-check';
+import { HAUSA, asksInSentence, describeRequest, diagnoseRefusal, runScenario, scenarios } from '../src/voice-local/conversation-check';
 import type { ChatMessage, LlmEvent } from '../src/voice-local/llm';
 
 const org: any = {
@@ -291,6 +291,11 @@ describe('conversation check: the checker itself', () => {
       if (saved === undefined) delete process.env.LOCAL_VOICE_ASK_LANGUAGE;
       else process.env.LOCAL_VOICE_ASK_LANGUAGE = saved;
     }
+  });
+
+  it('B5: recognises the Hausa gpt-6.2-sol answered with on 20 Dec 2026 (the check called it English)', () => {
+    expect(HAUSA.test('To, za mu ci gaba da Hausa. Me ya sa ka kira yau?')).toBe(true);
+    expect(HAUSA.test('Okay, we will continue. Why did you call today?')).toBe(false);
   });
 
   it('B5 now expects a switch to Hausa when the caller asks, never "I can only speak English"', async () => {
