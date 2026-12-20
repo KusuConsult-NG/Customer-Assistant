@@ -15,8 +15,10 @@ describe('script rules tightened on 14 Dec 2026', () => {
     expect(KNOWLEDGE_RULE).toMatch(/never "I couldn't verify" or "I couldn't find"/);
   });
 
-  it('saying which number to use is not the yes that books a callback', () => {
-    expect(tool('request-callback').function.description).toMatch(/"use the number I am calling from"\) is not that yes/);
+  // Owner's rule, 20 Dec 2026: the call back is on the calling number, never asked about and never read out.
+  it('books the callback on the calling number, never asking which number and never reading one out', () => {
+    expect(tool('request-callback').function.description).toMatch(/books the call back on the number they are calling from\. Never ask which number to use and never read a number out/);
+    expect(tool('request-callback').function.description).not.toMatch(/digit by digit/);
   });
 
   it('on the phone line the caller is not looked up again; the backup line keeps its own instruction', () => {

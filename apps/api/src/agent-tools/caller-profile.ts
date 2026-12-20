@@ -25,9 +25,9 @@
 import { isAgencyOwnNumber, isPlaceholderContactName, normalizePhoneNumber } from '@ace/database';
 
 /**
- * Whether the number a call arrived from is the CITIZEN's — the script asks
- * "are you comfortable with us using the number you are calling from" only
- * "if caller ID is available".
+ * Whether the number a call arrived from is the CITIZEN's: the number we call
+ * them back on (owner, 20 Dec 2026: never asked, never read out), and the one
+ * their record is kept under.
  *
  * It is not available in two ways that look different and mean the same:
  * - withheld: carriers send nothing, "anonymous", "unknown" and the like;
@@ -95,11 +95,16 @@ export interface CallerProfile {
   missing: ProfileField[];
   values: Record<ProfileField, string | null>;
   /**
-   * Where to reach them, as they said on an earlier call: the number they are
-   * calling from (`calling number`), another number they gave and confirmed,
-   * or null when it was never agreed.
+   * Where to reach them: another number they gave, or else the number they are
+   * calling from (`calling number`), which is used unless they said not to
+   * (owner, 20 Dec 2026: it is never asked). Null only when they said not to.
    */
   followUp: string | null;
+  /**
+   * The saved name looks wrong (a place, a single word) and no staff member has
+   * checked it yet in the call review: it is not said to the caller.
+   */
+  nameUnchecked: boolean;
 }
 
 const present = (v: unknown): string | null => (typeof v === 'string' && v.trim() ? v.trim() : null);
@@ -119,15 +124,38 @@ export function profileOf(contact: ContactProfileFields | null): CallerProfile {
     ward: present(m.ward),
     community: present(m.community),
   };
-  const followUp = present(m.alternativePhone) ?? (m.phoneConfirmedForFollowUp === true ? 'calling number' : null);
-  const missing = PROFILE_FIELDS.filter((f) => !values[f]);
+  const followUp = present(m.alternativePhone) ?? (m.phoneConfirmedForFollowUp === false ? null : 'calling number');
+  // Only two things are asked (owner, 20 Dec 2026): the name, and where they are calling from, as one
+  // answer. Any part of a location on file is a location: a missing ward or LGA is never asked for.
+  const missing: ProfileField[] = [];
+  if (!name) missing.push('fullName');
+  if (!values.community && !values.ward && !values.lga) missing.push('community');
+  const nameUnchecked = !!name && m.nameNeedsCheck === true;
 
   // Without a name the caller is still NEW (asked for it again, free to
   // decline), but what is missing is only what is missing: a caller who
   // declined their name and gave their location is not asked for it twice.
-  if (!name) return { status: 'new', name: null, missing, values, followUp };
-  return { status: missing.length === 0 ? 'returning' : 'partial', name, missing, values, followUp };
+  if (!name) return { status: 'new', name: null, missing, values, followUp, nameUnchecked };
+  return { status: missing.length === 0 ? 'returning' : 'partial', name, missing, values, followUp, nameUnchecked };
 }
+
+/** Whether any part of where they are calling from is on file. */
+export function hasLocation(profile: CallerProfile): boolean {
+  return !!(profile.values.community || profile.values.ward || profile.values.lga);
+}
+
+/** The place on file as the caller would say it: what they named (the community), else the ward or LGA worked out. */
+export function placeOnFile(profile: CallerProfile): string | null {
+  return profile.values.community ?? (profile.values.ward ? `${profile.values.ward} ward` : null) ?? profile.values.lga;
+}
+
+/** The name the agent may SAY: never one still waiting for a staff check. */
+export function sayableName(profile: CallerProfile): string | null {
+  return profile.nameUnchecked ? null : profile.name;
+}
+
+/** The question a new caller is asked, word for word (owner, 20 Dec 2026). */
+export const WHERE_CALLING_FROM = 'Where are you calling from?';
 
 /**
  * The prompt variables the conversation-start webhook fills.
@@ -179,28 +207,28 @@ export function callerVariablesFor(profile: CallerProfile): CallerVariables {
   const said = (f: ProfileField) => profile.values[f] ?? 'MISSING';
   return {
     sip_callerstatus: profile.status,
-    sip_callername: profile.name ?? 'not on file',
+    sip_callername: profile.nameUnchecked ? 'on file, but never say it (waiting for a staff check)' : profile.name ?? 'not on file',
     sip_callerprofile:
       profile.status === 'new' && !locationPhrase(profile)
         ? 'none on file'
         : `LGA: ${said('lga')}; ward: ${said('ward')}; community: ${said('community')}; ` +
-          `follow-up number: ${profile.followUp ?? 'not yet agreed'}`,
-    sip_callermissing: profile.missing.length ? profile.missing.map((f) => FIELD_LABELS[f]).join(', ') : 'none',
+          `call-back number: ${profile.followUp === 'calling number' ? 'the number they are calling from' : profile.followUp ?? 'they asked not to be called back on this number'}`,
+    sip_callermissing: profile.missing.length ? profile.missing.map((f) => (f === 'community' ? 'where they are calling from' : FIELD_LABELS[f])).join(', ') : 'none',
     sip_welcome: welcomeLineFor(profile),
   };
 }
 
 /**
  * The opening's last sentence, for THIS caller. A caller we know by name is
- * welcomed back by it and asked only to confirm where they are calling from
- * (Phase 2 for a returning caller), or for what is still missing. Anyone
- * else hears the default question.
+ * welcomed back and asked whether they are still calling from the place on
+ * file, or where they are calling from when none is (owner, 20 Dec 2026).
+ * The name is said only once it is safe to (sayableName). Anyone else hears
+ * the default question.
  */
 export function welcomeLineFor(profile: CallerProfile): string {
   if (!profile.name) return WELCOME_DEFAULT;
-  const opening = `Welcome back, ${profile.name}.`;
-  if (!profile.values.lga) return `${opening} Please, which Local Government Area of Plateau State are you calling from?`;
-  const location = missingPhrase(profile, LOCATION_FIELDS);
-  if (location) return `${opening} Could you tell me your ${location}?`;
-  return `${opening} Are you still calling from ${locationPhrase(profile)}?`;
+  const name = sayableName(profile);
+  const opening = name ? `Welcome back, ${name}.` : 'Welcome back.';
+  const place = placeOnFile(profile);
+  return place ? `${opening} Are you still calling from ${place}?` : `${opening} ${WHERE_CALLING_FROM}`;
 }

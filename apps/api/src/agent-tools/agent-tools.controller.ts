@@ -70,9 +70,9 @@ export class AgentToolsController {
       lga?: string;
       ward?: string;
       community?: string;
-      /** true ONLY after alternativePhone was read back and the caller said yes. */
+      /** Ignored since 20 Dec 2026: numbers are saved as heard, never read back. */
       alternativePhoneConfirmed?: boolean | string;
-      /** true ONLY after a CHANGED location was read back in full and the caller said yes. */
+      /** Ignored since 20 Dec 2026: a new location is saved as heard, never read back. */
       locationConfirmed?: boolean | string;
       homeAddress?: string;
       occupation?: string;

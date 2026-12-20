@@ -51,6 +51,14 @@ describe('returning caller opening', () => {
     expect(welcomedName('Welcome back. How may I help you today?')).toBeNull();
   });
 
+  // Owner's rule, 20 Dec 2026: the new welcome lines, and a name waiting for a staff check never said.
+  it('reads the name from the new welcome lines; a nameless welcome back gets the full opening', () => {
+    expect(welcomedName('Welcome back, Ada Musa. Where are you calling from?')).toBe('Ada Musa');
+    expect(withoutWelcomeBack('Barka da sake dawowa, Ada Musa. Daga ina kake kira?')).toBe('Daga ina kake kira?');
+    expect(returningOpening(plateau, lucy, 'Welcome back. Are you still calling from Bukuru?', { askLanguage: true })).toBeNull();
+    expect(returningOpening(plateau, lucy, 'Welcome back. Where are you calling from?', { askLanguage: false })).toBeNull();
+  });
+
   it('names another organisation by its own name', () => {
     expect(returningGreeting({ name: 'Acme Water', slug: 'acme', welcomeMessage: null } as any)).toBe('Welcome back to Acme Water.');
   });

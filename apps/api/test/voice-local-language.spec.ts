@@ -514,13 +514,11 @@ describe('review of #183 (30 Nov 2026)', () => {
     expect(welcomeBackFor('Welcome back, Steven. Are you still calling from Rantya, Rantya ward, Jos North?', 'pcm').text).toBe(
       'Welcome back, Steven. You still dey call from Rantya, Rantya ward, Jos North?',
     );
-    expect(welcomeBackFor('Welcome back, Dr. Ada Musa. Please, which Local Government Area of Plateau State are you calling from?', 'ha').text).toBe(
-      'Barka da sake dawowa, Dr. Ada Musa. Daga wace Ƙaramar Hukuma ta Jihar Filato kake kira?',
-    );
-    expect(welcomeBackFor('Welcome back, Ada. Could you tell me your ward and community?', 'ha').text).toBe(
-      'Barka da sake dawowa, Ada. Za ka iya faɗa min mazabarka da unguwarka?',
-    );
-    expect(welcomeBackFor('Welcome back, Ada. Could you tell me your ward and community?', 'pcm').text).toBe('Welcome back, Ada. Abeg, tell me your ward and community.');
+    // Owner's rule, 20 Dec 2026: no place on file -> "Where are you calling from?"; a name waiting for a staff check is left out.
+    expect(welcomeBackFor('Welcome back, Dr. Ada Musa. Where are you calling from?', 'ha').text).toBe('Barka da sake dawowa, Dr. Ada Musa. Daga ina kake kira?');
+    expect(welcomeBackFor('Welcome back, Ada. Where are you calling from?', 'pcm').text).toBe('Welcome back, Ada. Abeg, where you dey call from?');
+    expect(welcomeBackFor('Welcome back. Are you still calling from Bokkos?', 'ha').text).toBe('Barka da sake dawowa. Har yanzu daga Bokkos kake kira?');
+    expect(welcomeBackFor('Welcome back. Where are you calling from?', 'pcm').text).toBe('Welcome back. Abeg, where you dey call from?');
     // Nothing to personalise: the general welcome.
     expect(welcomeBackFor('How may I help you today?', 'ha')).toEqual({ text: welcomeFor('ha'), general: true });
     expect(welcomeBackFor(undefined, 'pcm')).toEqual({ text: welcomeFor('pcm'), general: true });
@@ -756,10 +754,10 @@ describe('Spitch Hausa STT integration in VoiceSession', () => {
     const queryDesc = String((searchTool?.function.parameters as any)?.properties?.query?.description ?? '');
     expect(queryDesc).toContain('Always write the search query in English');
 
-    // Partially onboarded returning callers (English, Hausa, Pidgin) are instructed to collect missing fields instead of skipping to PHASE 3
-    const partialPrompt = callSystemPrompt(org, persona, { sip_callerstatus: 'partial', sip_callername: 'Ada', sip_callermissing: 'ward, community' }, NOW);
+    // Partially onboarded returning callers are asked only where they are calling from (owner's rule, 20 Dec 2026)
+    const partialPrompt = callSystemPrompt(org, persona, { sip_callerstatus: 'partial', sip_callername: 'Ada', sip_callermissing: 'community' }, NOW);
     expect(partialPrompt).toContain('PARTIALLY ONBOARDED RETURNING CALLER');
-    expect(partialPrompt).toContain("ONE QUESTION AT A TIME, in the call's language");
+    expect(partialPrompt).toMatch(/PARTIALLY ONBOARDED RETURNING CALLER[^\n]*asked "Where are you calling from\?"[^\n]*never read it back/);
 
     // New callers who ask a quick factual question first get answered and asked ONLY for their full name (consistent with DO NOT SKIP PHASE 2)
     const newPrompt = callSystemPrompt(org, persona, { sip_callerstatus: 'new', sip_callername: 'not on file', sip_callermissing: 'full name, LGA, ward, community' }, NOW);

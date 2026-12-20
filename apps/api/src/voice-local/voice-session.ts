@@ -250,28 +250,19 @@ export function welcomeFor(lang: CallLanguage, defaultWelcome?: string): string 
 export function welcomeBackFor(english: string | undefined, lang: CallLanguage): { text: string; general: boolean } {
   const general = { text: welcomeFor(lang), general: true };
   if (lang === 'en') return { text: welcomeFor('en', english), general: false };
-  const m = /^Welcome back, (.+)\. (?:Are you still calling from (.+)\?|(Please, which Local Government Area of Plateau State are you calling from\?)|Could you tell me your (.+)\?)$/.exec((english ?? '').trim());
+  // The forms of welcomeLineFor (owner's rule, 20 Dec 2026): "Welcome back[, Name]." then
+  // "Are you still calling from X?" or "Where are you calling from?".
+  const m = /^Welcome back(?:, (.+))?\. (?:Are you still calling from (.+)\?|(Where are you calling from\?))$/.exec((english ?? '').trim());
   if (!m) return general;
-  const [, name, place, noLga, missing] = m;
+  const [, name, place] = m;
   if (lang === 'ha') {
-    const hello = `Barka da sake dawowa, ${name}.`;
+    const hello = name ? `Barka da sake dawowa, ${name}.` : 'Barka da sake dawowa.';
     if (place) return { text: `${hello} Har yanzu daga ${place} kake kira?`, general: false };
-    if (noLga) return { text: `${hello} Daga wace Ƙaramar Hukuma ta Jihar Filato kake kira?`, general: false };
-    const missingHa =
-      missing === 'ward and community'
-        ? 'mazabarka da unguwarka'
-        : missing === 'ward'
-          ? 'mazabarka'
-          : missing === 'community'
-            ? 'unguwarka'
-            : null;
-    if (missingHa) return { text: `${hello} Za ka iya faɗa min ${missingHa}?`, general: false };
-    return { text: `${hello} Ta yaya zan iya taimaka maka yau?`, general: false };
+    return { text: `${hello} Daga ina kake kira?`, general: false };
   }
-  const hello = `Welcome back, ${name}.`;
+  const hello = name ? `Welcome back, ${name}.` : 'Welcome back.';
   if (place) return { text: `${hello} You still dey call from ${place}?`, general: false };
-  if (noLga) return { text: `${hello} Abeg, which Local Government Area for Plateau State you dey call from?`, general: false };
-  return { text: `${hello} Abeg, tell me your ${missing}.`, general: false };
+  return { text: `${hello} Abeg, where you dey call from?`, general: false };
 }
 
 /**
@@ -3422,17 +3413,14 @@ export function agentWordsBeforeCaller(messages: ChatMessage[]): string {
 }
 
 /**
- * A number the caller has not heard read back is not treated as confirmed,
- * whatever the model says (conversation check, 28 Nov 2026: callbacks booked
- * and hidden-number callers' numbers saved with no read-back).
- * - request-callback with numberConfirmed=true: the agent's last reply must
- *   have said at least seven digits and the caller's answer not be a "no";
- *   otherwise it is sent unconfirmed, and the tool returns the number to read.
- * - update-caller-profile with alternativePhoneConfirmed=true: the agent's
- *   last reply must have said that number's last seven digits; otherwise the
- *   number is left out of the save (everything else is saved) and the model
- *   is told to read it back.
- * Returns the arguments to use and, when something was held back, a note for the model.
+ * Owner's rule, 20 Dec 2026: names, places and numbers are saved as the caller
+ * says them and never read back; a staff member reviews every call and
+ * corrects what the line misheard (Call review page). The read-back checks
+ * this guard used to make (the name, the location, the callback and hidden
+ * caller's number) are gone. One thing is still done, silently: a name the
+ * caller spelled letter by letter is saved as spelled (1 Dec 2026, call
+ * 1c7b269a: "d a t o n g" saved as "Dattong"). It never holds a save back,
+ * so it returns no note.
  */
 export function readBackGuard(
   tool: string,
@@ -3441,70 +3429,21 @@ export function readBackGuard(
   callerSaid: string,
   callerEarlier = '',
 ): { args: Record<string, any>; note?: string } {
-  const yes = (v: unknown) => /^(true|yes)$/i.test(String(v ?? ''));
-  const saidNo = isCallerRefusal(callerSaid);
-  const spoken = digitsSpoken(agentSaid);
-  if (tool === 'request-callback' && yes(args.numberConfirmed) && (spoken.length < 7 || saidNo)) {
-    return {
-      args: { ...args, numberConfirmed: false },
-      note: 'Not booked yet: the caller has not heard the number read back. Read it back digit by digit as this result gives it, wait for a clear yes, then call request-callback again with numberConfirmed=true.',
-    };
-  }
-  let out = args;
-  const notes: string[] = [];
-  // A location marked confirmed must have been read back: the reply the
-  // caller answered names the community or ward being saved (conversation
-  // check, 28 Nov 2026: gpt-4.1 and gpt-4.1-mini saved it in the same breath
-  // as the read-back). Without the flag the tool saves a first location and
-  // asks for a read-back of a changed one.
-  if (tool === 'update-caller-profile' && yes(args.locationConfirmed)) {
-    const said = agentSaid.toLowerCase();
-    const named = [args.community, args.ward].filter((v) => typeof v === 'string' && v.trim()).some((v: string) => said.includes(v.trim().toLowerCase()));
-    if (!named || saidNo) {
-      const { locationConfirmed: _l, ...rest } = out;
-      out = rest;
-      notes.push('The location was NOT marked confirmed: read the whole location (community, ward and LGA) back to the caller, wait for a clear yes, then save it with locationConfirmed=true.');
-    }
-  }
-  // A name is saved only once the caller has heard it read back (conversation check, 1 Dec 2026: gpt-4.1
-  // saved "Joy Sunday" straight from the caller's words in 3 of 3 runs of C8; phone recognition turns
-  // "Joy Sunday" into "Jos Andy"). The reply the caller answered must contain the whole name.
-  // A name the caller spelled is saved as spelled (1 Dec 2026, call 1c7b269a: "d a t o n g" saved as "Dattong").
-  const spelled = typeof out.fullName === 'string' ? lastSpelledWord(callerEarlier) : null;
+  void agentSaid;
+  void callerSaid;
+  if (tool !== 'update-caller-profile' || typeof args.fullName !== 'string') return { args };
+  const spelled = lastSpelledWord(callerEarlier);
+  if (!spelled) return { args };
   // Only a spelling of THIS name (within two letters of one of its words): a community spelled earlier is not it.
-  const words = typeof out.fullName === 'string' ? nameWords(out.fullName) : [];
-  if (tool === 'update-caller-profile' && spelled && !words.includes(spelled) && words.some((w) => editDistance(w, spelled) <= 2)) {
-    const { fullName: n, ...rest } = out;
-    out = rest;
-    notes.push(`The name was NOT saved: the caller spelled it "${spelled.split('').join(' ')}", and "${String(n).trim()}" is not spelled that way. Use their spelling ("${spelled[0].toUpperCase()}${spelled.slice(1)}"), read the name back, wait for a yes, then save it.`);
-  }
-  if (tool === 'update-caller-profile' && typeof out.fullName === 'string' && out.fullName.trim()) {
-    if (!nameReadBack(out.fullName, agentSaid) || saidNo) {
-      const { fullName: n, ...rest } = out;
-      out = rest;
-      notes.push(`The name was NOT saved: read it back first ("Just to be sure I have your name right, is it ${String(n).trim()}? Please correct me or spell it if I heard wrongly."), wait for a clear yes, then save it.`);
-    }
-  }
-  // A number for a hidden caller is saved only once read back and confirmed,
-  // never on its own (gpt-4.1-mini saved one the caller had not given).
-  if (tool === 'update-caller-profile' && out.alternativePhone && !yes(out.alternativePhoneConfirmed)) {
-    const { alternativePhone: p, alternativePhoneConfirmed: _c, ...rest } = out;
-    out = rest;
-    const digits = String(p).replace(/\D/g, '').split('').join(' ');
-    notes.push(`The number was NOT saved: read it back digit by digit ("${digits}"), ask if it is correct, and only after a clear yes save it with alternativePhoneConfirmed=true.`);
-  }
-  if (notes.length) args = out;
-  if (tool === 'update-caller-profile' && yes(args.alternativePhoneConfirmed)) {
-    const number = String(args.alternativePhone ?? '').replace(/\D/g, '');
-    const last7 = number.slice(-7);
-    if (!last7 || !spoken.includes(last7) || saidNo) {
-      const { alternativePhone: _p, alternativePhoneConfirmed: _c, ...rest } = args;
-      const digits = number.split('').join(' ');
-      notes.push(`The number was NOT saved: the caller has not heard it read back. Read it back digit by digit ("${digits}"), ask if it is correct, and only after a clear yes save it with alternativePhoneConfirmed=true.`);
-      return { args: rest, note: notes.join(' ') };
-    }
-  }
-  return notes.length ? { args, note: notes.join(' ') } : { args };
+  const words = nameWords(args.fullName);
+  const i = words.findIndex((w) => w !== spelled && editDistance(w, spelled) <= 2);
+  if (words.includes(spelled) || i < 0) return { args };
+  const fixed = String(args.fullName)
+    .trim()
+    .split(/\s+/)
+    .map((w) => (w.toLowerCase().replace(/[^\p{L}']/gu, '') === words[i] ? spelled[0].toUpperCase() + spelled.slice(1) : w))
+    .join(' ');
+  return { args: { ...args, fullName: fixed } };
 }
 
 /** Letters to add, drop or change to turn `a` into `b`. */
