@@ -196,3 +196,20 @@ if early_ends:
     ps = sorted(d["last_p"] for d in early_ends if isinstance(d.get("last_p"), (int, float)))
     if ps:
         print(f"  its last_p on those turns: median {ps[len(ps) // 2]:.2f}, lowest {ps[0]:.2f}, highest {ps[-1]:.2f}")
+
+# Smart Turn as a veto only ("not finished yet: keep listening"), at several thresholds: how many of the
+# early ends above it would have caught, against how many other judged turns it would have held back.
+# A held turn waits longer for its reply; by how much depends on how the veto is built, not measured here.
+if early_ends and smart:
+    early_ids = {id(d) for d in early_ends}
+    def scored(ds):
+        return [d["last_p"] for d in ds if isinstance(d.get("last_p"), (int, float))]
+    early_p = scored(early_ends)
+    other_p = scored([d for d in smart if id(d) not in early_ids])
+    print(f"\n== Smart Turn as a veto only, by threshold ({len(early_p)} early ends, {len(other_p)} other turns judged)")
+    print(f"  {'threshold':>9}  {'early ends caught':>17}  {'other turns held back':>21}")
+    for t in (0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.85):
+        caught = sum(1 for p in early_p if p < t)
+        held_back = sum(1 for p in other_p if p < t)
+        pct = f"{100 * held_back / len(other_p):.0f}%" if other_p else "-"
+        print(f"  {t:>9.2f}  {caught:>9} of {len(early_p):<5}  {held_back:>11} of {len(other_p):<4} ({pct})")
