@@ -157,6 +157,7 @@ if [ -n "$TUNNEL" ]; then
   verify_with_test_call
   record_release deployed
   prune_old_builds
+  check_live_facts
   say "Deployed: https://$DOMAIN (through the Cloudflare Tunnel)"
   exit 0
 fi
@@ -179,4 +180,5 @@ dc ps
 verify_with_test_call
 record_release deployed
 prune_old_builds
+check_live_facts
 say "Deployed: https://$DOMAIN"

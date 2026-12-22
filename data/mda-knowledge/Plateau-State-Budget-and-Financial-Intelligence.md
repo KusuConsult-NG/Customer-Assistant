@@ -4,12 +4,28 @@ Also known as: Plateau State Budget, State Appropriation, Plateau Finances, MoBE
 Alternative names: Plateau State Annual Budget, Citizens' Budget, Plateau State Appropriation Law, Plateau Revenue and Expenditure
 
 ## Overview and Legal Framework
-The Plateau State Government budget is coordinated, prepared, and monitored by the **Ministry of Budget and Economic Planning (MoBEP)** under the leadership of the Honorable Commissioner, Hon. Chrysanthus Dawam, and assented into law by the Executive Governor of Plateau State, Barr. Caleb Manasseh Mutfwang.
+The Plateau State Government budget is coordinated, prepared, and monitored by the **Ministry of Budget and Economic Planning (MoBEP)** under the leadership of the Honorable Commissioner, Hon. Ishaku Maren Yobo, and assented into law by the Executive Governor of Plateau State, Barr. Caleb Manasseh Mutfwang.
 
-Every figure presented represents official appropriations enacted by the Plateau State House of Assembly. In accordance with state financial guidelines:
+Every figure presented represents official appropriations enacted by the Plateau State House of Assembly, except the 2027 figures, which are marked as not yet confirmed as law. In accordance with state financial guidelines:
 1. **Approved Allocation vs. Actual Expenditure**: An approved allocation represents an authorized spending ceiling. It does not establish that funds have been fully disbursed or that a physical project has been completed.
 2. **Capital vs. Recurrent**: Capital expenditures fund physical infrastructure, public assets, and equipment. Recurrent expenditures fund civil service salaries, pensions, gratuities, and operational overheads.
 3. **Sources**: Figures are derived from the Plateau State Appropriation Laws, official State Executive Council gazettes, Citizens' Budget publications, and published implementation reports.
+
+---
+
+## 2027 State Budget (passed by the House of Assembly; the Governor's signature is not confirmed)
+
+- **Status**: Not yet recorded as law. The Plateau State House of Assembly has passed the 2027 Appropriation Bill (reported 18 December 2026). The Governor's signature is not confirmed in these records, so never describe the 2027 budget as signed.
+- **Proposed by the Governor**: **₦708,635,230,928** (approx. **₦708.64 billion**), presented to the House of Assembly on 1 December 2026
+- **Passed by the House of Assembly**: **₦756,671,391,910** (approx. **₦756.67 billion**)
+- **Compared with 2026**: the proposal was 13.32% lower than the approved 2026 budget of ₦817.51 billion
+
+### 2027 Proposal as Presented (the Assembly's final breakdown may differ)
+- **Capital Expenditure**: ₦380.04 billion (53.63%)
+- **Recurrent Expenditure**: ₦328.59 billion (46.37%)
+- **Expected Revenue**: federal allocation ₦346.73 billion, Capital Development Fund ₦201.99 billion, Internally Generated Revenue ₦91.63 billion, grants and aids ₦68.28 billion
+
+Sources: press reports of 1 to 18 December 2026 (ThisDay, Blueprint).
 
 ---
 
@@ -17,7 +33,7 @@ Every figure presented represents official appropriations enacted by the Plateau
 
 - **Approved Total Budget Size**: **₦817,509,689,432.00** (approx. **₦817.51 billion**)
 - **Initially Proposed Budget**: **₦914,863,422,871.00** (approx. **₦914.86 billion**), presented to the Plateau State House of Assembly by Governor Caleb M. Mutfwang before legislative passage and assent at ₦817.51 billion
-- **Year-on-Year Growth**: +74.50% increase over the 2025 approved budget of ₦468.49 billion
+- **Increase from 2025 to 2026**: the 2026 budget increased by ₦208.34 billion, about +34.2%, from the revised 2025 budget of ₦609.17 billion (the 2025 budget was raised by a ₦109.7 billion supplementary budget signed in September 2025)
 - **Legal Status**: Passed by the Plateau State House of Assembly and signed into law by Governor Caleb M. Mutfwang
 
 ### Expenditure Breakdown (2026 Approved)

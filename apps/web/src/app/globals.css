@@ -25,6 +25,8 @@
   body {
     background-color: var(--bg-main);
     color: var(--text-main);
+    /* A long unbroken word (an address, a provider's error) wraps instead of running off a phone. */
+    overflow-wrap: break-word;
   }
 
   /* Ensure select dropdowns are always readable */
@@ -97,6 +99,11 @@ html, body {
 html, body {
   -webkit-overflow-scrolling: touch;
   touch-action: manipulation;
+}
+
+/* On a narrow screen a table keeps readable columns and scrolls sideways. */
+.table-responsive > table {
+  min-width: 44rem;
 }
 
 .table-responsive {

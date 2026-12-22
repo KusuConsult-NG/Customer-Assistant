@@ -608,7 +608,7 @@ export default function WorkflowsPage() {
         </div>
         <button
           onClick={() => setShowNewModal(true)}
-          className="flex items-center gap-2 px-4 py-2.5 rounded-xl text-white font-semibold transition-all text-sm shadow-md"
+          className="whitespace-nowrap flex items-center gap-2 px-4 py-2.5 rounded-xl text-white font-semibold transition-all text-sm shadow-md"
           style={{ background: 'linear-gradient(135deg, #3b6102, #4d7d02)' }}
         >
           <Plus className="w-4 h-4" /> New Workflow
@@ -729,13 +729,13 @@ export default function WorkflowsPage() {
                     <button
                       onClick={handleTestExecute}
                       disabled={testing}
-                      className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-600/15 border border-emerald-300 dark:border-emerald-500/30 text-emerald-700 dark:text-emerald-400 hover:bg-emerald-600/25 text-xs font-semibold disabled:opacity-50"
+                      className="whitespace-nowrap flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-600/15 border border-emerald-300 dark:border-emerald-500/30 text-emerald-700 dark:text-emerald-400 hover:bg-emerald-600/25 text-xs font-semibold disabled:opacity-50"
                     >
                       <Play className="w-3.5 h-3.5" /> {testing ? 'Running…' : 'Run Now'}
                     </button>
                     <button
                       onClick={handleSaveWorkflow}
-                      className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-brand-600 hover:bg-brand-700 text-white text-xs font-semibold shadow-lg shadow-brand-600/20"
+                      className="whitespace-nowrap flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-brand-600 hover:bg-brand-700 text-white text-xs font-semibold shadow-lg shadow-brand-600/20"
                     >
                       <Save className="w-3.5 h-3.5" /> Save
                     </button>
@@ -848,7 +848,7 @@ export default function WorkflowsPage() {
 
                   <button
                     onClick={() => openNodeEditor()}
-                    className="flex items-center gap-2 px-4 py-2.5 rounded-2xl bg-white dark:bg-slate-800/60 border border-dashed border-slate-300 dark:border-slate-700 text-slate-600 dark:text-slate-400 hover:border-blue-400 hover:text-slate-900 dark:hover:text-white transition-all text-xs font-semibold mt-2"
+                    className="whitespace-nowrap flex items-center gap-2 px-4 py-2.5 rounded-2xl bg-white dark:bg-slate-800/60 border border-dashed border-slate-300 dark:border-slate-700 text-slate-600 dark:text-slate-400 hover:border-blue-400 hover:text-slate-900 dark:hover:text-white transition-all text-xs font-semibold mt-2"
                   >
                     <Plus className="w-4 h-4" /> Add step
                   </button>

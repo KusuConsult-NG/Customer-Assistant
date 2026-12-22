@@ -296,14 +296,14 @@ export default function CrmPage() {
           {tab === 'contacts' && (
             <button
               onClick={exportContactsCsv}
-              className="flex items-center gap-2 px-3.5 py-2.5 rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:text-slate-900 dark:hover:text-white text-sm font-semibold transition-all shadow-sm"
+              className="whitespace-nowrap flex items-center gap-2 px-3.5 py-2.5 rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:text-slate-900 dark:hover:text-white text-sm font-semibold transition-all shadow-sm"
             >
               <Download className="w-4 h-4" /> Export Citizens CSV
             </button>
           )}
           <button
             onClick={() => setModalType(tab === 'contacts' ? 'contact' : tab === 'leads' ? 'lead' : tab === 'deals' ? 'deal' : 'ticket')}
-            className="flex items-center gap-2 px-4 py-2.5 rounded-xl text-white font-semibold transition-all text-sm shadow-md"
+            className="whitespace-nowrap flex items-center gap-2 px-4 py-2.5 rounded-xl text-white font-semibold transition-all text-sm shadow-md"
             style={{ background: 'linear-gradient(135deg, #3b6102, #4d7d02)' }}
           >
             <Plus className="w-4 h-4" />
@@ -314,12 +314,12 @@ export default function CrmPage() {
 
       {/* Tabs & Controls */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-slate-200 dark:border-slate-800 pb-4">
-        <div className="flex gap-1 p-1 rounded-xl bg-slate-200/70 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700/50 w-fit">
+        <div className="flex flex-wrap gap-1 p-1 rounded-xl bg-slate-200/70 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700/50 w-fit max-w-full">
           {tabs.map(t => (
             <button
               key={t.id}
               onClick={() => { setTab(t.id); setSearch(''); }}
-              className={`flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-bold transition-all ${
+              className={`whitespace-nowrap flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-bold transition-all ${
                 tab === t.id
                   ? 'bg-brand-600 text-white shadow-md shadow-brand-600/20'
                   : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200 hover:bg-white/50 dark:hover:bg-slate-700/50'
@@ -338,7 +338,7 @@ export default function CrmPage() {
           <div className="flex items-center gap-1 p-1 rounded-xl bg-slate-200/70 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700/50">
             <button
               onClick={() => setViewMode('table')}
-              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition-all ${
+              className={`whitespace-nowrap flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition-all ${
                 viewMode === 'table' ? 'bg-brand-600 text-white shadow-sm' : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
               }`}
             >
@@ -346,7 +346,7 @@ export default function CrmPage() {
             </button>
             <button
               onClick={() => setViewMode('kanban')}
-              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition-all ${
+              className={`whitespace-nowrap flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition-all ${
                 viewMode === 'kanban' ? 'bg-brand-600 text-white shadow-sm' : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
               }`}
             >
@@ -484,7 +484,7 @@ export default function CrmPage() {
               <p className="text-slate-600 dark:text-slate-400">{quoteData.customerPhone}</p>
             </div>
 
-            <table className="w-full text-left border-collapse">
+            <div className="table-responsive"><table className="w-full text-left border-collapse">
               <thead>
                 <tr className="border-b border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-400 uppercase text-[10px]">
                   <th className="py-2">Description</th>
@@ -503,7 +503,7 @@ export default function CrmPage() {
                   </tr>
                 ))}
               </tbody>
-            </table>
+            </table></div>
 
             <div className="border-t border-slate-200 dark:border-slate-800 pt-3 flex justify-between items-center text-sm font-bold">
               <span>Grand Total</span>
@@ -615,7 +615,7 @@ function ContactsTable({ searchQuery, onAdd, onSelectContact, onDelete }: { sear
         )
       ) : (
         <>
-          <table className="w-full text-sm text-left">
+          <div className="table-responsive"><table className="w-full text-sm text-left">
             <thead className="bg-slate-100 dark:bg-slate-800/60 border-b border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-300 font-bold">
               <tr>
                 <th className="px-5 py-3.5">Name</th>
@@ -669,7 +669,7 @@ function ContactsTable({ searchQuery, onAdd, onSelectContact, onDelete }: { sear
                 </tr>
               ))}
             </tbody>
-          </table>
+          </table></div>
           {totalPages > 1 && (
             <div className="flex items-center justify-between p-4 border-t border-slate-200 dark:border-slate-800">
               <span className="text-sm text-slate-500 dark:text-slate-400">{total} total contacts</span>
@@ -754,7 +754,7 @@ function LeadsTable({ data, loading, onAdd, onRefresh, onDelete }: { data: any[]
   return (
     <>
       <ChangeError message={changeError} onDismiss={() => setChangeError(null)} />
-    <table className="w-full text-sm text-left">
+    <div className="table-responsive"><table className="w-full text-sm text-left">
       <thead className="bg-white dark:bg-slate-900/80 border border-slate-200 dark:border-slate-800 shadow-sm border-b border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-400">
         <tr>
           <th className="px-5 py-3.5 font-medium">Lead Name</th>
@@ -801,7 +801,7 @@ function LeadsTable({ data, loading, onAdd, onRefresh, onDelete }: { data: any[]
           </tr>
         ))}
       </tbody>
-    </table>
+    </table></div>
     </>
   );
 }
@@ -838,7 +838,7 @@ function DealsTable({ data, loading, onAdd, onDelete, onQuote }: { data: any[]; 
           <p className="text-xs text-slate-500 dark:text-slate-400">Active Deals</p>
         </div>
       </div>
-      <table className="w-full text-sm text-left">
+      <div className="table-responsive"><table className="w-full text-sm text-left">
         <thead className="bg-white dark:bg-slate-900/80 border border-slate-200 dark:border-slate-800 shadow-sm border-b border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-400">
           <tr>
             <th className="px-5 py-3.5 font-medium">Deal Title</th>
@@ -864,7 +864,7 @@ function DealsTable({ data, loading, onAdd, onDelete, onQuote }: { data: any[]; 
             </tr>
           ))}
         </tbody>
-      </table>
+      </table></div>
     </div>
   );
 }
@@ -955,7 +955,7 @@ function TicketsTable({ data, loading, onAdd, onRefresh, onDelete }: { data: any
   return (
     <>
       <ChangeError message={changeError} onDismiss={() => setChangeError(null)} />
-    <table className="w-full text-sm text-left">
+    <div className="table-responsive"><table className="w-full text-sm text-left">
       <thead className="bg-white dark:bg-slate-900/80 border border-slate-200 dark:border-slate-800 shadow-sm border-b border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-400">
         <tr>
           <th className="px-5 py-3.5 font-medium">Subject</th>
@@ -971,7 +971,7 @@ function TicketsTable({ data, loading, onAdd, onRefresh, onDelete }: { data: any
           <tr key={t.id} className="hover:bg-white dark:bg-slate-900/80 transition-colors">
             <td className="px-5 py-4">
               <p className="font-semibold text-slate-800 dark:text-slate-200 truncate max-w-[250px]">{t.subject || 'No subject'}</p>
-              <p className="text-xs text-slate-500 dark:text-slate-400 truncate">{t.description?.slice(0, 60)}...</p>
+              <p className="text-xs text-slate-500 dark:text-slate-400 truncate max-w-[250px]">{t.description?.slice(0, 60)}...</p>
             </td>
             <td className="px-5 py-4 text-slate-600 dark:text-slate-400 text-xs">{t.contact?.fullName || '—'}</td>
             <td className="px-5 py-4"><Badge text={t.priority || 'MEDIUM'} color={priorityColor[t.priority] || priorityColor.MEDIUM} /></td>
@@ -991,7 +991,7 @@ function TicketsTable({ data, loading, onAdd, onRefresh, onDelete }: { data: any
           </tr>
         ))}
       </tbody>
-    </table>
+    </table></div>
     </>
   );
 }
@@ -1511,7 +1511,7 @@ function ContactDetailModal({ contact, onClose, onOpenTicket }: { contact: any; 
             </a>
             <button
               onClick={onOpenTicket}
-              className="flex items-center justify-center gap-1.5 py-2 px-3 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-200 text-xs font-bold border border-slate-200 dark:border-slate-700 transition-all"
+              className="whitespace-nowrap flex items-center justify-center gap-1.5 py-2 px-3 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-200 text-xs font-bold border border-slate-200 dark:border-slate-700 transition-all"
             >
               <TicketCheck className="w-3.5 h-3.5" /> Ticket
             </button>
@@ -1821,14 +1821,15 @@ function EnrolleesDeskTable({
                         </span>
                       )}
                     </td>
-                    <td className="px-5 py-4 text-right space-x-2">
+                    <td className="px-5 py-4">
+                      <div className="flex flex-col items-end gap-1.5">
                       {!isApproved ? (
                         <button
                           onClick={(e) => {
                             e.stopPropagation();
                             onApprove(c.id);
                           }}
-                          className="px-3 py-1.5 rounded-xl bg-brand-600 hover:bg-brand-700 text-white text-xs font-bold shadow-sm transition-all"
+                          className="whitespace-nowrap px-3 py-1.5 rounded-xl bg-brand-600 hover:bg-brand-700 text-white text-xs font-bold shadow-sm transition-all"
                         >
                           Approve &amp; Issue ID
                         </button>
@@ -1838,7 +1839,7 @@ function EnrolleesDeskTable({
                             e.stopPropagation();
                             onViewCard(c.id);
                           }}
-                          className="px-3 py-1.5 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-200 border border-slate-200 dark:border-slate-700 text-xs font-bold transition-all inline-flex items-center gap-1"
+                          className="whitespace-nowrap px-3 py-1.5 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-200 border border-slate-200 dark:border-slate-700 text-xs font-bold transition-all inline-flex items-center gap-1"
                         >
                           <ShieldCheck className="w-3.5 h-3.5 text-brand-700 dark:text-brand-300" /> View Digital ID
                         </button>
@@ -1852,6 +1853,7 @@ function EnrolleesDeskTable({
                       >
                         Details
                       </button>
+                    </div>
                     </td>
                   </tr>
                 );

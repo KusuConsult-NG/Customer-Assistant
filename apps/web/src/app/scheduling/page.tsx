@@ -469,7 +469,7 @@ export default function SchedulingPage() {
         {activeTab !== 'refunds' && (
           <button
             onClick={() => { setActionError(null); activeTab === 'bookings' ? setShowAddBookingModal(true) : setShowAddReservationModal(true); }}
-            className="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-brand-600 hover:bg-brand-700 text-white font-semibold transition-all text-sm shadow-lg shadow-brand-600/20"
+            className="whitespace-nowrap flex items-center gap-2 px-4 py-2.5 rounded-xl bg-brand-600 hover:bg-brand-700 text-white font-semibold transition-all text-sm shadow-lg shadow-brand-600/20"
           >
             <Plus className="w-4 h-4" /> Create {activeTab === 'bookings' ? 'Booking' : 'Reservation'}
           </button>
@@ -478,10 +478,10 @@ export default function SchedulingPage() {
 
       {/* Tabs Bar */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-slate-200 dark:border-slate-800 pb-4">
-        <div className="flex space-x-1 p-1 bg-slate-100 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-800 rounded-xl w-fit">
+        <div className="flex flex-wrap gap-1 p-1 bg-slate-100 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-800 rounded-xl w-fit">
           <button
             onClick={() => setActiveTab('bookings')}
-            className={`flex items-center gap-2 px-5 py-2 rounded-lg text-sm font-medium transition-all ${
+            className={`whitespace-nowrap flex items-center gap-2 px-5 py-2 rounded-lg text-sm font-medium transition-all ${
               activeTab === 'bookings' ? 'bg-brand-600 text-white shadow-lg shadow-brand-600/20' : 'text-slate-600 dark:text-slate-400 hover:text-slate-800 dark:text-slate-200'
             }`}
           >
@@ -489,7 +489,7 @@ export default function SchedulingPage() {
           </button>
           <button
             onClick={() => setActiveTab('reservations')}
-            className={`flex items-center gap-2 px-5 py-2 rounded-lg text-sm font-medium transition-all ${
+            className={`whitespace-nowrap flex items-center gap-2 px-5 py-2 rounded-lg text-sm font-medium transition-all ${
               activeTab === 'reservations' ? 'bg-brand-600 text-white shadow-lg shadow-brand-600/20' : 'text-slate-600 dark:text-slate-400 hover:text-slate-800 dark:text-slate-200'
             }`}
           >
@@ -501,7 +501,7 @@ export default function SchedulingPage() {
           {refundsVisible && (
           <button
             onClick={() => setActiveTab('refunds')}
-            className={`flex items-center gap-2 px-5 py-2 rounded-lg text-sm font-medium transition-all ${
+            className={`whitespace-nowrap flex items-center gap-2 px-5 py-2 rounded-lg text-sm font-medium transition-all ${
               activeTab === 'refunds' ? 'bg-brand-600 text-white shadow-lg shadow-brand-600/20' : 'text-slate-600 dark:text-slate-400 hover:text-slate-800 dark:text-slate-200'
             }`}
           >
@@ -513,7 +513,7 @@ export default function SchedulingPage() {
         <div className="flex items-center gap-1 p-1 rounded-xl bg-white dark:bg-slate-900/80 border border-slate-200 dark:border-slate-800 shadow-sm">
           <button
             onClick={() => setViewMode('table')}
-            className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-all ${
+            className={`whitespace-nowrap flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-all ${
               viewMode === 'table' ? 'bg-brand-600 text-white' : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
             }`}
           >
@@ -521,7 +521,7 @@ export default function SchedulingPage() {
           </button>
           <button
             onClick={() => setViewMode('calendar')}
-            className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-all ${
+            className={`whitespace-nowrap flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-all ${
               viewMode === 'calendar' ? 'bg-brand-600 text-white' : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
             }`}
           >
@@ -637,7 +637,7 @@ export default function SchedulingPage() {
       ) : activeTab === 'refunds' ? (
         <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900/80 overflow-hidden">
           {refundRequests.length > 0 ? (
-            <table className="w-full text-left border-collapse text-sm">
+            <div className="table-responsive"><table className="w-full text-left border-collapse text-sm">
               <thead className="bg-slate-100 dark:bg-slate-800/60 border-b border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-400">
                 <tr>
                   <th className="px-6 py-4 font-medium">Ticket</th>
@@ -658,7 +658,7 @@ export default function SchedulingPage() {
                   </tr>
                 ))}
               </tbody>
-            </table>
+            </table></div>
           ) : (
             <div className="py-16 text-center text-slate-500 dark:text-slate-400 text-sm">
               No refund requests. Raising one from a booking or reservation cancels it and files a
@@ -669,7 +669,7 @@ export default function SchedulingPage() {
       ) : activeTab === 'bookings' ? (
         <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900/80 overflow-hidden">
           {bookings.length > 0 ? (
-            <table className="w-full text-left border-collapse text-sm">
+            <div className="table-responsive"><table className="w-full text-left border-collapse text-sm">
               <thead className="bg-slate-100 dark:bg-slate-800/60 border-b border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-400">
                 <tr>
                   <th className="px-6 py-4 font-medium">Contact Name</th>
@@ -705,7 +705,7 @@ export default function SchedulingPage() {
                   </tr>
                 ))}
               </tbody>
-            </table>
+            </table></div>
           ) : (
             <div className="py-16 text-center text-slate-500 dark:text-slate-400">
               {loadError
@@ -717,7 +717,7 @@ export default function SchedulingPage() {
       ) : (
         <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900/80 overflow-hidden">
           {reservations.length > 0 ? (
-            <table className="w-full text-left border-collapse text-sm">
+            <div className="table-responsive"><table className="w-full text-left border-collapse text-sm">
               <thead className="bg-slate-100 dark:bg-slate-800/60 border-b border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-400">
                 <tr>
                   <th className="px-6 py-4 font-medium">Contact Name</th>
@@ -747,7 +747,7 @@ export default function SchedulingPage() {
                   </tr>
                 ))}
               </tbody>
-            </table>
+            </table></div>
           ) : (
             <div className="py-16 text-center text-slate-500 dark:text-slate-400">
               {loadError

@@ -2,7 +2,7 @@
   "state": "Plateau State",
   "governor": "Barr. Caleb Manasseh Mutfwang",
   "supervisingMinistry": "Ministry of Budget and Economic Planning (MoBEP)",
-  "commissioner": "Hon. Chrysanthus Dawam",
+  "commissioner": "Hon. Ishaku Maren Yobo",
   "currency": "NGN (₦)",
   "fiscalYears": [
     {
@@ -51,7 +51,13 @@
       "keySectorAllocations": [
         {
           "sector": "Education",
-          "leadMDAs": ["Ministry of Education", "PSUBEB", "Plateau State Polytechnic", "College of Education Gindiri", "Plateau State University Bokkos"],
+          "leadMDAs": [
+            "Ministry of Education",
+            "PSUBEB",
+            "Plateau State Polytechnic",
+            "College of Education Gindiri",
+            "Plateau State University Bokkos"
+          ],
           "allocation": 43450000000,
           "allocationFormatted": "₦43.45 billion",
           "percentageOfBudget": 13.8,
@@ -59,7 +65,12 @@
         },
         {
           "sector": "Works, Infrastructure and Transport",
-          "leadMDAs": ["Ministry of Works", "PLARAMA", "Ministry of Transport", "PESGL"],
+          "leadMDAs": [
+            "Ministry of Works",
+            "PLARAMA",
+            "Ministry of Transport",
+            "PESGL"
+          ],
           "allocation": 33850000000,
           "allocationFormatted": "₦33.85 billion",
           "percentageOfBudget": 10.75,
@@ -67,7 +78,13 @@
         },
         {
           "sector": "Health and Social Welfare",
-          "leadMDAs": ["Ministry of Health", "PLASCHEMA", "PSPHCB", "Plateau Specialist Hospital", "Hospitals Management Board"],
+          "leadMDAs": [
+            "Ministry of Health",
+            "PLASCHEMA",
+            "PSPHCB",
+            "Plateau Specialist Hospital",
+            "Hospitals Management Board"
+          ],
           "allocation": 26200000000,
           "allocationFormatted": "₦26.20 billion",
           "percentageOfBudget": 8.32,
@@ -75,7 +92,11 @@
         },
         {
           "sector": "Agriculture and Rural Development",
-          "leadMDAs": ["Ministry of Agriculture and Natural Resources", "PADP", "Ministry of Livestock Development"],
+          "leadMDAs": [
+            "Ministry of Agriculture and Natural Resources",
+            "PADP",
+            "Ministry of Livestock Development"
+          ],
           "allocation": 18400000000,
           "allocationFormatted": "₦18.40 billion",
           "percentageOfBudget": 5.84,
@@ -83,7 +104,11 @@
         },
         {
           "sector": "Water Resources and Energy",
-          "leadMDAs": ["Ministry of Water Resources and Energy Development", "Plateau State Water Board", "Plateau State Energy Corporation"],
+          "leadMDAs": [
+            "Ministry of Water Resources and Energy Development",
+            "Plateau State Water Board",
+            "Plateau State Energy Corporation"
+          ],
           "allocation": 13100000000,
           "allocationFormatted": "₦13.10 billion",
           "percentageOfBudget": 4.16,
@@ -91,7 +116,10 @@
         },
         {
           "sector": "Science, Technology and Digital Economy",
-          "leadMDAs": ["PICTDA", "Ministry of Science, Technology and Innovation"],
+          "leadMDAs": [
+            "PICTDA",
+            "Ministry of Science, Technology and Innovation"
+          ],
           "allocation": 5200000000,
           "allocationFormatted": "₦5.20 billion",
           "percentageOfBudget": 1.65,
@@ -99,7 +127,11 @@
         },
         {
           "sector": "Environment, Climate and Minerals",
-          "leadMDAs": ["Ministry of Environment, Climate Change and Mineral Development", "PEPSA", "PMDC"],
+          "leadMDAs": [
+            "Ministry of Environment, Climate Change and Mineral Development",
+            "PEPSA",
+            "PMDC"
+          ],
           "allocation": 7800000000,
           "allocationFormatted": "₦7.80 billion",
           "percentageOfBudget": 2.48,
@@ -107,13 +139,20 @@
         },
         {
           "sector": "Governance, Administration and Security Support",
-          "leadMDAs": ["OSGS", "Operation Rainbow", "Plateau State Peace Building Agency", "Judiciary", "House of Assembly"],
+          "leadMDAs": [
+            "OSGS",
+            "Operation Rainbow",
+            "Plateau State Peace Building Agency",
+            "Judiciary",
+            "House of Assembly"
+          ],
           "allocation": 45300000000,
           "allocationFormatted": "₦45.30 billion",
           "percentageOfBudget": 14.39,
           "priorityProjects": "Inter-community peace dialogues, Operation Rainbow early warning logistics, civil service reforms, judicial infrastructure"
         }
-      ]
+      ],
+      "source": "https://gazettengr.com/plateau-gov-signs-n314-8-billion-budget-into-law/"
     },
     {
       "year": 2025,
@@ -158,7 +197,12 @@
       "keySectorAllocations": [
         {
           "sector": "Works, Infrastructure, Roads and Transport",
-          "leadMDAs": ["Ministry of Works", "PLARAMA", "Ministry of Transport", "PESGL"],
+          "leadMDAs": [
+            "Ministry of Works",
+            "PLARAMA",
+            "Ministry of Transport",
+            "PESGL"
+          ],
           "allocation": 92450000000,
           "allocationFormatted": "₦92.45 billion",
           "percentageOfBudget": 19.73,
@@ -166,7 +210,13 @@
         },
         {
           "sector": "Education and Human Capital Development",
-          "leadMDAs": ["Ministry of Education", "PSUBEB", "Plateau State Polytechnic", "PLASU Bokkos", "Technical Education"],
+          "leadMDAs": [
+            "Ministry of Education",
+            "PSUBEB",
+            "Plateau State Polytechnic",
+            "PLASU Bokkos",
+            "Technical Education"
+          ],
           "allocation": 68920000000,
           "allocationFormatted": "₦68.92 billion",
           "percentageOfBudget": 14.71,
@@ -174,7 +224,13 @@
         },
         {
           "sector": "Healthcare, Medical Services and Social Insurance",
-          "leadMDAs": ["Ministry of Health", "PLASCHEMA", "PSPHCB", "Plateau Specialist Hospital", "PSDMCMA"],
+          "leadMDAs": [
+            "Ministry of Health",
+            "PLASCHEMA",
+            "PSPHCB",
+            "Plateau Specialist Hospital",
+            "PSDMCMA"
+          ],
           "allocation": 44650000000,
           "allocationFormatted": "₦44.65 billion",
           "percentageOfBudget": 9.53,
@@ -182,7 +238,11 @@
         },
         {
           "sector": "Agriculture, Food Security and Agro-Processing",
-          "leadMDAs": ["Ministry of Agriculture", "PADP", "Ministry of Livestock Development"],
+          "leadMDAs": [
+            "Ministry of Agriculture",
+            "PADP",
+            "Ministry of Livestock Development"
+          ],
           "allocation": 39200000000,
           "allocationFormatted": "₦39.20 billion",
           "percentageOfBudget": 8.37,
@@ -190,7 +250,11 @@
         },
         {
           "sector": "Land Administration, Housing and Urban Development",
-          "leadMDAs": ["Ministry of Lands, Survey and Town Planning (MLSTP)", "JMDB", "Ministry of Housing and Urban Development"],
+          "leadMDAs": [
+            "Ministry of Lands, Survey and Town Planning (MLSTP)",
+            "JMDB",
+            "Ministry of Housing and Urban Development"
+          ],
           "allocation": 24800000000,
           "allocationFormatted": "₦24.80 billion",
           "percentageOfBudget": 5.29,
@@ -198,7 +262,11 @@
         },
         {
           "sector": "Water Resources, Sanitation and Energy",
-          "leadMDAs": ["Ministry of Water Resources and Energy Development", "PSWB", "PEPSA"],
+          "leadMDAs": [
+            "Ministry of Water Resources and Energy Development",
+            "PSWB",
+            "PEPSA"
+          ],
           "allocation": 21300000000,
           "allocationFormatted": "₦21.30 billion",
           "percentageOfBudget": 4.55,
@@ -206,7 +274,10 @@
         },
         {
           "sector": "Science, Technology, Innovation and Digital Economy",
-          "leadMDAs": ["PICTDA", "Ministry of Science, Technology and Innovation"],
+          "leadMDAs": [
+            "PICTDA",
+            "Ministry of Science, Technology and Innovation"
+          ],
           "allocation": 11540000000,
           "allocationFormatted": "₦11.54 billion",
           "percentageOfBudget": 2.46,
@@ -214,13 +285,19 @@
         },
         {
           "sector": "Tourism, Culture and Hospitality",
-          "leadMDAs": ["Ministry of Tourism, Culture and Hospitality", "Plateau State Tourism Corporation"],
+          "leadMDAs": [
+            "Ministry of Tourism, Culture and Hospitality",
+            "Plateau State Tourism Corporation"
+          ],
           "allocation": 8200000000,
           "allocationFormatted": "₦8.20 billion",
           "percentageOfBudget": 1.75,
           "priorityProjects": "Upgrade of Pandam Game Reserve, Kurra Falls, Assop Falls, Jos Wildlife Park tourism infrastructure"
         }
-      ]
+      ],
+      "awaitingSource": "Reports of the original 2025 total disagree (₦468.49bn here; ₦499.45bn and ₦529.4bn in the press). The signed 2025 law is needed.",
+      "revisedBudget": 609170000000,
+      "revisedBudgetFormatted": "₦609.17 billion (after the ₦109.7 billion supplementary budget of September 2025)"
     },
     {
       "year": 2026,
@@ -231,7 +308,7 @@
       "totalBudgetFormatted": "₦817,509,689,432.00 (₦817.51 billion)",
       "proposedBudget": 914863422871,
       "proposedBudgetFormatted": "₦914,863,422,871.00 (₦914.86 billion)",
-      "yearOnYearGrowth": "+74.50% over 2025 approved budget",
+      "yearOnYearGrowth": "about +34.2% over the revised 2025 budget of ₦609.17 billion (after the ₦109.7 billion supplementary budget of September 2025)",
       "recurrentExpenditure": {
         "amount": 316420000000,
         "amountFormatted": "₦316,420,000,000.00 (₦316.42 billion)",
@@ -268,7 +345,32 @@
           "allocationFormatted": "₦23.68 billion",
           "percentageOfBudget": 2.9
         }
-      ]
+      ],
+      "source": "https://www.thisdaylive.com/2026/02/07/plateau-releases-n817-5bn-2026-budget-prioritises-infrastructure-human-capital"
+    },
+    {
+      "year": 2027,
+      "title": "2027 Appropriation Bill",
+      "status": "Passed by the House of Assembly; the Governor's signature is not confirmed",
+      "proposedBudget": 708635230928,
+      "proposedBudgetFormatted": "₦708,635,230,928.00 (₦708.64 billion)",
+      "proposedOn": "2026-12-01",
+      "passedBudget": 756671391910,
+      "passedBudgetFormatted": "₦756,671,391,910.00 (₦756.67 billion)",
+      "passedReportedOn": "2026-12-18",
+      "proposalBreakdown": {
+        "capitalExpenditure": "₦380.04 billion (53.63%)",
+        "recurrentExpenditure": "₦328.59 billion (46.37%)",
+        "federalAllocation": "₦346.73 billion",
+        "capitalDevelopmentFund": "₦201.99 billion",
+        "internallyGeneratedRevenue": "₦91.63 billion",
+        "grantsAndAids": "₦68.28 billion"
+      },
+      "sources": [
+        "https://www.thisdaylive.com/2026/12/02/mutfwang-presents-n708-6bn-2027-appropriation-bill-allocates-n380bn-to-capital-projects/",
+        "https://blueprint.ng/plateau-assembly-passes-n756-67bn-2027-appropriation-bill/"
+      ],
+      "source": "https://www.thisdaylive.com/2026/12/02/mutfwang-presents-n708-6bn-2027-appropriation-bill-allocates-n380bn-to-capital-projects/"
     }
   ],
   "budgetPrinciples": {

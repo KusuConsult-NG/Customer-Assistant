@@ -263,16 +263,16 @@ export default function BroadcastsPage() {
             Send service updates, deadline reminders, and office announcements to the citizens on your agency's list.
           </p>
         </div>
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2 shrink-0">
           <button
             onClick={() => setShowTemplateModal(true)}
-            className="flex items-center gap-2 px-3.5 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white text-sm font-semibold transition-all"
+            className="whitespace-nowrap flex items-center gap-2 px-3.5 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white text-sm font-semibold transition-all"
           >
             <Plus className="w-4 h-4" /> Create Template
           </button>
           <button
             onClick={() => setShowBroadcastModal(true)}
-            className="flex items-center gap-2 px-4 py-2.5 rounded-xl text-white font-semibold transition-all text-sm shadow-md"
+            className="whitespace-nowrap flex items-center gap-2 px-4 py-2.5 rounded-xl text-white font-semibold transition-all text-sm shadow-md"
             style={{ background: 'linear-gradient(135deg, #3b6102, #4d7d02)' }}
           >
             <Send className="w-4 h-4" /> New Broadcast
@@ -292,10 +292,10 @@ export default function BroadcastsPage() {
       )}
 
       {/* Tabs */}
-      <div className="flex border-b border-slate-200 dark:border-slate-800 gap-8">
+      <div className="flex flex-wrap border-b border-slate-200 dark:border-slate-800 gap-x-8 gap-y-2">
         <button
           onClick={() => setActiveTab('campaigns')}
-          className={`pb-3 text-sm font-semibold flex items-center gap-2 border-b-2 transition-all ${
+          className={`whitespace-nowrap pb-3 text-sm font-semibold flex items-center gap-2 border-b-2 transition-all ${
             activeTab === 'campaigns'
               ? 'border-blue-500 text-blue-700 dark:text-blue-400'
               : 'border-transparent text-slate-600 dark:text-slate-400 hover:text-slate-800 dark:text-slate-200'
@@ -305,7 +305,7 @@ export default function BroadcastsPage() {
         </button>
         <button
           onClick={() => setActiveTab('templates')}
-          className={`pb-3 text-sm font-semibold flex items-center gap-2 border-b-2 transition-all ${
+          className={`whitespace-nowrap pb-3 text-sm font-semibold flex items-center gap-2 border-b-2 transition-all ${
             activeTab === 'templates'
               ? 'border-blue-500 text-blue-700 dark:text-blue-400'
               : 'border-transparent text-slate-600 dark:text-slate-400 hover:text-slate-800 dark:text-slate-200'
@@ -339,7 +339,7 @@ export default function BroadcastsPage() {
               </button>
             </div>
           ) : (
-            <table className="w-full text-sm text-left">
+            <div className="table-responsive"><table className="w-full text-sm text-left">
               <thead className="bg-white dark:bg-slate-900/80 border border-slate-200 dark:border-slate-800 shadow-sm border-b border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-400 text-xs uppercase tracking-wider">
                 <tr>
                   <th className="px-5 py-3.5">Campaign Name</th>
@@ -381,7 +381,7 @@ export default function BroadcastsPage() {
                   </tr>
                 ))}
               </tbody>
-            </table>
+            </table></div>
           )}
         </div>
       )}

@@ -16,7 +16,9 @@
  *   - data/plateau-mdas-knowledge-base.json  currentLeadership (the source the
  *     State documents and FAQs are built from)
  *   - data/mda-knowledge/<ABBR>-*.md         each agency's "Current Leadership"
- *   - the Leadership Directory and Master Citizen Guide leadership sections
+ *   - the Leadership Directory, Master Citizen Guide and Services Guide: every
+ *     line in them that names an office-holder, and the table of local
+ *     government chairmen (data/plateau-lga-leadership.json)
  *
  * Past leadership is NOT touched: it is history, not who to call today, and
  * this pass did not verify it.
@@ -35,7 +37,26 @@ const NOT_CONFIRMED =
   "The current head's name is not confirmed in our records. Please confirm with the office before relying on any name.";
 
 function loadVerified() {
-  return JSON.parse(fs.readFileSync(VERIFIED_PATH, 'utf8'));
+  const v = JSON.parse(fs.readFileSync(VERIFIED_PATH, 'utf8'));
+  // An officer who also heads an agency is written once, there.
+  v.principalOfficers = v.principalOfficers.map((o) => {
+    if (!o.sameAs) return o;
+    const { name, asOf, source } = v.leaders[o.sameAs];
+    return { position: o.position, name, asOf, source };
+  });
+  return v;
+}
+
+const LGA_PATH = path.join(ROOT, 'data', 'plateau-lga-leadership.json');
+const SERVICES_MD = path.join(MD_DIR, 'Plateau-State-Supplemental-Services-Guide.md');
+
+/** "Name (as of Month Year)", or the not-confirmed sentence. */
+const named = (o) => (o && o.name ? `${o.name}${o.asOf ? ` (as of ${o.asOf})` : ''}` : NOT_CONFIRMED);
+
+/** Replace exactly one place in a document; a line that has moved must fail loudly, not stay old. */
+function replaceOnce(text, pattern, next) {
+  if (!pattern.test(text)) throw new Error(`Not found, so it could not be kept up to date: ${pattern}`);
+  return text.replace(pattern, next);
 }
 
 /** The currentLeadership record for one agency, from the verified table. */
@@ -125,6 +146,53 @@ function rewriteGuide(text, verified) {
   if (plaschema) lines.push(`- **Director-General, PLASCHEMA**: ${plaschema.name} (as of ${plaschema.asOf}).`);
   let out = replaceSection(text, heading, lines.join('\n')) ?? text;
   out = out.replace(/- \*\*Current DG\*\*: [^\n]*/, plaschema ? `- **Current DG**: ${plaschema.name} (as of ${plaschema.asOf}).` : `- **Current DG**: ${NOT_CONFIRMED}`);
+  out = replaceOnce(out, /(## 7\. Revenue[^\n]*\n- \*\*Executive Chairman\*\*: )[^\n]*/, (_, before) => `${before}${named(verified.leaders.PSIRS)}.`);
+  for (const h of verified.institutionHeads) {
+    const line = new RegExp(`(\\*\\*${h.position}\\*\\*: )[^\\n]*`);
+    out = replaceOnce(out, line, (_, before) => `${before}${h.name ? `${named(h)}.` : NOT_CONFIRMED}`);
+  }
+  return out;
+}
+
+/** The ministry and agency rows of the Services Guide's contact table. */
+const CONTACT_ROWS = {
+  'Ministry of Finance': 'MOF', 'Ministry of Health': 'MOH', 'Ministry of Education': 'MoE', 'Ministry of Agriculture': 'MARD',
+  'Ministry of Works': 'MOW', PLASCHEMA: 'PLASCHEMA', PSIRS: 'PSIRS',
+};
+
+/** What that table gives for each: { row, abbr, phone }. */
+function contactRows(text = fs.readFileSync(SERVICES_MD, 'utf8')) {
+  return Object.entries(CONTACT_ROWS).map(([row, abbr]) => ({
+    row, abbr, phone: (new RegExp(`^\\| ${row} \\|[^|]*\\| ([^|]+) \\|`, 'm').exec(text) || [])[1] || '',
+  }));
+}
+
+function rewriteServices(text, verified, lgas) {
+  const officer = (position) => verified.principalOfficers.find((o) => o.position.startsWith(position));
+  const chairmen = lgas.lgas.map(({ lga, chairman }) => {
+    const seat = new RegExp(`^\\| ${lga} \\|[^|]*\\| ([^|]+) \\|`, 'm').exec(text);
+    if (!seat) throw new Error(`The Services Guide has no row for ${lga}`);
+    return `| ${lga} | ${chairman.title} ${chairman.name} (since ${chairman.since}) | ${seat[1]} |`;
+  });
+  let out = replaceSection(text, /## 3\. LGA Chairmen[^\n]*/.exec(text)[0], [
+    '## 3. LGA Chairmen / Executive Chairmen',
+    '',
+    `> Elected in the local government elections of October 2024. Source: ${lgas.source}.`,
+    '',
+    '| LGA | Executive Chairman | Headquarters |',
+    '|---|---|---|',
+    ...chairmen,
+  ].join('\n'));
+  for (const [row, abbr] of Object.entries(CONTACT_ROWS)) {
+    out = replaceOnce(out, new RegExp(`^(\\| ${row} \\| )[^|]*( \\|)`, 'm'), (_, a, b) => `${a}${named(verified.leaders[abbr])}${b}`);
+  }
+  out = replaceOnce(out, /(\*\*Executive Chairman\*\*: )[^\n]*/, (_, a) => `${a}${named(verified.leaders.PSIRS)}  `);
+  out = replaceOnce(out, /(\*\*Commissioner\*\*: )[^\n]*/, (_, a) => `${a}${named(verified.leaders.MLSTP)}  `);
+  out = replaceOnce(out, /(\*\*Director-General\*\*: )[^\n]*/, (_, a) => `${a}${named(verified.leaders.PICTDA)}  `);
+  const answer = (question, words) => { out = replaceOnce(out, new RegExp(`(\\*\\*Q: ${question}\\*\\*  \\nA: )[^\\n]*`), (_, a) => a + words); };
+  answer('Who is the current Governor of Plateau State\\?', `${officer('Executive Governor').name}, sworn in on 29 May 2023. The Deputy Governor is ${officer('Deputy Governor').name}.`);
+  answer('Who is the Speaker of the Plateau State House of Assembly\\?', `${officer('Speaker').name}, elected Speaker on July 2, 2025, succeeding the former Speaker, Hon. Gabriel Dewan.`);
+  answer('What is the DG of PLASCHEMA\\?', `${named(verified.leaders.PLASCHEMA)} is the Director-General of PLASCHEMA.`);
   return out;
 }
 
@@ -133,38 +201,41 @@ function agencyMdFile(abbr) {
   return fs.readdirSync(MD_DIR).find((f) => f.startsWith(prefix) && f.endsWith('.md')) || null;
 }
 
-function main() {
-  const apply = process.argv.includes('--apply');
+/**
+ * Every file that does not say what the records say, with what it should say:
+ * [path, content]. Empty when all is up to date, which CI requires
+ * (official-facts.spec.ts).
+ */
+function plannedWrites() {
   const verified = loadVerified();
   const catalog = JSON.parse(fs.readFileSync(CATALOG_PATH, 'utf8'));
-
-  let confirmed = 0;
-  let removed = 0;
   const unknown = Object.keys(verified.leaders).filter((abbr) => !catalog.some((a) => a.abbreviation === abbr));
   if (unknown.length) throw new Error(`verified-leadership.json names agencies not in the catalogue: ${unknown.join(', ')}`);
 
   const writes = [];
   for (const agency of catalog) {
-    const next = leadershipFor(agency, verified);
-    if (next.unconfirmed) removed++;
-    else confirmed++;
-    agency.currentLeadership = next;
-
+    agency.currentLeadership = leadershipFor(agency, verified);
     const file = agencyMdFile(agency.abbreviation);
     if (file) {
       const p = path.join(MD_DIR, file);
-      const before = fs.readFileSync(p, 'utf8');
-      const after = replaceSection(before, '## Current Leadership', leadershipLines(next).join('\n'));
-      if (after && after !== before) writes.push([p, after]);
+      const after = replaceSection(fs.readFileSync(p, 'utf8'), '## Current Leadership', leadershipLines(agency.currentLeadership).join('\n'));
+      if (after) writes.push([p, after]);
     }
   }
+  const read = (p) => fs.readFileSync(p, 'utf8');
   writes.push([CATALOG_PATH, JSON.stringify(catalog, null, 2) + '\n']);
-  writes.push([DIRECTORY_MD, rewriteDirectory(fs.readFileSync(DIRECTORY_MD, 'utf8'), verified, catalog)]);
-  writes.push([GUIDE_MD, rewriteGuide(fs.readFileSync(GUIDE_MD, 'utf8'), verified)]);
+  writes.push([DIRECTORY_MD, rewriteDirectory(read(DIRECTORY_MD), verified, catalog)]);
+  writes.push([GUIDE_MD, rewriteGuide(read(GUIDE_MD), verified)]);
+  writes.push([SERVICES_MD, rewriteServices(read(SERVICES_MD), verified, JSON.parse(read(LGA_PATH)))]);
+  return writes.filter(([p, content]) => read(p) !== content);
+}
 
-  console.log(`${catalog.length} agencies: ${confirmed} heads confirmed, ${removed} names removed as not confirmed.`);
-  console.log(`${writes.length} files to write.`);
-  if (!apply) {
+function main() {
+  const writes = plannedWrites();
+  console.log(writes.length ? 'Not what the records say:' : 'Every file says what the records say.');
+  for (const [p] of writes) console.log(`  ${path.relative(ROOT, p)}`);
+  if (!writes.length) return;
+  if (!process.argv.includes('--apply')) {
     console.log('Report only. Re-run with --apply to write.');
     return;
   }
@@ -172,6 +243,6 @@ function main() {
   console.log('Written.');
 }
 
-module.exports = { leadershipFor, leadershipLines, replaceSection, NOT_CONFIRMED, loadVerified };
+module.exports = { plannedWrites, contactRows, leadershipFor, leadershipLines, replaceSection, NOT_CONFIRMED, loadVerified };
 
 if (require.main === module) main();

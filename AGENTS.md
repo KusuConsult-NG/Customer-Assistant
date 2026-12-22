@@ -70,6 +70,15 @@ Treat this codebase as **critical government production infrastructure**, not an
 
 ---
 
+### Official facts: one record each (owner, 22 Dec 2026)
+
+Facts citizens are told (leaders, the budget, the greeting) kept coming back wrong because each lived in many files. Now:
+
+- **Change the record, never a copy.** Leaders: `data/verified-leadership.json` and `data/plateau-lga-leadership.json`, then `npm run leadership:apply -- --apply`. Budget: `data/plateau-state-budget-data.json`, then the words in the budget document. Greeting: `data/official-greeting.json`.
+- **Every fact needs a `source`.** One that has none yet says why in `awaitingSource`; a name without a source is never given to a caller.
+- **`npm run facts:check`** (also in CI, `scripts/official-facts.spec.ts`) fails when a copy disagrees with its record or a source is missing. Fix the copy or the record; never loosen the check to get green.
+- **After a deploy**, `deploy.sh` runs `scripts/check-live-facts.js`, which compares the running server with the records and warns. A deploy does not write facts into the database: `npm run facts:refresh` inside the api container does (documents, search index, generated FAQs; never a saved greeting).
+
 ## 3. Change Control, Testing & Deployment Discipline
 
 1. **Branching & Parallel Agents:**

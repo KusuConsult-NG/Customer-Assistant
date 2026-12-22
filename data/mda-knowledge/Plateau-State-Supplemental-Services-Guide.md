@@ -3,7 +3,7 @@
 ## 1. PSIRS (Plateau State Internal Revenue Service) — Full Details
 
 **Full Name**: Plateau State Internal Revenue Service (PSIRS)  
-**Executive Chairman**: Jim Pam Wayas  
+**Executive Chairman**: Dr. Jim Wayas Pam (as of 2026)  
 **Headquarters**: Bank Road, Jos, Plateau State  
 **Phone**: 08000000456 (State Citizen Line — press 2 for PSIRS)  
 **Website**: psirs.pl.gov.ng  
@@ -55,29 +55,29 @@
 
 ---
 
-## 3. LGA Chairmen / Executive Chairmen (2024–2025)
+## 3. LGA Chairmen / Executive Chairmen
 
-> Note: Following the November 2024 Local Government elections conducted by the Plateau State Independent Electoral Commission (PLASIEC), the following APC candidates won and are serving as elected LGA Executive Chairmen under the administration of Governor Caleb Mutfwang.
+> Elected in the local government elections of October 2024. Source: Plateau State Independent Electoral Commission (PLASIEC) October 2024 Local Government Elections.
 
 | LGA | Executive Chairman | Headquarters |
 |---|---|---|
-| Jos North | Musa Danda Muhammad | Jos |
-| Jos South | Dalyop Solomon Mwantok | Bukuru |
-| Jos East | Danjuma Musa Lol | Angware |
-| Bassa | Dung Bitrus Mangnan | Bassa |
-| Barkin Ladi | Gabriel Duwat Danjuma | Barkin Ladi (Gwol) |
-| Riyom | Christopher Makpu | Riyom |
-| Mangu | Caleb Mutfwang (caretaker) → Ambrose Manjang | Mangu |
-| Bokkos | Augustine Nggong | Bokkos |
-| Pankshin | Daniel Dankwang Riman | Pankshin |
-| Kanke | Timothy Yakubu Dankwang | Kwal |
-| Kanam | Rilwanu Sule Muhammad | Dengi |
-| Shendam | Delmun Fwap Pam | Shendam |
-| Qua'an Pan | Daniel Dung Bot | Ba'ap |
-| Langtang North | Mark Fwangson Lalu | Langtang |
-| Langtang South | Emmanuel Yusuf Matur | Mabudi |
-| Mikang | Polycarp Sudu Mwakhong | Tunkus |
-| Wase | Umar Lawan | Wase |
+| Barkin Ladi | Hon. Steven Gyang Pwajok (since October 2024) | Barkin Ladi (Gwol) |
+| Bassa | Dr. Joshua Sunday Riti (since October 2024) | Bassa |
+| Bokkos | Hon. Amalau Samuel (since October 2024) | Bokkos |
+| Jos East | Hon. Markus Ussaini Nyam (since October 2024) | Angware |
+| Jos North | Barr. John K. Chris (since October 2024) | Jos |
+| Jos South | Hon. Silas Patrick Dung (since October 2024) | Bukuru |
+| Kanam | Hon. Salihu Ayuba Musa (since October 2024) | Dengi |
+| Kanke | Hon. Lapching Ezekiel Golime (since October 2024) | Kwal |
+| Langtang North | Hon. Pirfa Jingfa (since October 2024) | Langtang |
+| Langtang South | Hon. Nanfa Alhassan Nbin (since October 2024) | Mabudi |
+| Mangu | Hon. Emmanuel Bala Mwolpun (since October 2024) | Mangu |
+| Mikang | Hon. Bernard Alkali (since October 2024) | Tunkus |
+| Pankshin | Hon. Felix Amos Gonung (since October 2024) | Pankshin |
+| Qua'an Pan | Hon. Christopher Audu Manshep (since October 2024) | Ba'ap |
+| Riyom | Hon. Bature Sati Shuwa (since October 2024) | Riyom |
+| Shendam | Hon. Nicholas Kemi Nshe (since October 2024) | Shendam |
+| Wase | Hon. Hamisu Anani Muhammad (since October 2024) | Wase |
 
 ---
 
@@ -105,13 +105,13 @@
 
 | Ministry / Agency | Head (Commissioner/DG) | Office Phone | Email |
 |---|---|---|---|
-| Ministry of Finance | Hon. Christian Dung Pam | 07033547890 | finance@plateau.gov.ng |
-| Ministry of Health | Hon. Dr. Ngo Hyelni Yohanna | 07035412200 | health@plateau.gov.ng |
-| Ministry of Education | Hon. Mrs. Salamatu Bawa-Adamu | 07031122334 | education@plateau.gov.ng |
-| Ministry of Agriculture | Hon. Pam Pwajok | 07036200100 | agriculture@plateau.gov.ng |
-| Ministry of Works | Hon. Dung Bot | 07040056789 | works@plateau.gov.ng |
-| PLASCHEMA | Dr. Dawal Solomon Kwande (DG) | 08035100345 | info@plaschema.pl.gov.ng |
-| PSIRS | Jim Pam Wayas (Exec. Chairman) | 08033501122 | info@psirs.pl.gov.ng |
+| Ministry of Finance | Mrs. Grace Dongkum Shwarta (as of August 2026) | 07033547890 | finance@plateau.gov.ng |
+| Ministry of Health | Dr. Nicholas Ba'amlong (as of August 2026) | 07035412200 | health@plateau.gov.ng |
+| Ministry of Education | Prof. Gloria Samuel Karuri (as of August 2026) | 07031122334 | education@plateau.gov.ng |
+| Ministry of Agriculture | Hon. Peter Nyam Gai (as of August 2026) | 07036200100 | agriculture@plateau.gov.ng |
+| Ministry of Works | Dr. Cletus Shurkuk (as of August 2026) | 07040056789 | works@plateau.gov.ng |
+| PLASCHEMA | Dr. Dawal Solomon Kwande (as of 2025) | 08035100345 | info@plaschema.pl.gov.ng |
+| PSIRS | Dr. Jim Wayas Pam (as of 2026) | 08033501122 | info@psirs.pl.gov.ng |
 | PITA (Investment & Tourism) | — | 07033400120 | pita@plateau.gov.ng |
 | Plateau State Civil Service Commission | — | 07031100220 | civilservice@plateau.gov.ng |
 | Office of the Governor | — | 07033999001 | gov@plateau.gov.ng |
@@ -122,7 +122,7 @@
 ## 6. Tin City Metro Bus Routes & Fares
 
 **Operator**: Plateau Metro Transport Company (PMTC)  
-**Fleet**: 14 Neoplan luxury coaches (air-conditioned, GPS-tracked)  
+**Fleet**: 15 MAN/Neoplan coaches in the first batch (Phase 1), with more added in Phase 2.0 (air-conditioned, GPS-tracked)  
 **Smart Card**: Tin City Metro Card — available at Terminus bus terminal  
 **Flat Fare**: ₦200 per trip on any route  
 
@@ -143,7 +143,7 @@
 
 **Agency**: Plateau Geographic Information System (PLAGIS)  
 **Parent Ministry**: Ministry of Lands, Survey and Town Planning  
-**Commissioner**: Arc. Samuel Nanchang Jatau (Secretary to the Government also oversees)  
+**Commissioner**: Hon. Peter I. Gwom (as of August 2026)  
 
 ### Key Services & Fees
 | Service | Processing Time | Approximate Fee |
@@ -168,7 +168,7 @@
 ## 8. PICTDA Digital Services (ICT & Innovation)
 
 **Full Name**: Plateau State Information Communication Technology Development Agency  
-**Director-General**: Hon. Dr. Dachung Musa Bagos (confirmed 2024)  
+**Director-General**: Engr. Dominic Datong Gwaman (as of 2026)  
 **Headquarters**: Plateau State Secretariat Complex, Jos  
 
 ### Programs Available to Citizens
@@ -296,13 +296,13 @@ A: Contact the Plateau State Civil Service Commission at 07031100220 or visit th
 A: Plateau State has exactly 17 Local Government Areas divided into three Senatorial Districts: Plateau North (Jos North, Jos South, Jos East, Bassa, Barkin Ladi, Riyom), Plateau Central (Mangu, Bokkos, Pankshin, Kanke, Kanam), and Plateau South (Shendam, Qua'an Pan, Langtang North, Langtang South, Mikang, Wase).
 
 **Q: Who is the current Governor of Plateau State?**  
-A: His Excellency, Barr. Caleb Manasseh Mutfwang, elected on May 29, 2023 under the Peoples Democratic Party (PDP). His Deputy is Her Excellency, Ngo Josephine Chundung Piyo.
+A: His Excellency, Barr. Caleb Manasseh Mutfwang, sworn in on 29 May 2023. The Deputy Governor is Her Excellency, Ngo Josephine Chundung Piyo.
 
 **Q: Who is the Speaker of the Plateau State House of Assembly?**  
-A: Right Honourable Na'anlong Daniel, representing Mikang State Constituency. He was elected Speaker on July 2, 2025, succeeding the former Speaker, Hon. Gabriel Dewan.
+A: Right Honourable Na'anlong Daniel (representing Mikang State Constituency), elected Speaker on July 2, 2025, succeeding the former Speaker, Hon. Gabriel Dewan.
 
 **Q: What is the DG of PLASCHEMA?**  
-A: Dr. Dawal Solomon Kwande is the Director-General of PLASCHEMA, appointed by Governor Caleb Mutfwang.
+A: Dr. Dawal Solomon Kwande (as of 2025) is the Director-General of PLASCHEMA.
 
 **Q: How do I access government scholarships?**  
 A: Contact the Plateau State Scholarship Board at the Ministry of Higher Education, Jos. Applications are typically open February–April each year. You must be a Plateau State indigene and enrolled in an accredited Nigerian institution. Bursary amounts range from ₦30,000 to ₦50,000 per session.

@@ -1,0 +1,6 @@
+{
+  "_about": "The opening every caller hears, and the only copy of it. The owner may also change it in the dashboard (Settings); then put the same words here, or the check after each deploy reports the difference. The Governor's part is played from approved recordings, so his words cannot change without new ones.",
+  "text": "<governor>{greeting}, and welcome to the Plateau State Government Citizen Contact Centre. Our virtual assistant will help you now.</governor> <break time=\"1.0s\" /> I'm {name}, the virtual assistant with the Ministry of Information. To help us resolve your issue and follow up with you, this call is being recorded and your personal details will be logged into our citizen support system. May I have your full name and where you are calling from?",
+  "approvedOn": "2026-12-22",
+  "source": "owner-approved, 22 Dec 2026"
+}

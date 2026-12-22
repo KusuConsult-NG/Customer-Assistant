@@ -135,6 +135,17 @@ env_get() { :; }
 post_deploy_call() { return 1; }
 ( verify_with_test_call ) > /dev/null 2>&1 || fail "the test call ran without the local voice pipeline"
 unset -f env_get post_deploy_call die say; unset RELEASE_LOG RELEASE_IMAGES ROLLBACK_SCRIPT
+
+# 5e. The check of what callers are told: it warns, and never fails the deploy.
+say() { echo "$*"; }
+dc() { return 0; }
+out="$(check_live_facts)" || fail "a passing facts check failed the deploy"
+! grep -q WARNING <<<"$out" || fail "a passing facts check warned"
+dc() { echo 'the greeting is old'; return 1; }
+out="$(set -e; check_live_facts)" || fail "facts that differ failed the deploy"
+grep -q WARNING <<<"$out" && grep -q 'the greeting is old' <<<"$out" || fail "facts that differ were not shown"
+unset -f dc say
+[ "$(grep -c '^ *check_live_facts$' deploy.sh)" = 2 ] || fail "both success paths must check what callers are told"
 source ./release.sh
 
 # 6. deploy.sh makes these checks before the backup, and the model check before the restart.

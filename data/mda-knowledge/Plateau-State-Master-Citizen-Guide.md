@@ -1,9 +1,9 @@
 # Plateau State Government — Comprehensive Citizen Service & State Guide
 
 ## 1. Executive Leadership of Plateau State ("The Time is Now" Administration)
-- **Executive Governor**: His Excellency, Barr. Caleb Manasseh Mutfwang.
-- **Deputy Governor**: Her Excellency, Ngo Josephine Chundung Piyo.
-- **First Lady of Plateau State**: Her Excellency, Barr. Mrs. Helen Mutfwang.
+- **Executive Governor**: His Excellency, Barr. Caleb Manasseh Mutfwang (as of December 2026).
+- **Deputy Governor**: Her Excellency, Ngo Josephine Chundung Piyo (as of April 2026).
+- **First Lady of Plateau State**: Her Excellency, Barr. Mrs. Helen Mutfwang (as of 2026).
 - **Speaker, Plateau State House of Assembly**: Right Honourable Na'anlong Daniel (representing Mikang State Constituency) (as of April 2026).
 - **Deputy Speaker, Plateau State House of Assembly**: Right Honourable Madaki Isa Ajiji (representing Jos East State Constituency) (as of April 2024).
 - **Secretary to the Government of the State (SGS)**: Arc. Samuel Nanchang Jatau (as of October 2026).
@@ -174,10 +174,10 @@ The Plateau State Contributory Healthcare Management Agency (PLASCHEMA) is estab
 ## 5. Higher Education & Tertiary Institutions
 1. **Plateau State University (PLASU), Bokkos**
    - State-owned university established in 2005. Offers degrees in Natural & Applied Sciences, Social Sciences, Management, Arts, Environmental Sciences, and Law.
-   - **Vice Chancellor**: Prof. Shedrack Best.
+   - **Vice Chancellor**: Prof. Shedrack Gaya Best (as of May 2026).
 2. **Plateau State Polytechnic (PLAPOLY), Barkin Ladi**
    - Main Campus: Barkin Ladi; City Campus: Jos. Offers ND and HND in Engineering, Science Laboratory Technology, Accountancy, Business Administration, Computer Science, and Public Admin.
-   - **Rector**: Dr. Clement Chirman.
+   - **Rector**: Dr. Clement Chirman Selchum (as of December 2025).
 3. **College of Education, Gindiri (Mangu LGA)**
    - Premier teacher training institution awarding NCE (Nigeria Certificate in Education) and degree programs affiliated with University of Jos.
 4. **College of Health Technology, Zawan (Jos South LGA)**
@@ -186,7 +186,7 @@ The Plateau State Contributory Healthcare Management Agency (PLASCHEMA) is estab
    - Specialized health paramedical and clinical training institution.
 6. **College of Arts, Science and Technology (CAST), Kurgwi (Qua'an Pan LGA)**
    - National IJMB examination center of excellence and diploma-awarding institution.
-   - **Provost**: Mr. Birmiap Patrick Yilpoe.
+   - **Provost**: The current head's name is not confirmed in our records. Please confirm with the office before relying on any name.
 7. **Plateau State Scholarship Board**
    - Mandate: Annual bursary awards to indigent students of Plateau State origin in accredited universities, polytechnics, and colleges. Special sponsorship for Nigerian Law School candidates and overseas bilateral exchange scholars.
 
@@ -194,7 +194,7 @@ The Plateau State Contributory Healthcare Management Agency (PLASCHEMA) is estab
 
 ## 6. Key Public Infrastructure & Flagship Projects
 1. **Tin City Metro Urban Transit Scheme**
-   - 14 high-capacity luxury Neoplan buses deployed across the Greater Jos-Bukuru metropolitan masterplan.
+   - 15 high-capacity MAN/Neoplan buses in the first batch (Phase 1), with more added in Phase 2.0, deployed across the Greater Jos-Bukuru metropolitan masterplan.
    - Features digital smart ticketing (Tin City Metro Card). Flat fare ₦200 per route, significantly reducing commuter costs.
    - Operates between Terminus, British America, Bukuru, Rayfield, Maraban Jama'a, Tudun Wada, and Farin Gada.
 2. **Jos Main Market (Terminus Market) Reconstruction**
@@ -213,7 +213,7 @@ The Plateau State Contributory Healthcare Management Agency (PLASCHEMA) is estab
 ---
 
 ## 7. Revenue, Taxes & Business Compliance (PSIRS)
-- **Executive Chairman**: Jim Pam Wayas.
+- **Executive Chairman**: Dr. Jim Wayas Pam (as of 2026).
 - **Headquarters**: Bank Road, Jos.
 - **Services**:
   - Personal Income Tax (PAYE) for formal employees.

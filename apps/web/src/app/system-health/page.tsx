@@ -147,7 +147,7 @@ export default function SystemHealthPage() {
         <button
           onClick={() => void load()}
           disabled={loading}
-          className="inline-flex items-center gap-2 rounded-xl border border-slate-300 dark:border-slate-700 px-3 py-2 text-sm font-medium text-slate-700 dark:text-slate-200 disabled:opacity-50"
+          className="whitespace-nowrap inline-flex items-center gap-2 rounded-xl border border-slate-300 dark:border-slate-700 px-3 py-2 text-sm font-medium text-slate-700 dark:text-slate-200 disabled:opacity-50"
         >
           <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} /> {loading ? 'Checking…' : 'Check now'}
         </button>
@@ -287,7 +287,7 @@ export default function SystemHealthPage() {
           </div>
 
           <Card icon={<Activity className="w-4 h-4" />} title="Providers">
-            <table className="w-full text-sm">
+            <div className="table-responsive"><table className="w-full text-sm">
               <thead>
                 <tr className="text-left text-xs uppercase tracking-wide text-slate-500">
                   <th className="py-1.5 pr-3">Service</th>
@@ -306,7 +306,7 @@ export default function SystemHealthPage() {
                   </tr>
                 ))}
               </tbody>
-            </table>
+            </table></div>
           </Card>
         </>
       )}

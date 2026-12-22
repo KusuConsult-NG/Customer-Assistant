@@ -568,16 +568,16 @@ export default function KnowledgePage() {
           </h1>
           <p className="text-sm text-slate-600 dark:text-slate-400 mt-1">Official guidance, service information and FAQ answers the AI assistant draws on. Voice Agent.</p>
         </div>
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2 sm:shrink-0">
           <button
             onClick={() => setShowFaqModal(true)}
-            className="flex items-center gap-2 px-3.5 py-2.5 rounded-xl bg-brand-500/20 hover:bg-brand-500/30 text-brand-700 dark:text-brand-300 border border-brand-500/30 text-sm font-semibold transition-all"
+            className="whitespace-nowrap flex items-center gap-2 px-3.5 py-2.5 rounded-xl bg-brand-500/20 hover:bg-brand-500/30 text-brand-700 dark:text-brand-300 border border-brand-500/30 text-sm font-semibold transition-all"
           >
             <Plus className="w-4 h-4" /> Add FAQ Policy
           </button>
           <button
             onClick={() => setShowPasteModal(true)}
-            className="flex items-center gap-2 px-3.5 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white text-sm font-semibold transition-all"
+            className="whitespace-nowrap flex items-center gap-2 px-3.5 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white text-sm font-semibold transition-all"
           >
             <Plus className="w-4 h-4" /> Paste Text
           </button>
@@ -592,7 +592,7 @@ export default function KnowledgePage() {
           <button
             disabled={uploading}
             onClick={() => fileInputRef.current?.click()}
-            className="flex items-center gap-2 px-4 py-2.5 rounded-xl text-white font-semibold transition-all text-sm shadow-md disabled:opacity-50"
+            className="whitespace-nowrap flex items-center gap-2 px-4 py-2.5 rounded-xl text-white font-semibold transition-all text-sm shadow-md disabled:opacity-50"
             style={{ background: 'linear-gradient(135deg, #3b6102, #4d7d02)' }}
           >
             {uploading ? <Loader2 className="w-4 h-4 animate-spin" /> : <Upload className="w-4 h-4" />}
@@ -618,7 +618,7 @@ export default function KnowledgePage() {
       )}
 
       {/* KPI Stats */}
-      <div className="grid grid-cols-3 gap-4">
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 sm:gap-4">
         <div className="p-4 rounded-2xl bg-white dark:bg-slate-900/80 border border-slate-200 dark:border-slate-800 shadow-sm flex items-center gap-4">
           <div className="w-10 h-10 rounded-xl bg-blue-50 dark:bg-blue-500/10 text-blue-700 dark:text-blue-400 flex items-center justify-center flex-shrink-0">
             <FileText className="w-5 h-5" />
@@ -651,7 +651,7 @@ export default function KnowledgePage() {
       {/* Website Crawler Box */}
       <div className="rounded-2xl border border-blue-200 dark:border-blue-500/20 bg-blue-500/[0.04] p-5 space-y-3">
         <div className="flex items-center gap-3">
-          <div className="w-9 h-9 rounded-xl bg-blue-600/20 flex items-center justify-center text-blue-700 dark:text-blue-400">
+          <div className="w-9 h-9 shrink-0 rounded-xl bg-blue-600/20 flex items-center justify-center text-blue-700 dark:text-blue-400">
             <Globe className="w-5 h-5" />
           </div>
           <div>
@@ -659,7 +659,7 @@ export default function KnowledgePage() {
             <p className="text-xs text-slate-600 dark:text-slate-400">Enter a website URL below. The AI crawler will scrape and index all text content automatically.</p>
           </div>
         </div>
-        <form onSubmit={handleCrawlWebsite} className="flex gap-3">
+        <form onSubmit={handleCrawlWebsite} className="flex flex-col sm:flex-row gap-3">
           <input
             type="url"
             value={websiteUrl}
@@ -671,7 +671,7 @@ export default function KnowledgePage() {
           <button
             type="submit"
             disabled={crawling}
-            className="px-5 py-2.5 rounded-xl bg-brand-600 hover:bg-brand-700 text-white font-semibold text-sm transition-all flex items-center gap-2 disabled:opacity-50 flex-shrink-0 shadow-lg shadow-brand-600/20"
+            className="whitespace-nowrap px-5 py-2.5 rounded-xl bg-brand-600 hover:bg-brand-700 text-white font-semibold text-sm transition-all flex items-center gap-2 disabled:opacity-50 flex-shrink-0 shadow-lg shadow-brand-600/20"
           >
             {crawling ? <Loader2 className="w-4 h-4 animate-spin" /> : <Sparkles className="w-4 h-4" />}
             {crawling ? 'Crawling Website...' : 'Crawl & Index URL'}
@@ -686,10 +686,10 @@ export default function KnowledgePage() {
       </div>
 
       {/* Tabs Bar */}
-      <div className="flex gap-1 p-1 rounded-xl bg-white dark:bg-slate-900/80 border border-slate-200 dark:border-slate-800 shadow-sm w-fit">
+      <div className="flex flex-wrap gap-1 p-1 rounded-xl bg-white dark:bg-slate-900/80 border border-slate-200 dark:border-slate-800 shadow-sm w-fit max-w-full">
         <button
           onClick={() => setActiveTab('documents')}
-          className={`flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-medium transition-all ${
+          className={`whitespace-nowrap flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-medium transition-all ${
             activeTab === 'documents' ? 'bg-brand-600 text-white shadow-lg shadow-brand-600/20' : 'text-slate-600 dark:text-slate-400 hover:text-slate-800 dark:text-slate-200'
           }`}
         >
@@ -697,7 +697,7 @@ export default function KnowledgePage() {
         </button>
         <button
           onClick={() => setActiveTab('faqs')}
-          className={`flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-medium transition-all ${
+          className={`whitespace-nowrap flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-medium transition-all ${
             activeTab === 'faqs' ? 'bg-brand-600 text-white shadow-lg shadow-brand-600/20' : 'text-slate-600 dark:text-slate-400 hover:text-slate-800 dark:text-slate-200'
           }`}
         >
@@ -718,7 +718,7 @@ export default function KnowledgePage() {
                     onClick={handleReindex}
                     disabled={reindexing}
                     title="Re-embed every stored chunk into the vector index"
-                    className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-50 transition-all"
+                    className="whitespace-nowrap flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-50 transition-all"
                   >
                     {reindexing ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Database className="w-3.5 h-3.5" />}
                     {reindexing ? 'Re-indexing...' : 'Rebuild search index'}

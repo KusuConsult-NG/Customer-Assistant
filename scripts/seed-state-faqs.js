@@ -207,6 +207,15 @@ function buildStateFaqs(agencies, eventsMd, lgaLeadership) {
   });
 }
 
+/** Every generated FAQ, from the records in this checkout. */
+function generatedFaqs() {
+  const agencies = JSON.parse(fs.readFileSync(path.join(ROOT, 'data', 'plateau-mdas-knowledge-base.json'), 'utf8'));
+  const eventsMd = fs.readFileSync(path.join(ROOT, 'data', 'mda-knowledge', 'December-Tourism-Month-2026-Events.md'), 'utf8');
+  const lgaLeadPath = path.join(ROOT, 'data', 'plateau-lga-leadership.json');
+  const lgaLeadership = fs.existsSync(lgaLeadPath) ? JSON.parse(fs.readFileSync(lgaLeadPath, 'utf8')) : null;
+  return buildStateFaqs(agencies, eventsMd, lgaLeadership);
+}
+
 async function main() {
   const args = process.argv.slice(2);
   const apply = args.includes('--apply');
@@ -215,11 +224,7 @@ async function main() {
     console.error('Usage: npm run faqs:seed -- <org-slug> [--apply]');
     process.exit(2);
   }
-  const agencies = JSON.parse(fs.readFileSync(path.join(ROOT, 'data', 'plateau-mdas-knowledge-base.json'), 'utf8'));
-  const eventsMd = fs.readFileSync(path.join(ROOT, 'data', 'mda-knowledge', 'December-Tourism-Month-2026-Events.md'), 'utf8');
-  const lgaLeadPath = path.join(ROOT, 'data', 'plateau-lga-leadership.json');
-  const lgaLeadership = fs.existsSync(lgaLeadPath) ? JSON.parse(fs.readFileSync(lgaLeadPath, 'utf8')) : null;
-  const faqs = buildStateFaqs(agencies, eventsMd, lgaLeadership);
+  const faqs = generatedFaqs();
 
   const { prisma } = require('@ace/database');
   const org = await prisma.organization.findFirst({ where: { slug }, select: { id: true, name: true } });
@@ -264,7 +269,7 @@ async function main() {
   await prisma.$disconnect();
 }
 
-module.exports = { buildStateFaqs, agencyFaqs, eventsFaq, phoneForPeople, CATEGORY };
+module.exports = { generatedFaqs, buildStateFaqs, agencyFaqs, eventsFaq, phoneForPeople, CATEGORY };
 
 if (require.main === module) {
   main().catch((err) => {

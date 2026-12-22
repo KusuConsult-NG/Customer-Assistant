@@ -82,6 +82,14 @@ const STATUS_LABELS: Record<Callback['status'], string> = {
   CANCELLED: 'CANCELLED',
 };
 
+const CHIP = 'px-2.5 py-1 text-[10px] font-bold rounded-lg border whitespace-nowrap';
+const BUTTON = 'px-3 py-2 rounded-xl text-xs font-bold whitespace-nowrap disabled:opacity-50 transition-colors';
+const PLAIN = 'border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800';
+
+/** "Fri 25 Dec, 2:03 pm": read at a glance, no seconds. */
+const when = (iso: string) =>
+  new Date(iso).toLocaleString('en-NG', { weekday: 'short', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit', hour12: true });
+
 export default function CallbacksPage() {
   const toast = useToast();
   const [rows, setRows] = useState<Callback[]>([]);
@@ -274,13 +282,13 @@ export default function CallbacksPage() {
         </div>
         <button
           onClick={load}
-          className="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-brand-600 hover:bg-brand-700 text-white font-semibold text-sm transition-all shadow-sm"
+          className="whitespace-nowrap flex items-center gap-2 px-4 py-2.5 rounded-xl bg-brand-600 hover:bg-brand-700 text-white font-semibold text-sm transition-all shadow-sm"
         >
           <RefreshCw className="w-4 h-4" /> Refresh
         </button>
       </div>
 
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+      <div className="grid grid-cols-3 gap-2 sm:gap-4">
         <Stat label="Open promises" value={open.length} icon={<Clock className="w-4 h-4" />} />
         <Stat label="Overdue" value={late.length} icon={<AlertTriangle className="w-4 h-4" />} tone={late.length ? 'warn' : undefined} />
         {/* "Reached", not "Completed": COMPLETED now means the carrier reported
@@ -306,142 +314,137 @@ export default function CallbacksPage() {
           description="When a citizen asks to be called back — on WhatsApp or on a call — the promise and its deadline appear here."
         />
       ) : (
-        <div className="rounded-2xl border border-slate-200 dark:border-slate-800 overflow-hidden bg-white dark:bg-slate-900">
-          <table className="w-full text-left">
-            <thead className="bg-slate-50 dark:bg-slate-800/60">
-              <tr className="text-[10px] font-bold uppercase tracking-widest text-slate-500 dark:text-slate-400">
-                <th className="px-5 py-3">Reference</th>
-                <th className="px-5 py-3">Citizen</th>
-                <th className="px-5 py-3">About</th>
-                <th className="px-5 py-3">Promised</th>
-                <th className="px-5 py-3">Status</th>
-                <th className="px-5 py-3 text-right">Actions</th>
-              </tr>
-            </thead>
-            <tbody>
-              {rows.map((r) => (
-                <tr key={r.id} data-callback-row={r.reference} className="border-t border-slate-200 dark:border-slate-800">
-                  <td className="px-5 py-4 text-xs font-mono font-bold text-slate-800 dark:text-slate-200">{r.reference}</td>
-                  <td className="px-5 py-4">
-                    <div className="text-sm font-semibold text-slate-900 dark:text-white">{r.contact?.fullName || '—'}</div>
-                    <div className="text-xs text-slate-500 dark:text-slate-400 font-mono">{r.phoneNumber}</div>
-                  </td>
-                  <td className="px-5 py-4 text-xs text-slate-700 dark:text-slate-300 max-w-[260px]">{r.reason}</td>
-                  <td className="px-5 py-4 text-xs text-slate-700 dark:text-slate-300">
-                    <div>{r.promisedText}</div>
-                    <div className={`text-[11px] ${r.overdue ? 'text-red-700 dark:text-red-400 font-bold' : 'text-slate-500 dark:text-slate-400'}`}>
-                      {r.overdue ? 'Overdue — ' : ''}due {new Date(r.dueAt).toLocaleString('en-NG')}
+        // Cards, not a table: six buttons and a citizen's whole request do not
+        // fit in columns, and the table cut the last buttons off (22 Dec 2026).
+        <ul className="space-y-3">
+          {rows.map((r) => {
+            const waiting = ['PENDING', 'DUE'].includes(r.status);
+            const live = !['COMPLETED', 'CANCELLED'].includes(r.status);
+            return (
+              <li
+                key={r.id}
+                data-callback-row={r.reference}
+                className={`rounded-2xl border bg-white dark:bg-slate-900 shadow-sm ${r.overdue ? 'border-red-300 dark:border-red-500/40' : 'border-slate-200 dark:border-slate-800'}`}
+              >
+                <div className="p-5 space-y-3">
+                  <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2">
+                    <div className="min-w-0">
+                      <div className="text-base font-bold text-slate-900 dark:text-white break-words">{r.contact?.fullName || 'No name given'}</div>
+                      <div className="text-xs text-slate-600 dark:text-slate-400">
+                        <span className="font-mono">{r.phoneNumber}</span> · Ref <span className="font-mono font-bold">{r.reference}</span>
+                        {r.assignedUser && <> · With {r.assignedUser.fullName}</>}
+                      </div>
                     </div>
-                    {r.escalated && (
-                      <div className="text-[10px] font-bold text-red-700 dark:text-red-400 mt-1">ESCALATED — over an hour late</div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      {r.escalated && <span className={`${CHIP} ${STATUS_STYLES.FAILED}`}>OVER AN HOUR LATE</span>}
+                      <span className={`${CHIP} ${STATUS_STYLES[r.status]}`}>{STATUS_LABELS[r.status] ?? r.status}</span>
+                    </div>
+                  </div>
+
+                  <p className="text-sm leading-relaxed text-slate-700 dark:text-slate-300 max-w-prose break-words">{r.reason}</p>
+
+                  <dl className="flex flex-wrap gap-x-8 gap-y-2">
+                    <Fact label={r.overdue ? 'Overdue since' : 'Due'} tone={r.overdue ? 'bad' : undefined}>{when(r.dueAt)}</Fact>
+                    <Fact label="Promised">{r.promisedText}</Fact>
+                    {r.preferredTime && <Fact label="Prefers">{r.preferredTime}</Fact>}
+                    {r.attempts > 0 && <Fact label="Attempts">{r.attempts} of {r.maxAttempts}</Fact>}
+                  </dl>
+
+                  {r.updateNote && (
+                    <p className="text-sm text-slate-700 dark:text-slate-300 max-w-prose break-words"><strong>Update:</strong> {r.updateNote}</p>
+                  )}
+                  {!!r.noUpdateCalls && !r.updateNote && live && (
+                    <p className="text-sm font-semibold text-amber-700 dark:text-amber-400">
+                      Called {r.noUpdateCalls} {r.noUpdateCalls === 1 ? 'time' : 'times'} with no update. Add one.
+                    </p>
+                  )}
+                  {/* The carrier's own words. An officer explaining a missed
+                      call needs the reason, not "it failed". */}
+                  {r.failureReason && <p className="text-sm text-red-700 dark:text-red-400 max-w-prose break-words">{r.failureReason}</p>}
+                  {(r.attemptLog?.length ?? 0) > 0 && (
+                    <ol className="space-y-0.5" aria-label={`Attempts for ${r.reference}`}>
+                      {r.attemptLog!.map((a) => (
+                        <li key={a.id} className="text-xs text-slate-600 dark:text-slate-400">
+                          {when(a.createdAt)} · {a.outcome.toLowerCase().replace(/_/g, ' ')}
+                          {a.via === 'OWN_PHONE' ? ' (own phone)' : a.via === 'BROWSER' ? ' (browser)' : ''}
+                        </li>
+                      ))}
+                    </ol>
+                  )}
+                </div>
+
+                {live && (
+                  <div className="flex flex-wrap items-center gap-2 px-5 py-3 border-t border-slate-200 dark:border-slate-800">
+                    {waiting && (
+                      <button
+                        disabled={busy === r.id}
+                        onClick={() => act(r.id, `${API_URL}/api/callbacks/${r.id}/call-now`, 'POST', 'Call placed', 'call-now')}
+                        className={`${BUTTON} inline-flex items-center gap-1.5 bg-brand-600 hover:bg-brand-700 text-white`}
+                      >
+                        <Phone className="w-3.5 h-3.5" /> Call now
+                      </button>
                     )}
-                    {r.preferredTime && <div className="text-[11px] text-slate-500 mt-1">Prefers: {r.preferredTime}</div>}
-                    {r.updateNote && <div className="text-[11px] text-slate-700 dark:text-slate-300 mt-1">Update: {r.updateNote}</div>}
-                    {!!r.noUpdateCalls && !r.updateNote && !['COMPLETED', 'CANCELLED'].includes(r.status) && (
-                      <div className="text-[11px] font-bold text-amber-700 dark:text-amber-400 mt-1">
-                        Called {r.noUpdateCalls} {r.noUpdateCalls === 1 ? 'time' : 'times'} with no update. Add one.
-                      </div>
+                    {r.status !== 'FAILED' && (
+                      <select
+                        aria-label={`Record an attempt from your own phone for ${r.reference}`}
+                        disabled={busy === r.id}
+                        value=""
+                        onChange={(e) => logAttempt(r, e.target.value)}
+                        className={`${BUTTON} ${PLAIN}`}
+                      >
+                        <option value="">I rang from my phone…</option>
+                        {ATTEMPT_OUTCOMES.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+                      </select>
                     )}
-                    {r.assignedUser && <div className="text-[11px] text-slate-500 mt-1">With {r.assignedUser.fullName}</div>}
-                  </td>
-                  <td className="px-5 py-4">
-                    <span className={`px-2.5 py-1 text-[10px] font-bold rounded-lg border ${STATUS_STYLES[r.status]}`}>{STATUS_LABELS[r.status] ?? r.status}</span>
-                    {r.attempts > 0 && (
-                      <div className="text-[10px] text-slate-500 dark:text-slate-400 mt-1">
-                        {r.attempts} of {r.maxAttempts} attempts
-                      </div>
-                    )}
-                    {/* The carrier's own words. An officer explaining a missed
-                        call needs the reason, not "it failed". */}
-                    {r.failureReason && (
-                      <div className="text-[10px] text-red-700 dark:text-red-400 mt-1 max-w-[220px]">{r.failureReason}</div>
-                    )}
-                    {(r.attemptLog?.length ?? 0) > 0 && (
-                      <ol className="mt-1 space-y-0.5" aria-label={`Attempts for ${r.reference}`}>
-                        {r.attemptLog!.map((a) => (
-                          <li key={a.id} className="text-[10px] text-slate-500 dark:text-slate-400">
-                            {new Date(a.createdAt).toLocaleString('en-NG')} · {a.outcome.toLowerCase().replace(/_/g, ' ')}
-                            {a.via === 'OWN_PHONE' ? ' (own phone)' : a.via === 'BROWSER' ? ' (browser)' : ''}
-                          </li>
-                        ))}
-                      </ol>
-                    )}
-                  </td>
-                  <td className="px-5 py-4">
-                    <div className="flex items-center justify-end gap-2">
-                      {['PENDING', 'DUE'].includes(r.status) && (
-                        <button
-                          disabled={busy === r.id}
-                          onClick={() => act(r.id, `${API_URL}/api/callbacks/${r.id}/call-now`, 'POST', 'Call placed', 'call-now')}
-                          className="px-3 py-1.5 rounded-xl bg-brand-600 hover:bg-brand-700 text-white text-xs font-bold disabled:opacity-50 inline-flex items-center gap-1"
-                        >
-                          <Phone className="w-3.5 h-3.5" /> Call now
+                    {r.status !== 'IN_PROGRESS' && (
+                      <>
+                        <button disabled={busy === r.id} onClick={() => addUpdate(r)} className={`${BUTTON} ${PLAIN}`}>
+                          {r.updateNote ? 'Change update' : 'Add update'}
                         </button>
-                      )}
-                      {['PENDING', 'DUE', 'IN_PROGRESS'].includes(r.status) && (
-                        <select
-                          aria-label={`Record an attempt from your own phone for ${r.reference}`}
-                          disabled={busy === r.id}
-                          value=""
-                          onChange={(e) => logAttempt(r, e.target.value)}
-                          className="px-2 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-bold text-slate-800 dark:text-slate-200"
-                        >
-                          <option value="">I rang from my phone…</option>
-                          {ATTEMPT_OUTCOMES.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
-                        </select>
-                      )}
-                      {['PENDING', 'DUE', 'FAILED'].includes(r.status) && (
-                        <>
-                          <button disabled={busy === r.id} onClick={() => addUpdate(r)}
-                            className="px-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-bold text-slate-800 dark:text-slate-200 disabled:opacity-50">
-                            {r.updateNote ? 'Change update' : 'Add update'}
-                          </button>
-                          {!r.assignedUser && (
-                            <button disabled={busy === r.id} onClick={() => assignToMe(r)}
-                              className="px-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-bold text-slate-800 dark:text-slate-200 disabled:opacity-50">
-                              Take it
-                            </button>
-                          )}
-                          <button disabled={busy === r.id} onClick={() => reschedule(r)}
-                            className="px-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-bold text-slate-800 dark:text-slate-200 disabled:opacity-50">
-                            Reschedule
-                          </button>
-                        </>
-                      )}
-                      {!['COMPLETED', 'CANCELLED'].includes(r.status) && (
-                        <>
-                          <button
-                            disabled={busy === r.id}
-                            onClick={() => act(r.id, `${API_URL}/api/callbacks/${r.id}/complete`, 'PATCH', 'Marked complete', 'complete')}
-                            className="px-3 py-1.5 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-200 border border-slate-200 dark:border-slate-700 text-xs font-bold disabled:opacity-50"
-                          >
-                            Mark done
-                          </button>
-                          <button
-                            disabled={busy === r.id}
-                            onClick={() => act(r.id, `${API_URL}/api/callbacks/${r.id}/cancel`, 'PATCH', 'Callback cancelled', 'cancel')}
-                            className="px-3 py-1.5 rounded-xl bg-red-50 dark:bg-red-500/10 hover:bg-red-100 dark:hover:bg-red-500/20 text-red-700 dark:text-red-400 border border-red-200 dark:border-red-500/30 text-xs font-bold disabled:opacity-50"
-                          >
-                            Cancel
-                          </button>
-                        </>
-                      )}
-                    </div>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+                        {!r.assignedUser && (
+                          <button disabled={busy === r.id} onClick={() => assignToMe(r)} className={`${BUTTON} ${PLAIN}`}>Take it</button>
+                        )}
+                        <button disabled={busy === r.id} onClick={() => reschedule(r)} className={`${BUTTON} ${PLAIN}`}>Reschedule</button>
+                      </>
+                    )}
+                    <button
+                      disabled={busy === r.id}
+                      onClick={() => act(r.id, `${API_URL}/api/callbacks/${r.id}/complete`, 'PATCH', 'Marked complete', 'complete')}
+                      className={`${BUTTON} ${PLAIN}`}
+                    >
+                      Mark done
+                    </button>
+                    <button
+                      disabled={busy === r.id}
+                      onClick={() => act(r.id, `${API_URL}/api/callbacks/${r.id}/cancel`, 'PATCH', 'Callback cancelled', 'cancel')}
+                      className={`${BUTTON} sm:ml-auto border border-red-200 dark:border-red-500/30 text-red-700 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-500/10`}
+                    >
+                      Cancel
+                    </button>
+                  </div>
+                )}
+              </li>
+            );
+          })}
+        </ul>
       )}
+    </div>
+  );
+}
+
+function Fact({ label, tone, children }: { label: string; tone?: 'bad'; children: React.ReactNode }) {
+  return (
+    <div>
+      <dt className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">{label}</dt>
+      <dd className={`text-sm ${tone === 'bad' ? 'font-bold text-red-700 dark:text-red-400' : 'text-slate-800 dark:text-slate-200'}`}>{children}</dd>
     </div>
   );
 }
 
 function Stat({ label, value, icon, tone }: { label: string; value: number; icon: React.ReactNode; tone?: 'warn' }) {
   return (
-    <div className="p-4 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900">
-      <div className={`flex items-center gap-2 text-xs font-bold uppercase tracking-wider ${tone === 'warn' ? 'text-amber-700 dark:text-amber-400' : 'text-slate-500 dark:text-slate-400'}`}>
+    <div className="p-3 sm:p-4 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900">
+      <div className={`flex items-center gap-2 text-[11px] sm:text-xs font-bold sm:uppercase sm:tracking-wider ${tone === 'warn' ? 'text-amber-700 dark:text-amber-400' : 'text-slate-500 dark:text-slate-400'}`}>
         {icon} {label}
       </div>
       <div className="text-2xl font-black text-slate-900 dark:text-white mt-1">{value}</div>
