@@ -672,6 +672,8 @@ export class VoiceSession {
   private calm = true;
   /** Where the caller's words for the turn being answered sit (message and transcript), or -1 for a silence check. */
   private turnUserMessage = -1;
+  /** The caller carried on with more of their question after the line had searched for the first part: search again. */
+  private questionGrew = false;
   private turnUserTranscript = -1;
   /** The caller carried on speaking before the reply was heard: the next words join the same turn. */
   private continuing = false;
@@ -1026,6 +1028,19 @@ export class VoiceSession {
     }
   }
 
+  /**
+   * What the line found for half a question goes when the caller says the rest. 22 Dec 2026, call 64165a39: "Do you have
+   * any project at all?" (pause) "ongoing in Mangu?" was answered from the first half's result, a page that only counts
+   * projects, so the caller was told there are 55 and not one name. What the model searched for itself stays.
+   */
+  private forgetHalfSearch(): void {
+    this.questionGrew = true;
+    for (let i = this.messages.length - 1; i > this.turnUserMessage; i--) {
+      const m = this.messages[i];
+      if (m.role === 'user' && String(m.content ?? '').startsWith(PREFETCHED_SEARCH_NOTE)) this.messages.splice(i, 1);
+    }
+  }
+
   private onInterim(text: string): void {
     if (text) {
       this.lastInterim = text;
@@ -1353,7 +1368,9 @@ export class VoiceSession {
       this.continuing = false;
       if (this.continuationTimer) clearTimeout(this.continuationTimer);
       const m = this.messages[this.turnUserMessage] as { role: 'user'; content: string };
-      m.content = `${m.content} ${said}`;
+      const half = m.content;
+      m.content = `${half} ${said}`;
+      if (!sameQuestion(half, m.content)) this.forgetHalfSearch();
       if (this.turnUserTranscript >= 0) this.transcript[this.turnUserTranscript].message += ` ${said}`;
       if (this.responding) {
         // The dropped reply is still unwinding; it answers the whole turn when it has.
@@ -2019,7 +2036,10 @@ export class VoiceSession {
         }
       }
       this.pendingPrefetch = null;
-      if (!searched && prefetchSearchEnabled() && this.messages[this.messages.length - 1]?.role === 'user') {
+      const grew = this.questionGrew;
+      this.questionGrew = false;
+      const answering = grew || (!searched && this.messages[this.messages.length - 1]?.role === 'user');
+      if (answering && prefetchSearchEnabled()) {
         const words = lastCallerWords(this.messages);
         const early = this.takeEarlySearch(words);
         if (asksForInformation(words)) {
