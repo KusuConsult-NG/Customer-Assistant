@@ -3,6 +3,7 @@
 ## 1. Executive Leadership of Plateau State ("The Time is Now" Administration)
 - **Executive Governor**: His Excellency, Barr. Caleb Manasseh Mutfwang.
 - **Deputy Governor**: Her Excellency, Ngo Josephine Chundung Piyo.
+- **First Lady of Plateau State**: Her Excellency, Barr. Mrs. Helen Mutfwang.
 - **Speaker, Plateau State House of Assembly**: Right Honourable Na'anlong Daniel (representing Mikang State Constituency) (as of April 2026).
 - **Deputy Speaker, Plateau State House of Assembly**: Right Honourable Madaki Isa Ajiji (representing Jos East State Constituency) (as of April 2024).
 - **Secretary to the Government of the State (SGS)**: Arc. Samuel Nanchang Jatau (as of October 2026).

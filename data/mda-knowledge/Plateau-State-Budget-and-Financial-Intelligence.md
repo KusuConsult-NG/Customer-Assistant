@@ -13,6 +13,26 @@ Every figure presented represents official appropriations enacted by the Plateau
 
 ---
 
+## 2026 Approved State Budget ("Budget of Consolidation and Sustainability II")
+
+- **Approved Total Budget Size**: **₦817,509,689,432.00** (approx. **₦817.51 billion**)
+- **Initially Proposed Budget**: **₦914,863,422,871.00** (approx. **₦914.86 billion**), presented to the Plateau State House of Assembly by Governor Caleb M. Mutfwang before legislative passage and assent at ₦817.51 billion
+- **Year-on-Year Growth**: +74.50% increase over the 2025 approved budget of ₦468.49 billion
+- **Legal Status**: Passed by the Plateau State House of Assembly and signed into law by Governor Caleb M. Mutfwang
+
+### Expenditure Breakdown (2026 Approved)
+- **Capital Expenditure**: **₦501.09 billion** (~61.3% of total budget)
+- **Recurrent Expenditure**: **₦316.42 billion** (~38.7% of total budget)
+
+### Sectoral Allocations (2026 Approved)
+- **Economic Sector**: ₦376.91 billion (46%)
+- **Social Sector**: ₦215.85 billion (26%)
+- **Administrative Sector**: ₦201.07 billion (25%)
+- **Law and Justice**: ₦23.68 billion (3%)
+- **Key Sub-Sectors**: Water, Sanitation and Energy (₦107.08 billion), Works and Transport (₦92.71 billion), Education (₦91.30 billion), Health (₦88.36 billion), Agriculture and Rural Development (₦48.01 billion).
+
+---
+
 ## 2025 Approved State Budget ("Budget of Sustainability and Economic Transformation")
 
 - **Total Budget Size**: **₦468,485,391,120.00** (₦468.49 billion)
