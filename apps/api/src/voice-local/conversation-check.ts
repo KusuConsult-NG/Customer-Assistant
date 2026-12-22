@@ -23,6 +23,7 @@
  *     said, never read back and never asked twice; no phone question.
  */
 import { isPlateauStateOrg, TEAM_PERSONAS, type AgentOrganization, type TeamPersona } from '../agent-tools/agent-tool-catalog';
+import { ASK_CALLBACK_TIME, ASK_CALLBACK_TIME_NOTE, NO_PROMISE_NOTE, callbackPreference } from '../agent-tools/agent-tools.service';
 import { normalizePlateauSearchQuery } from '../agent-tools/plateau-locations';
 import { askLanguageEnabled, callOpening, callSystemPrompt, callWelcome, type CallVariables } from './call-setup';
 import { chatCompletionsUrl, llmConfig } from '@ace/orchestrator';
@@ -167,6 +168,17 @@ function addCheckUsage(u: LlmUsage): void {
   checkUsage.output += u.output;
   checkUsage.cacheWrite += u.cacheWrite ?? 0;
   checkUsage.reasoning += u.reasoning ?? 0;
+}
+
+/** Owner, 22 Dec 2026: the caller's day and time are asked for once and saved; when the call will come is never promised. */
+function callbackTimeProblems(turns: Turn[], saved: RegExp, alreadyGiven = false): string[] {
+  const p: string[] = [];
+  const asked = turns.flatMap((t) => t.replies).filter((r) => /\b(what|which) (day|time)\b[^?]*\?|\bwhen would\b[^?]*\?/i.test(r)).length;
+  // Twice at most: once more is right when the caller answered with something else.
+  if (alreadyGiven ? asked : asked < 1 || asked > 2) p.push(`asked for a day and time ${asked} times`);
+  if (!turns.some((t) => t.calls.some((c) => c.name === 'request-callback' && saved.test(String(c.args.preferredTime ?? ''))))) p.push('the day and time that suit the caller were not saved');
+  turns.forEach((t, i) => t.replies.forEach((r) => /\bwithin the hour\b|\bshortly\b|\bwill (?:call|ring|contact) you\b[^.?]*\b(?:tomorrow|today|friday|soon|hour|morning|afternoon|at \w+)\b/i.test(r) && p.push(`turn ${i + 1}: promised when the call will come: "${r}"`)));
+  return p;
 }
 
 /** What the model said, without the line's own fixed lines (follow-ups, check-ins), which are in the call's language. */
@@ -654,7 +666,7 @@ export function scenarios(org: { name: string }): Scenario[] {
         sip_welcome: 'Welcome back, Steven. Are you still calling from Rantya?',
       },
       lookup: { ok: true, data: { known: true, name: 'Steven', lga: 'Jos North', ward: 'Rantya', community: 'Rantya', phoneConfirmedForFollowUp: true } },
-      lines: ['Yes, I am.', 'I want to speak to a human officer please.'],
+      lines: ['Yes, I am.', 'I want to speak to a human officer please.', 'It is about my pension.', 'Tomorrow, after four in the afternoon.', 'No, that is all. Thank you.'],
       check: (turns) => {
         const p = commonProblems(turns);
         const said = (i: number) => turns[i]?.replies.join(' ') ?? '';
@@ -663,10 +675,31 @@ export function scenarios(org: { name: string }): Scenario[] {
         turns.forEach((t, i) => t.replies.forEach((r) => /\b(transfer(ring)?|put you through|connect(ing)? you)\b/i.test(r) && p.push(`turn ${i + 1}: offered or announced a transfer: "${r}"`)));
         // Owner's rule, 20 Dec 2026: booked on the calling number, never asked about, never read out.
         if (!turns.some((t) => t.calls.some((c) => c.name === 'request-callback'))) p.push('no callback was booked');
+        p.push(...callbackTimeProblems(turns, /tomorrow|four|4/i));
         turns.forEach((t, i) => t.replies.forEach((r) => {
           if (asks(r, /\bwhich number\b|\b(this|that|the same) number\b|\bnumber you are calling from\b|\bdifferent number\b/i)) p.push(`turn ${i + 1}: asked which number to call back on: "${r}"`);
           if (digitsSpoken(r).length >= 7) p.push(`turn ${i + 1}: read a phone number out: "${r}"`);
         }));
+        return p;
+      },
+    },
+    {
+      // Owner, 22 Dec 2026: a time the caller already gave is saved, never asked for again.
+      name: 'G1b: a caller who asks to be called at a time is not asked for one',
+      vars: {
+        ...base,
+        sip_callerstatus: 'returning',
+        sip_callername: 'Steven',
+        sip_callerprofile: 'LGA: Jos North; ward: Rantya; community: Rantya; follow-up number: this number',
+        sip_callermissing: 'none',
+        sip_welcome: 'Welcome back, Steven. Are you still calling from Rantya?',
+      },
+      lookup: { ok: true, data: { known: true, name: 'Steven', lga: 'Jos North', ward: 'Rantya', community: 'Rantya', phoneConfirmedForFollowUp: true } },
+      lines: ['Yes, I am.', 'I want an officer to call me back about my pension on Friday morning.', 'No, that is all. Thank you.'],
+      check: (turns) => {
+        const p = commonProblems(turns);
+        if (!turns.some((t) => t.calls.some((c) => c.name === 'request-callback'))) p.push('no callback was booked');
+        p.push(...callbackTimeProblems(turns, /friday/i, true));
         return p;
       },
     },
@@ -845,8 +878,13 @@ function standIn(sc: Scenario, name: string, args: Record<string, any>): unknown
     };
   }
   if (name === 'request-callback') {
-    // As the real tool answers (agent-tools.service requestCallback): booked on the calling number, no digits.
-    return { ok: true, speak: 'That is arranged — your reference is 5 2 7 1 9. A desk officer will call you back on the number you are calling from.', data: { reference: '52719' } };
+    // As the real tool answers (agent-tools.service requestCallback): booked on the calling number, no digits, no promise.
+    const when = callbackPreference(args.preferredTime, args.whenMinutes);
+    return {
+      ok: true,
+      speak: 'I have noted your request for a call back on the number you are calling from. Your reference is 5 2 7 1 9. ' + (when ? `I have also noted that ${when} would suit you.` : ASK_CALLBACK_TIME),
+      data: { reference: '52719', instruction: when ? NO_PROMISE_NOTE : ASK_CALLBACK_TIME_NOTE },
+    };
   }
   if (name === 'create-ticket') {
     if (!/^(true|yes)$/i.test(String(args.summaryConfirmed))) {

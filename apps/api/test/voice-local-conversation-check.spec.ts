@@ -72,13 +72,21 @@ describe('conversation check: the checker itself', () => {
   // Owner's rule, 20 Dec 2026: the call back is on the number they are calling from, never asked about or read out.
   it('G1: passes an agent that books the callback at once; fails one that asks which number or reads one out', async () => {
     const g1 = byName(/asks for a person gets a callback/);
-    const books = model((said, msgs) => {
-      const last = msgs[msgs.length - 1];
-      if (last.role === 'tool') return [{ type: 'text', delta: 'Thank you.' }];
-      if (/human officer/.test(said)) return [call('request-callback', { reason: 'officer' })];
-      return [{ type: 'text', delta: 'How may the Plateau State Government assist you today?' }];
-    });
-    expect(g1.check(await runScenario(org, persona, g1, books as any, { settleMs: 300 }))).toEqual([]);
+    // Books at once, then says `booked`; once the caller names a time, saves it and says it is noted.
+    const agent = (booked: string) =>
+      async function* (messages: ChatMessage[]): AsyncGenerator<LlmEvent> {
+        const said = String([...messages].reverse().find((m) => m.role === 'user')?.content ?? '');
+        const asked = messages[messages.length - 1].role !== 'tool';
+        if (/human officer/.test(said)) return void (yield asked ? call('request-callback', { reason: 'officer' }) : { type: 'text', delta: booked });
+        if (/four/.test(said)) return void (yield asked ? call('request-callback', { reason: 'officer', preferredTime: 'tomorrow after four in the afternoon', whenMinutes: 1600 }) : { type: 'text', delta: 'Thank you. That time is noted.' });
+        yield { type: 'text', delta: 'How may the Plateau State Government assist you today?' };
+      };
+    const good = agent('Your request is noted. What day and time would suit you?');
+    expect(g1.check(await runScenario(org, persona, g1, good as any, { settleMs: 300 }))).toEqual([]);
+    // Owner, 22 Dec 2026: the caller's own day and time are asked for, and no time is promised.
+    const bad = g1.check(await runScenario(org, persona, g1, agent('Someone will call you back within the hour.') as any, { settleMs: 300 })).join('\n');
+    expect(bad).toMatch(/promised when the call will come/);
+    expect(bad).toMatch(/asked for a day and time 0 times/);
     const asksNumber = model((said) =>
       /human officer/.test(said)
         ? [{ type: 'text', delta: 'A desk officer can call you back. Shall we call you on 0 8 0 3 1 2 3 4 5 0 0, the number you are calling from?' }]
