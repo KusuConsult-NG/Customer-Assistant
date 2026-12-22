@@ -1,6 +1,6 @@
 import { FRAME_BYTES, FRAME_MS } from './audiosocket';
 import { CallRecorder, forPlayback, rms, silence, StreamingPlaybackEdges, toFrames } from './pcm';
-import { holdLinesInOrder, holdNeeded, replyIsComing, ALL_FILLERS, ALL_HAUSA_FILLERS, ALL_PIDGIN_FILLERS, agentAskedSomething, CHECK_IN_LINES, FOLLOW_UP_LINES, nextMoreLine, LOOKUP_TOOLS, REPEAT_LINES, isCallerEnquiry, isDistress, lookupPool, pickFiller, thanksPool, withoutEchoedAck } from './fillers';
+import { holdLinesInOrder, holdNeeded, replyIsComing, ALL_FILLERS, ALL_HAUSA_FILLERS, ALL_PIDGIN_FILLERS, agentAskedSomething, BEFORE_YOU_GO_LINES, CHECK_IN_LINES, FOLLOW_UP_LINES, nextMoreLine, LOOKUP_TOOLS, REPEAT_LINES, isCallerEnquiry, isDistress, lookupPool, pickFiller, thanksPool, withoutEchoedAck } from './fillers';
 import { SentenceSplitter, TITLE_ABBREVIATIONS, type ChatMessage, type LlmEvent, type LlmUsage, type OnUsage, type ToolCall } from './llm';
 import type { CachedSpeech, SpitchTiming } from './tts';
 import type { HausaTurnTranscriber, SttEvents, SttFactory, SttLanguage, SttStream } from './stt';
@@ -523,6 +523,8 @@ export class VoiceSession {
   private heard: string[] = [];
   private turnAbort: AbortController | null = null;
   private responding = false;
+  /** The model ended the call on an unregistered report and was stopped; only once a call. */
+  private endCallHeld = false;
   private pendingTurn = false;
   private queuedUser: string[] = [];
   /** The call-record line of the newest queued words: it becomes the turn's line when they are answered. */
@@ -1797,7 +1799,25 @@ export class VoiceSession {
       // farewellFor() and ends the call, as it does when the model calls end_call without a goodbye.
       if (this.messages[this.messages.length - 1]?.role === 'user') {
         const words = lastCallerWords(this.messages);
-        if (callerIsLeaving(words, agentWordsBeforeCaller(this.messages))) {
+        // Never on a report that is not registered yet: the model has to finish it.
+        const leaving = callerIsLeaving(words, agentWordsBeforeCaller(this.messages));
+        const unregistered = leaving && reportUnregistered(this.messages);
+        if (unregistered && !this.endCallHeld && !refusesTheReport(words)) {
+          this.deps.log('voice_local_goodbye_report_open', { language: this.activeLanguage });
+          const line = BEFORE_YOU_GO_LINES[this.activeLanguage];
+          if (line) {
+            // Asked once: a caller who says no to it is let go.
+            this.endCallHeld = true;
+            if (this.ackTimer) {
+              clearTimeout(this.ackTimer);
+              this.ackTimer = null;
+            }
+            await this.speakFixed(line);
+            return;
+          }
+          this.messages.push({ role: 'user', content: LEAVING_WITH_REPORT_NOTE });
+        }
+        if (leaving && !unregistered) {
           if (this.ackTimer) {
             clearTimeout(this.ackTimer);
             this.ackTimer = null;
@@ -2234,6 +2254,13 @@ export class VoiceSession {
     // write it already decided on (a confirmed report) should still happen.
     for (const call of calls) {
       if (call.function.name === 'end_call') {
+        if (!this.endCallHeld && !refusesTheReport(lastCallerWords(this.messages)) && reportUnregistered(this.messages)) {
+          this.endCallHeld = true;
+          allOk = false;
+          this.deps.log('voice_local_end_call_report_open');
+          this.messages.push({ role: 'tool', tool_call_id: call.id, content: JSON.stringify(REPORT_NOT_REGISTERED_RESULT) });
+          continue;
+        }
         this.hangupRequested = true;
         this.messages.push({ role: 'tool', tool_call_id: call.id, content: '{"ok":true,"message":"The call will end now."}' });
         continue;
@@ -3392,6 +3419,12 @@ const DONE_ANSWER =
 /** The agent's closing question (PHASE 10, or the line's own FOLLOW_UP_LINES.more). */
 // Not "something else": the language check asks "…or did you say something else?" (confirmLanguageSwitchPrompt).
 const CLOSING_QUESTION = /\b(anything\s+else|any\s+other\s+(?:thing|matter|issue|question)|end\s+the\s+call|akwai\s+wani\s+abu\s+kuma|what\s+else\s+would\s+you\s+like|how\s+else\s+may\s+i|wetin\s+else\s+you\s+wan)\b/i;
+/**
+ * "Anything else" about the report being taken, not about the call: "Is there anything else you'd like us to
+ * include in the report?" (22 Dec 2026: the "No" to it was taken as a goodbye, and the report was never
+ * registered). A miss the other way only costs a model call: the model says the farewell instead of the line.
+ */
+const ABOUT_THE_REPORT = /\b(include|add|mention|put|note|record|details?|information|evidence|report|complaint|(?:us|me)\s+to\s+know|saka|ƙara|kara|rahoto\w*|ƙorafi\w*|korafi\w*)\b/i;
 /** Words that mean the caller is not finished, whatever else they say. */
 const NOT_FINISHED = /\b(but|before|wait|another|also|question|what|who|where|when|why|how|which|wetin|tell|can\s+you|could\s+you|one\s+more|again|still|problem\s+with|complain\w*|report\w*|help\s+me|please\s+help)\b/i;
 
@@ -3407,8 +3440,49 @@ export function callerIsLeaving(callerWords: string, agentWordsBefore: string): 
   if (isCallerEnquiry(words) || isDistress(words) || NOT_FINISHED.test(words)) return false;
   if (/\b(correct|right|confirm|did\s+i\s+get)\b/i.test(agentWordsBefore) && !CLOSING_QUESTION.test(agentWordsBefore)) return false;
   if (FAREWELL_WORDS.test(words)) return true;
+  // Only the question itself: "Your report has been registered. Is there anything else I can assist you with?" closes.
+  const question = agentWordsBefore.trim().split(/(?<=[.!?])\s+/).pop() ?? '';
+  if (ABOUT_THE_REPORT.test(question)) return false;
   return agentAskedSomething(agentWordsBefore) && CLOSING_QUESTION.test(agentWordsBefore) && DONE_ANSWER.test(words);
 }
+
+/** What the agent only says while taking a report (Phases 3 and 6 of the script). */
+const TAKING_A_REPORT =
+  /\b(?:previously\s+(?:been\s+)?reported|reported\s+(?:before|previously)|(?:in|to|for)\s+(?:your|the|this)\s+(?:report|complaint)|(?:accurate|correct)\s+summary|summary\s+(?:is\s+)?(?:accurate|correct)|summary\s+of\s+your\s+(?:report|complaint))\b/i;
+/** The tools that leave the caller's matter on record. */
+const RECORDS_THE_MATTER = new Set(['create-ticket', 'request-callback']);
+
+/**
+ * Whether the agent is part-way through a report that is not on record: it has asked its report questions since
+ * the last time a report was registered or a callback booked. The call is not ended on one of these unasked.
+ */
+export function reportUnregistered(messages: ChatMessage[]): boolean {
+  const failed = new Set<string>();
+  for (let i = messages.length - 1; i >= 0; i--) {
+    const m = messages[i] as any;
+    if (m.role === 'tool' && /^\s*\{\s*"ok"\s*:\s*false/.test(String(m.content ?? ''))) failed.add(m.tool_call_id);
+    if (m.role !== 'assistant') continue;
+    if ((m.tool_calls ?? []).some((c: ToolCall) => RECORDS_THE_MATTER.has(c.function.name) && !failed.has(c.id))) return false;
+    if (typeof m.content === 'string' && TAKING_A_REPORT.test(m.content)) return true;
+  }
+  return false;
+}
+
+/** The caller does not want the report made: nothing holds them ("No, forget it, please do not register anything."). */
+export function refusesTheReport(callerWords: string): boolean {
+  return /\b(?:forget\s+(?:it|about|am)|leave\s+(?:it|am)|never\s*mind|cancel|no\s+need|changed\s+my\s+mind|(?:don'?t|do\s+not|no)\s+(?:want|wan|register|report|record|bother|worry))\b/i.test(callerWords.replace(/[’`]/g, "'"));
+}
+
+/** Told to the model just after the words of a caller who is leaving with their report not registered (never heard). */
+const LEAVING_WITH_REPORT_NOTE =
+  '[Note from the system, not the caller: the caller is about to go and the report you were taking is not registered. Do not say goodbye yet. In one short reply, thank them, read the summary back and ask "Is this summary accurate?". Only if they clearly do not want it registered, say goodbye and call end_call.]';
+/** Told to the model, once a call, when it ends the call on a report that is not registered. */
+const REPORT_NOT_REGISTERED_RESULT = {
+  ok: false,
+  message:
+    'The call has NOT ended: the report you were taking is not registered, and it will be lost. In one short reply, read the summary back and ask "Is this summary accurate?"; on a clear yes call create-ticket and give the reference. ' +
+    'Do not say goodbye again first. Only if the caller has clearly said they do not want it registered, say goodbye and call end_call again.',
+};
 
 export function lastAgentWords(messages: ChatMessage[]): string {
   for (let i = messages.length - 1; i >= 0; i--) {

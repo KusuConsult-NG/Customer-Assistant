@@ -91,6 +91,17 @@ export function nextMoreLine(lang: 'en' | 'ha' | 'pcm', said: readonly string[])
 }
 
 /**
+ * Said by the line, once a call, when a caller is leaving and the report being taken is not registered (22 Dec
+ * 2026). Fixed, because the model told to do this still said goodbye in 4 of 20 test calls. No Hausa line until
+ * the owner approves one by ear: there the model is told instead.
+ */
+export const BEFORE_YOU_GO_LINES: Record<'en' | 'pcm' | 'ha', string | null> = {
+  en: 'Before you go, your report is not registered yet. Shall I register it now?',
+  pcm: 'Before you go, I never register your report. Make I register am now?',
+  ha: null,
+};
+
+/**
  * Added by the line when the caller's words could not be understood (a garbled fragment such as "What's she?")
  * and the reply asked nothing (owner-approved 1 Dec 2026; C9: "Thank you for your question." and then silence).
  */
