@@ -33,7 +33,7 @@ import { SPOKEN_FORM_INSTRUCTION } from './agent-tool-catalog';
 import { mergeHybridResults, queryTerms, relevantPassage } from './relevant-passage';
 import { AgentKeyGuard } from './agent-key.guard';
 import { caseClassFor } from './call-report';
-import { genderFrom } from '../voice-local/voice-gender';
+import { checkedGender, genderFrom } from '../voice-local/voice-gender';
 import { callReferenceText } from '../common/call-case-link';
 import { nameLooksWrong } from './plateau-vocabulary';
 import {
@@ -494,7 +494,7 @@ export class AgentToolsService implements OnModuleInit, OnModuleDestroy {
           homeAddress: contact.address ?? null,
           occupation,
           preferredLanguage: contact.preferredLanguage ?? null,
-          addressAs: genderFrom(contactMeta.gender) === 'male' ? 'sir' : genderFrom(contactMeta.gender) === 'female' ? 'madam' : null,
+          addressAs: checkedGender(contactMeta) === 'male' ? 'sir' : checkedGender(contactMeta) === 'female' ? 'ma' : null,
           alternativePhone,
           phoneConfirmedForFollowUp,
           recentCallSummary: recentCallSummary || null,
@@ -751,7 +751,7 @@ export class AgentToolsService implements OnModuleInit, OnModuleDestroy {
       homeAddress?: string;
       occupation?: string;
       preferredLanguage?: string;
-      /** How the caller is addressed: 'male'/'female' (sir, madam…). From the caller's words, or from their voice (genderSource 'voice'). */
+      /** How the caller is addressed: 'male'/'female' (sir, ma…). From the caller's words, or from their voice (genderSource 'voice'). */
       gender?: string;
       genderSource?: string;
       alternativePhone?: string;
@@ -909,11 +909,11 @@ export class AgentToolsService implements OnModuleInit, OnModuleDestroy {
       if (body.notes?.trim()) {
         metaUpdates.lastInquiryNote = body.notes.trim();
       }
-      // How to address the caller. What they SAID is kept over what their voice suggested.
+      // How to address the caller. What they SAID, or staff set, is kept over what their voice suggested.
       const gender = genderFrom(body.gender);
       if (gender) {
         const fromVoice = body.genderSource === 'voice';
-        if (!(fromVoice && prevMeta.genderSource === 'caller' && prevMeta.gender)) {
+        if (!(fromVoice && checkedGender(prevMeta))) {
           metaUpdates.gender = gender;
           metaUpdates.genderSource = fromVoice ? 'voice' : 'caller';
         }

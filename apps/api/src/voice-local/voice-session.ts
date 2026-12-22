@@ -83,7 +83,7 @@ export interface SessionSetup {
   personal: string[];
   /** The opening asks the caller's language (call-setup LANGUAGE_QUESTION); their answer is heard here, in code. */
   askLanguage?: boolean;
-  /** What the caller's record says they are (contact metadata.gender), until their voice says otherwise. */
+  /** What the caller or staff said they are (voice-gender.ts checkedGender); the voice is then not used. */
   callerGender?: CallerGender;
   /** Saved preferred language for a returning caller: skip the language question and start in this language. */
   initialLanguage?: CallLanguage;
@@ -651,6 +651,7 @@ export class VoiceSession {
     this.lastActivity = this.startedAt;
     if (setup.callerGender) {
       this.callerGender = setup.callerGender;
+      this.genderDecided = true;
       this.pendingGenderNote = callerGenderNote(setup.callerGender);
     }
     if (setup.initialLanguage) {
@@ -881,8 +882,7 @@ export class VoiceSession {
     const v = this.voiceGender.verdict();
     if (!v.gender) return;
     this.genderDecided = true;
-    this.deps.log('voice_local_caller_gender', { gender: v.gender, hz: v.hz, voiced: v.voiced, saved: this.callerGender });
-    if (v.gender === this.callerGender) return;
+    this.deps.log('voice_local_caller_gender', { gender: v.gender, hz: v.hz, voiced: v.voiced });
     this.callerGender = v.gender;
     this.pendingGenderNote = callerGenderNote(v.gender);
     void this.deps.runTool('update-caller-profile', { gender: v.gender, genderSource: 'voice' }).catch(() => undefined);

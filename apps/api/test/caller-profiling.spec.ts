@@ -269,6 +269,8 @@ describe('The Contact Centre script on the phone line', () => {
         expect((await post('update-caller-profile', { phoneNumber: c.phoneNumber, gender: 'female', genderSource: 'voice' })).body.ok).toBe(true);
         let row = await prisma.contact.findUnique({ where: { id: c.id } });
         expect(row?.metadata).toMatchObject({ gender: 'female', genderSource: 'voice', ward: 'Kabong', community: 'Rantya' });
+        // A voice reading is not told on a later call: someone else may be on that phone (22 Dec 2026).
+        expect((await post('lookup-customer', { phoneNumber: c.phoneNumber })).body.data.addressAs).toBeNull();
         // The caller says otherwise: their words win, and a later voice reading does not undo them.
         await post('update-caller-profile', { phoneNumber: c.phoneNumber, gender: 'Malam' });
         await post('update-caller-profile', { phoneNumber: c.phoneNumber, gender: 'female', genderSource: 'voice' });
@@ -276,6 +278,12 @@ describe('The Contact Centre script on the phone line', () => {
         expect(row?.metadata).toMatchObject({ gender: 'male', genderSource: 'caller' });
         const looked = await post('lookup-customer', { phoneNumber: c.phoneNumber });
         expect(looked.body.data.addressAs).toBe('sir');
+        // What staff set on the Call Review page is not undone by a voice either.
+        await prisma.contact.update({ where: { id: c.id }, data: { metadata: { gender: 'female', genderSource: 'staff' } } });
+        await post('update-caller-profile', { phoneNumber: c.phoneNumber, gender: 'male', genderSource: 'voice' });
+        expect((await prisma.contact.findUnique({ where: { id: c.id } }))?.metadata).toMatchObject({ gender: 'female', genderSource: 'staff' });
+        expect((await post('lookup-customer', { phoneNumber: c.phoneNumber })).body.data.addressAs).toBe('ma');
+        await post('update-caller-profile', { phoneNumber: c.phoneNumber, gender: 'male' });
         // Anything that is not a man or a woman is not saved.
         await post('update-caller-profile', { phoneNumber: c.phoneNumber, gender: 'unsure' });
         expect((await prisma.contact.findUnique({ where: { id: c.id } }))?.metadata).toMatchObject({ gender: 'male' });

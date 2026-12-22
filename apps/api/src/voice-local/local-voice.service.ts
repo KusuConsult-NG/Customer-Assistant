@@ -27,7 +27,7 @@ import { CALL_RECORDING_BUCKET, storageDriver, uploadObject } from '../common/ob
 import { FRAME_BYTES, FrameReader, KIND, encodeFrame, uuidFromPayload } from './audiosocket';
 import { mulawBufferToSlin, warmResampler } from './pcm';
 import { askLanguageEnabled, callOpening, callSystemPrompt, callWelcome, returningOpening, shortReturningOpeningEnabled } from './call-setup';
-import { genderFrom } from './voice-gender';
+import { checkedGender } from './voice-gender';
 import { loadSmartTurn, type SmartTurnJudge } from './smart-turn';
 import { streamChat, warmPromptCache, type OnUsage } from './llm';
 import { createSpitchHausaTranscriber, deepgramStt, spitchHausaSttEnabled, type SttFactory } from './stt';
@@ -436,8 +436,8 @@ export class LocalVoiceService implements OnModuleInit, OnModuleDestroy {
           })
           .catch(() => null)
       : null;
-    // How the caller was addressed last time (their voice, or their own words); this call's voice may correct it.
-    const callerGender = genderFrom((savedContact?.metadata as Record<string, unknown> | null)?.gender) ?? undefined;
+    // Only what the caller or staff said; an earlier call's reading of a voice is not trusted (22 Dec 2026).
+    const callerGender = checkedGender(savedContact?.metadata) ?? undefined;
     const askLanguage = askLanguageEnabled();
     const systemPrompt = callSystemPrompt(agentOrg, persona, vars, now);
     const welcome = callWelcome(agentOrg, persona, vars, now, start.conversation_config_override?.agent.first_message);

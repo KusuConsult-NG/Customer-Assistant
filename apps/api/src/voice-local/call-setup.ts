@@ -178,7 +178,7 @@ export function multilingualScript(template: string): string {
  */
 export const CALLER_GENDER_RULE =
   'Whether the caller is a man or a woman: the line works it out from their voice and tells you in a note ("the caller is a man" / "the caller is a woman"). ' +
-  'Follow that note: "sir" or "madam" where a title fits, and the matching forms in Hausa and Pidgin. Until a note says, use no "sir" or "madam". ' +
+  'Follow that note: "sir" or "ma" where a title fits, and the matching forms in Hausa and Pidgin. Until a note says, use no "sir" or "ma", whatever an earlier call says. ' +
   'NEVER ask a caller whether they are a man or a woman, never guess it from their name, and never say how you know. If the caller says otherwise, follow what they say and save it (update-caller-profile gender).';
 
 export type SavedCallLanguage = 'en' | 'ha' | 'pcm';

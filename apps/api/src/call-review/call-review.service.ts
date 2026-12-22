@@ -1,6 +1,7 @@
 import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { prisma, normalizePhoneNumber, recordAudit } from '@ace/database';
 import { callWithholding, isCallWithheld, type Viewer } from '../common/case-visibility';
+import { genderFrom } from '../voice-local/voice-gender';
 import { recordingPlayable } from '../common/call-recording';
 
 /**
@@ -22,6 +23,8 @@ export interface CallerCorrection {
   lga?: string | null;
   /** Another number to call them back on; empty clears it (the calling number is used). */
   callbackNumber?: string | null;
+  /** How to address them: 'male' (sir) or 'female' (ma); empty clears it, and each call's voice decides. */
+  gender?: string | null;
 }
 
 const clean = (v: unknown, max = 120): string | null => {
@@ -42,6 +45,8 @@ function callerDetails(contact: { id: string; fullName: string | null; phoneNumb
     lga: contact.city ?? null,
     callbackNumber: m.alternativePhone ?? null,
     previousLocation: m.previousLocation ?? null,
+    gender: genderFrom(m.gender),
+    genderSource: m.genderSource ?? null,
     nameNeedsCheck: m.nameNeedsCheck === true,
     nameSource: m.nameSource ?? null,
     nameCheckedAt: m.nameCheckedAt ?? null,
@@ -187,7 +192,14 @@ export class CallReviewService {
         meta.phoneConfirmedForFollowUp = true;
       }
     }
-    if (!Object.keys(data).length && !['community', 'ward', 'callbackNumber', 'fullName'].some((k) => has(k as keyof CallerCorrection))) {
+    if (has('gender')) {
+      const raw = clean(body.gender, 20);
+      const gender = genderFrom(raw);
+      if (raw && !gender) throw new BadRequestException('Choose Sir or Ma, or leave it to the line.');
+      meta.gender = gender;
+      meta.genderSource = gender ? 'staff' : null;
+    }
+    if (!Object.keys(data).length && !['community', 'ward', 'callbackNumber', 'fullName', 'gender'].some((k) => has(k as keyof CallerCorrection))) {
       throw new BadRequestException('Nothing to change.');
     }
     const updated = await prisma.contact.update({

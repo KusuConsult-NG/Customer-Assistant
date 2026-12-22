@@ -126,6 +126,21 @@ describe('Call review: every call checked, and corrected by a person', () => {
     await api(owner.token).patch(`/api/call-review/calls/${call.id}/caller`, { callbackNumber: 'abc' }).expect(400);
   });
 
+  it('staff set how the caller is addressed (Sir or Ma), and can clear it; both are audited', async () => {
+    const { call, contact } = await misheardCall();
+    await prisma.contact.update({ where: { id: contact.id }, data: { metadata: { community: 'Bukuru', gender: 'male', genderSource: 'voice' } } });
+    const url = `/api/call-review/calls/${call.id}`;
+    expect((await api(owner.token).get(url).expect(200)).body.caller).toMatchObject({ gender: 'male', genderSource: 'voice' });
+    const set = await api(owner.token).patch(`${url}/caller`, { gender: 'female' }).expect(200);
+    expect(set.body.caller).toMatchObject({ gender: 'female', genderSource: 'staff', community: 'Bukuru' });
+    const audit = await prisma.auditLog.findFirstOrThrow({ where: { targetId: contact.id, action: 'call_review.caller_corrected' } });
+    expect(audit.previousValue).toMatchObject({ gender: 'male', genderSource: 'voice' });
+    expect(audit.newValue).toMatchObject({ gender: 'female', genderSource: 'staff' });
+    const cleared = await api(owner.token).patch(`${url}/caller`, { gender: '' }).expect(200);
+    expect(cleared.body.caller).toMatchObject({ gender: null, genderSource: null });
+    await api(owner.token).patch(`${url}/caller`, { gender: 'someone' }).expect(400);
+  });
+
   it('marking reviewed takes the call off the list, and can be undone', async () => {
     const { call } = await misheardCall();
     const done = await api(owner.token).post(`/api/call-review/calls/${call.id}/reviewed`).expect(201);
