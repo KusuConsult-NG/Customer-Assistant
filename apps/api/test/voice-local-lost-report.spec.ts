@@ -58,9 +58,35 @@ describe('whether a report is being taken and is not registered yet', () => {
   });
 });
 
+// The agent's own sentences on real-model Hausa and Pidgin report calls, 22 Dec 2026.
+describe('a report being taken in Hausa or Pidgin', () => {
+  it.each([
+    'An taɓa kai rahoton matsalar rijiyar ga wani ofishin gwamnati?',
+    'Ka taɓa kai rahoton matsalar ga wani ofishin gwamnati?',
+    'An riga an kai rahoton lalacewar rijiyar ga wani ofishin gwamnati?',
+    'Wane ofishin gwamnati aka kai wa rahoton?',
+    'To, na fahimta. Akwai wani ƙarin bayani ko wata shaida da kake so mu haɗa da rahoton?',
+    'Akwai wani ƙarin bayani ko wata shaida da kake so mu saka a rahoton?',
+    'Bari in taƙaita rahotonka. Rijiyar ta lalace tun mako biyu. Shin bayanin nan daidai ne?',
+    'Ga abin da ka bayar da rahoto a kai. Rijiyar ta lalace. Wannan bayani daidai ne?',
+    'Matsalar ta shafi al\'umma baki ɗaya. Na fahimci rahotonka daidai?',
+    'Una don report this matter to any government office before?',
+    'Abeg, una don tell any government office about the borehole before?',
+    'Any other detail or evidence wey you want make we put for the report?',
+    'Make I read wetin you report. The borehole don spoil. Everything wey I read back so, e correct?',
+  ])('%s', (said) => expect(reportUnregistered([agent(said)])).toBe(true));
+  it.each([
+    'Barka da sake dawowa, Steven. Har yanzu daga Rantya kake kira?',
+    'Akwai wani abu kuma da zan iya taimaka maka da shi?',
+    'Kwamishinan Lafiya shi ne Dr. X. Ofishin gwamnati yana Jos.',
+    'Welcome back, Steven. You still dey call from Rantya?',
+    'Anything else wey I fit help you with today?',
+  ])('not: %s', (said) => expect(reportUnregistered([agent(said)])).toBe(false));
+});
+
 describe('whether the caller refuses the report', () => {
-  it.each(['No, forget it.', "Don't register it, bye.", 'Leave it, thank you.', 'Never mind. Bye.'])('refuses: %s', (w) => expect(refusesTheReport(w)).toBe(true));
-  it.each(['No. Thank you, bye.', "I don't know. Bye.", 'No, nothing else.'])('does not: %s', (w) => expect(refusesTheReport(w)).toBe(false));
+  it.each(["A'a, a bar shi.", 'Kar a rubuta rahoton, sai an jima.', 'Na fasa, na gode.', 'Abeg leave am, bye.', 'No, forget it.', "Don't register it, bye.", 'Leave it, thank you.', 'Never mind. Bye.'])('refuses: %s', (w) => expect(refusesTheReport(w)).toBe(true));
+  it.each(['No. Thank you, bye.', "I don't know. Bye.", 'No, nothing else.', "A'a, na gode, sai an jima."])('does not: %s', (w) => expect(refusesTheReport(w)).toBe(false));
 });
 
 describe('on a call', () => {
@@ -114,6 +140,20 @@ describe('on a call', () => {
     expect(t.saw('voice_local_caller_goodbye')).toBe(false);
     expect(t.requests).toHaveLength(1);
     expect(t.s.transcript.at(-1)!.message).toBe(BEFORE_YOU_GO_LINES.en);
+    expect(t.s.outcome).toBeFalsy();
+    await t.s.finish('completed');
+  });
+
+  it.each([
+    ['ha', 'An taɓa kai rahoton matsalar ga wani ofishin gwamnati?', "A'a. Na gode, sai an jima."],
+    ['pcm', 'Una don report this matter to any government office before?', 'No. Thank you, bye-bye.'],
+  ] as const)('in %s the line asks the approved question in that language', async (lang, question, bye) => {
+    const t = await call(() => text(question));
+    (t.s as any).activeLanguage = lang;
+    await t.say('The borehole in Rantya is broken.');
+    await t.say(bye);
+    expect(t.s.transcript.at(-1)!.message).toBe(BEFORE_YOU_GO_LINES[lang]);
+    expect(t.requests).toHaveLength(1);
     expect(t.s.outcome).toBeFalsy();
     await t.s.finish('completed');
   });
