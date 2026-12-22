@@ -659,7 +659,7 @@ describe('voice-local: a whole call over AudioSocket', () => {
     }
   }, 30_000);
 
-  it('the language question: Hausa and Pidgin switch the call in code, English gets the welcome at once, and a caller who skips it is answered', async () => {
+  it('the language question: Hausa and Pidgin switch the call in code, English gets the welcome at once, and a caller who skips it is asked again', async () => {
     const logged: string[] = [];
     const spy = jest.spyOn((voice as any).log, 'log').mockImplementation((m: any) => void logged.push(String(m)));
     const savedStt = voice.stt;
@@ -771,10 +771,17 @@ describe('voice-local: a whole call over AudioSocket', () => {
       expect(savedHeard.split('\n')[0]).toContain('Which language would you prefer: English, Hausa, or Pidgin?');
 
       await call('+2348031110054', 'I want to report a broken pipe in my street near the school.', async () => {
+        // Not a choice: nothing moves on until they choose (owner, 22 Dec 2026).
+        await until(() => logged.some((l) => l.startsWith('voice_local_language_answer')), 5_000);
+        await new Promise((r) => setTimeout(r, 1_500));
+        expect(calls).toHaveLength(0);
+        // Once they have, the model has what they said first.
+        stt.events!.onFinal('English.', true);
+        await new Promise((r) => setTimeout(r, 1_500));
+        expect(calls).toHaveLength(0);
+        stt.events!.onFinal('My name is Joy Sunday.', true);
         await until(() => calls.length === 1, 5_000);
-        // Not a choice: answered as the caller's first words, in English, with no note.
-        expect(lastUser(calls[0]).slice(-1)).toEqual(['I want to report a broken pipe in my street near the school.']);
-        expect(lastUser(calls[0]).some((t) => t.startsWith('[The caller chose'))).toBe(false);
+        expect(lastUser(calls[0]).slice(-3)).toEqual(['I want to report a broken pipe in my street near the school.', 'English.', 'My name is Joy Sunday.']);
         expect(sttLanguages).toEqual(['en']);
       });
     } finally {

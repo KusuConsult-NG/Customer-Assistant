@@ -307,6 +307,8 @@ export function clipSentences(text: string): string[] {
     .filter(Boolean);
 }
 
+/** How many more times the language is asked when what was heard names none. */
+const MAX_LANGUAGE_REASKS = 2;
 /** Long enough for a caller to think; the prompt asks twice before end_call. */
 export const SILENCE_NUDGE_MS = 12_000;
 /** Matches the ElevenLabs agent's own ceiling (elevenlabs-contracts.ts). */
@@ -564,6 +566,8 @@ export class VoiceSession {
   private activeLanguage: CallLanguage = 'en';
   /** The opening asked the caller's language and their answer has not been heard yet. */
   private awaitingLanguage = false;
+  /** The caller said something before choosing a language: the model has it, so they are not asked "how may I help?" from disk. */
+  private saidBeforeLanguage = false;
   private activeSttLanguage: SttLanguage = 'en';
   private playQueue: Buffer[] = [];
   private playedFrames = 0;
@@ -671,7 +675,7 @@ export class VoiceSession {
   /** What the caller said before the opening's question began, held until it does. */
   private saidDuringGreeting: string[] = [];
   /** Re-ask the language question at most once when the caller only says "Okay." / "Hello." */
-  private languageReasked = false;
+  private languageReasks = 0;
   /** Whether the caller is a man or a woman, from their voice (voice-gender.ts); decided once per call. */
   private readonly voiceGender = new VoiceGender();
   private genderDecided = false;
@@ -1357,7 +1361,7 @@ export class VoiceSession {
     this.transcript.push({ role: 'user', message: said, atSecs: this.secs() });
     if (this.maybeHandleMidCallLanguageSwitch(said)) return;
     const ready = this.activeLanguage === 'en' && readyRepliesOn() ? readyReply(said, this.lastAgentWords()) : null;
-    if (ready) {
+    if (ready && !(ready.kind === 'place_confirmed' && this.saidBeforeLanguage)) {
       this.messages.push({ role: 'user', content: said });
       this.deps.log('voice_local_ready_reply', { kind: ready.kind });
       void this.speakFixed(ready.text);
@@ -1487,9 +1491,12 @@ export class VoiceSession {
     };
     this.deps.log('voice_local_language_answer', { chose: lang ?? 'none', words: said.split(/\s+/).length });
     if (!lang) {
-      if (!this.languageReasked && isGreetingReply(said)) {
+      // Nothing moves on until they choose (owner, 22 Dec 2026): not for noise, nor for people talking near the phone.
+      // Asked twice more at most, so a caller who never names a language is still helped. Distress never waits.
+      if (this.languageReasks < MAX_LANGUAGE_REASKS && !isDistress(said)) {
         this.awaitingLanguage = true;
-        this.languageReasked = true;
+        this.languageReasks++;
+        if (said.trim().split(/\s+/).length > 3 && !isGreetingReply(said)) this.saidBeforeLanguage = true;
         this.messages.push({ role: 'user', content: said });
         this.messages.push({ role: 'assistant', content: LANGUAGE_QUESTION });
         this.transcript.push({ role: 'agent', message: LANGUAGE_QUESTION, atSecs: this.secs() });
@@ -1578,6 +1585,13 @@ export class VoiceSession {
       return;
     }
     this.messages.push({ role: 'user', content: `(Said while the greeting was still playing, before you asked your question:) ${text}` });
+    // The language question has only just started. Answered now, voices near the phone during the greeting had the
+    // agent ask for a name while the caller was still choosing (22 Dec 2026). Only distress does not wait.
+    if (this.awaitingLanguage && !isDistress(text)) {
+      this.saidBeforeLanguage = true;
+      this.deps.log('voice_local_greeting_speech_kept', { words: text.split(/\s+/).length });
+      return;
+    }
     this.turnUserMessage = this.messages.length - 1;
     this.turnUserTranscript = -1;
     this.beginTurnClock();
@@ -1809,7 +1823,8 @@ export class VoiceSession {
       // silent caller, the model told one what they were calling for). Twice
       // "are you still there?", then goodbye.
       const lang = this.activeLanguage;
-      const line = this.nudges < 3 ? CHECK_IN_LINES[lang] : farewellFor(lang);
+      // No language chosen yet: the question itself is asked again first, never the next one.
+      const line = this.nudges === 1 && this.awaitingLanguage ? LANGUAGE_QUESTION : this.nudges < 3 ? CHECK_IN_LINES[lang] : farewellFor(lang);
       this.deps.log('voice_local_silence_check', { check: this.nudges, language: lang });
       void this.speakFixed(line, this.nudges >= 3);
     }

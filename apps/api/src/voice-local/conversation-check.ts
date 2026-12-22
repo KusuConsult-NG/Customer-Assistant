@@ -970,10 +970,12 @@ export async function runScenario(
   await settle(session, settleMs);
   // Here the opening is "spoken" at once; on a call it plays for several seconds, while the warm-up runs.
   if (opts.openingMs) await new Promise((r) => setTimeout(r, opts.openingMs));
-  // The opening asks the language first; a returning caller's scripted lines
-  // answer the welcome back ("Are you still calling from …?"), which the line
-  // says once they choose English. So they choose it first, as a caller would.
-  if (askLanguageEnabled() && sc.vars.sip_callerstatus === 'returning' && !/^(english|hausa|pidgin)\b/i.test(sc.lines[0] ?? '')) {
+  // The opening asks the language first, and nothing moves on until they choose
+  // (owner, 22 Dec 2026). The scripted lines answer what the line says after
+  // that, so every caller chooses English first, as a caller would.
+  // A recorded caller who chooses a little later ("Hello?", "Pidgin.") chooses for themselves.
+  const choosesLater = sc.lines.slice(1, 3).some((l) => /^(english|hausa|pidgin)[.!?]*$/i.test(l.trim()));
+  if (askLanguageEnabled() && !choosesLater && !/^(english|hausa|pidgin)\b/i.test(sc.lines[0] ?? '')) {
     events!.onFinal('English.', true);
     await new Promise((r) => setTimeout(r, 50));
     await settle(session, settleMs);
