@@ -241,10 +241,10 @@ describe('Voice handoff to a human', () => {
     expect(spoken).toHaveLength(1);
     expect(spoken[0]).toContain(ref);
     expect(spoken[0]).not.toMatch(/CB-/);
-    // Owner, 22 Dec 2026: the request is noted; no call and no time is promised.
+    // Owner, 22 Dec 2026: the request is noted, with a call back within 48 hours.
     expect(spoken[0]).toMatch(/noted your request for a call back/i);
-    expect(spoken[0]).not.toMatch(/will call|as soon as|within/i);
-    expect(row!.promisedText).toBe('No time promised');
+    expect(spoken[0]).toMatch(/We will call you back within 48 hours\.$/);
+    expect(row!.promisedText).toBe('Within 48 hours');
 
     // Asked again: the same request, still without a promise.
     await runHandoff(session, 'I need to speak to someone');

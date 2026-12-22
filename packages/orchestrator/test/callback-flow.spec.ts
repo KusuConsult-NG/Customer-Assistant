@@ -156,19 +156,19 @@ describe('the promise is made in the citizen\'s own language', () => {
   });
 });
 
-describe('no time is promised (owner, 22 Dec 2026)', () => {
+describe('a call within 48 hours is promised, nothing sooner (owner, 22 Dec 2026)', () => {
   it.each(SUPPORTED_LANGUAGES)('the confirmation notes the time they prefer, in %s', (lang) => {
     const said = t(lang as Language, 'callback_confirmed', { ref: '52719', number: '+234800', when: 'WHEN' });
-    for (const part of ['52719', '+234800', ': WHEN.']) expect(said).toContain(part);
+    for (const part of ['52719', '+234800', ': WHEN.', '48']) expect(said).toContain(part);
     expect(said).not.toMatch(/\{\w+\}/);
     const open = t(lang as Language, 'callback_already_open', { ref: '52719' });
     expect(open).toContain('52719');
     expect(open).not.toMatch(/\{\w+\}/);
   });
 
-  it('never says someone will call, or within the hour', () => {
+  it('never says a sooner time', () => {
     const all = ['callback_confirmed', 'callback_already_open', 'callback_window_hour', 'callback_when_ask'].map((k) => t('en', k as any)).join(' ');
-    expect(all).not.toMatch(/will call|within the hour/i);
+    expect(all).not.toMatch(/within the hour|shortly/i);
   });
 });
 

@@ -625,6 +625,12 @@ model CallbackRequest {
   conversationId String?
   /// When the citizen said suits them ("after 4pm"), as they said it.
   preferredTime  String?
+  /// The news for the citizen, typed by an officer. The next call opens with it.
+  updateNote     String?           @db.Text
+  /// Whether the call last placed carried an update (null: none placed).
+  callHadUpdate  Boolean?
+  /// Calls answered with "not available yet" so far.
+  noUpdateCalls  Int               @default(0)
   createdAt      DateTime          @default(now())
   updatedAt      DateTime          @updatedAt
   attemptLog     CallbackAttempt[]
