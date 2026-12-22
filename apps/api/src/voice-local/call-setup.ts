@@ -293,6 +293,31 @@ function openingTemplate(org: AgentOrganization, persona: TeamPersona, now: Date
   return hasGovernorIntro ? openingForUnknownCaller(renderWelcome(org, now, persona)) : (override ?? firstMessageFor(org, persona));
 }
 
+/**
+ * A call WE place (owner, 22 Dec 2026): who is calling and the language
+ * question first, then why, in the language they chose. Without `words` (the
+ * dashboard's own test call) there is nothing to report, so they are asked
+ * whether they need anything.
+ */
+export function outgoingSetup(
+  org: AgentOrganization & { timezone?: string | null },
+  words: { hello: string; message: string } | null,
+  now: Date,
+  opts: { askLanguage: boolean },
+): { opening: string; message: string; rule: string } {
+  const hello = words?.hello ?? `Hello. This is the virtual assistant calling from ${centreName(org)}.`;
+  const message = words?.message ?? 'Is there anything we can help you with today?';
+  return {
+    opening: `${hello} ${SHORT_RECORDING_NOTICE} ${opts.askLanguage ? LANGUAGE_QUESTION : message}`,
+    message,
+    rule:
+      `You rang this citizen; they did not call us. Never welcome them, thank them for calling or ask how you may help before they have heard why we rang. ` +
+      `Why we rang, in full: ${JSON.stringify(message)} Say it in the call's language as soon as they have chosen one, unless it is already in the conversation; add nothing to it and promise nothing more. ` +
+      `Then answer what they ask and stay on this matter. Do not ask for their name or where they are calling from. ` +
+      `If they say you have the wrong person or do not want the call, apologise, say goodbye and call end_call.`,
+  };
+}
+
 /** The question an opening ends with ("How may I help you today?"), if it ends with one. */
 const FINAL_QUESTION = /(^|[.!?>]\s*)([^.!?<>]+\?)\s*$/;
 

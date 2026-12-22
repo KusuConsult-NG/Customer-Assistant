@@ -192,7 +192,42 @@ exten => s,1,Set(JITTERBUFFER(adaptive)=300,60,40)
  same => n,Set(PJSIP_HEADER(add,X-Welcome)=${CUT(CALLERINFO,|,6)})
  same => n(done),Return()
 
-; Nothing is accepted FROM ElevenLabs on this bridge: officer callbacks go out
-; through ElevenLabs' own outbound trunk straight to Alphatech.
+; ─────────────────────────────────────────────────────────────────────────────
+; Outgoing calls (owner, 22 Dec 2026: on our own voice line, never ElevenLabs).
+; outgoing.sh asks the API every two seconds for a call to place and hands it to
+; Asterisk as a call file with OUTUUID (the call's id), OUTNUM and OUTRING.
+; The number is rung from here with Dial(), not by the call file itself: tested
+; on Asterisk 20.6, a call file reports an engaged phone as a plain failure,
+; while DIALSTATUS says BUSY.
+; The carrier's address is written out: PJSIP/<number>@alphatech is refused
+; ("not reachable") whenever the carrier leaves our OPTIONS pings unanswered.
+; G(): the citizen who answers goes on at [outgoing-answered] priority 2, on
+; their own channel, exactly as somebody calling in reaches the voice line.
+; There is no ElevenLabs leg: a call that breaks down ends, is recorded as
+; failed, and the callback is tried again.
+; ─────────────────────────────────────────────────────────────────────────────
+[outgoing]
+exten => s,1,NoOp(Outgoing call: ${OUTUUID})
+ same => n,Dial(PJSIP/alphatech/sip:${OUTNUM}@${ALPHATECH_HOST},${OUTRING},G(outgoing-answered^s^1))
+ same => n,NoOp(Outgoing call not answered: ${OUTUUID} DIALSTATUS=${DIALSTATUS} HANGUPCAUSE=${HANGUPCAUSE})
+ same => n,Set(CURLOPT(conntimeout)=2)
+ same => n,Set(CURLOPT(httptimeout)=4)
+ same => n,Set(OUTR=${CURL(http://127.0.0.1:${API_PORT}/api/voice-local/outgoing/ended,secret=${LOCAL_VOICE_SECRET}&uuid=${OUTUUID}&reason=${DIALSTATUS})})
+ same => n,Hangup()
+
+[outgoing-answered]
+; Priority 1 is our own dialling leg, whose work is done; 2 is the citizen.
+exten => s,1,Hangup()
+ ; Counted with the calls coming in, so MAX_CONCURRENT_CALLS still holds.
+ same => 2,Set(GROUP()=inbound)
+ same => n,NoOp(Outgoing call answered: ${OUTUUID})
+ same => n,Dial(AudioSocket/127.0.0.1:${AUDIOSOCKET_PORT}/${OUTUUID}/c(slin),,g)
+ ; The API acts on this only if the audio never reached the voice line.
+ same => n,Set(CURLOPT(conntimeout)=2)
+ same => n,Set(CURLOPT(httptimeout)=4)
+ same => n,Set(OUTR=${CURL(http://127.0.0.1:${API_PORT}/api/voice-local/outgoing/ended,secret=${LOCAL_VOICE_SECRET}&uuid=${OUTUUID}&reason=NOAUDIO)})
+ same => n,Hangup()
+
+; Nothing is accepted FROM ElevenLabs on this bridge. Outgoing calls: [outgoing].
 [from-elevenlabs]
 exten => _X.,1,Hangup(21)

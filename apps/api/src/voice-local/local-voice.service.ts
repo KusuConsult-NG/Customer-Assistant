@@ -1,4 +1,5 @@
 import { QUEUE_CALLBACK_REASON } from '../telephony/callback-opening';
+import { outgoingCalls, type OutgoingWords } from '../telephony/outgoing-calls';
 import { HAUSA_WELCOME_FILE, hausaWelcomeRecording } from './hausa-welcome';
 import { recordFailover, recordSystemEvent } from '../monitoring/system-events';
 import { callFlags } from './call-quality';
@@ -27,7 +28,7 @@ import { organizationForDialledNumber } from '../common/dialled-number';
 import { CALL_RECORDING_BUCKET, storageDriver, uploadObject } from '../common/object-storage';
 import { FRAME_BYTES, FrameReader, KIND, encodeFrame, uuidFromPayload } from './audiosocket';
 import { mulawBufferToSlin, warmResampler } from './pcm';
-import { askLanguageEnabled, callOpening, callSystemPrompt, callWelcome, returningOpening, shortReturningOpeningEnabled } from './call-setup';
+import { askLanguageEnabled, callOpening, outgoingSetup, callSystemPrompt, callWelcome, returningOpening, shortReturningOpeningEnabled } from './call-setup';
 import { checkedGender } from './voice-gender';
 import { loadSmartTurn, type SmartTurnJudge } from './smart-turn';
 import { streamChat, warmPromptCache, type OnUsage } from './llm';
@@ -108,6 +109,8 @@ interface Registration {
    * number is empty, so the tools treat it as withheld and save nothing.
    */
   testCall?: boolean;
+  /** We rang them: `callerNumber` is the citizen, and this is what we rang to say. */
+  outgoing?: { words: OutgoingWords | null };
 }
 
 export interface Readiness {
@@ -256,6 +259,25 @@ export class LocalVoiceService implements OnModuleInit, OnModuleDestroy {
   }
 
 
+  // ── Outgoing calls (telephony/outgoing-calls.ts) ──────────────────────────
+
+  /** The bridge asks for a call to place. Not while the line could not hold the conversation: nobody is rung to hear silence. */
+  nextOutgoing(maxCalls: number): string {
+    if (!this.readiness().ready) return 'none';
+    if (this.assistantEngine() instanceof SpitchTts && spitchCircuitState().open) return 'none';
+    const call = outgoingCalls.next(maxCalls, this.live.size);
+    if (!call) return 'none';
+    this.log.log(`voice_local_outgoing_dialling uuid=${call.uuid}`);
+    return `dial ${call.uuid} ${call.to}`;
+  }
+
+  private outgoingRegistration(uuid: string): Registration | undefined {
+    const call = outgoingCalls.take(uuid);
+    return call
+      ? { uuid, organizationId: call.organizationId, callerNumber: call.to, calledNumber: call.from, at: Date.now(), outgoing: { words: call.words } }
+      : undefined;
+  }
+
   // ── The waiting room (extensions.conf [queue]) ────────────────────────────
 
   /** One step of a caller in the waiting room, for the System Health page. Never a caller's number. */
@@ -344,7 +366,7 @@ export class LocalVoiceService implements OnModuleInit, OnModuleDestroy {
       for (const frame of reader.push(chunk)) {
         if (frame.kind === KIND.UUID && !uuid) {
           uuid = uuidFromPayload(frame.payload);
-          const reg = this.pending.get(uuid);
+          const reg = this.pending.get(uuid) ?? this.outgoingRegistration(uuid);
           this.pending.delete(uuid);
           if (!reg) {
             this.log.warn(`voice_local_unregistered uuid=${uuid}`);
@@ -365,6 +387,7 @@ export class LocalVoiceService implements OnModuleInit, OnModuleDestroy {
             .catch((err) => {
               this.log.warn(`voice_local_setup_failed uuid=${uuid} error=${err?.message}`);
               this.outcomes.set(uuid, { outcome: 'fallback', at: Date.now() });
+              if (reg.outgoing) void this.outgoingBroke(uuid);
               hangUp(socket);
             });
         } else if (frame.kind === KIND.AUDIO) {
@@ -443,7 +466,8 @@ export class LocalVoiceService implements OnModuleInit, OnModuleDestroy {
     const welcome = callWelcome(agentOrg, persona, vars, now, start.conversation_config_override?.agent.first_message);
     // A caller known by name is welcomed back first, in a short opening (owner, 17 Dec 2026); anyone else hears the full one.
     const short = shortReturningOpeningEnabled() ? returningOpening(agentOrg, persona, welcome, { askLanguage }) : null;
-    const opening = short ?? callOpening(agentOrg, persona, vars, now, start.conversation_config_override?.agent.first_message, { askLanguage });
+    const outgoing = reg.outgoing ? outgoingSetup(agentOrg, reg.outgoing.words, now, { askLanguage }) : null;
+    const opening = outgoing?.opening ?? short ?? callOpening(agentOrg, persona, vars, now, start.conversation_config_override?.agent.first_message, { askLanguage });
 
     const speechEngine = this.assistantEngine(persona.gender);
     if (!speechEngine) throw new Error('speech is not configured');
@@ -476,14 +500,15 @@ export class LocalVoiceService implements OnModuleInit, OnModuleDestroy {
         smartTurn: this.smartTurn,
       },
       {
-        systemPrompt,
+        systemPrompt: outgoing ? `${systemPrompt}\n\n${outgoing.rule}` : systemPrompt,
         opening,
-        personal: [vars.sip_callername].filter(Boolean) as string[],
-        nameOnFile: vars.sip_callerstatus === 'returning' || vars.sip_callerstatus === 'partial',
+        personal: [vars.sip_callername, ...(reg.outgoing?.words?.personal ?? [])].filter(Boolean) as string[],
+        nameOnFile: !!outgoing || vars.sip_callerstatus === 'returning' || vars.sip_callerstatus === 'partial',
         askLanguage,
         callerGender,
-        welcome,
-        greetedByName: short !== null,
+        welcome: outgoing?.message ?? welcome,
+        greetedByName: !outgoing && short !== null,
+        ...(outgoing ? { outgoingMessage: outgoing.message } : {}),
       },
     );
     this.live.add(session);
@@ -549,7 +574,7 @@ export class LocalVoiceService implements OnModuleInit, OnModuleDestroy {
     this.live.delete(session);
     const outcome = session.outcome ?? 'completed';
     // Counted for the system health page: why calls reach the backup line.
-    if (outcome === 'fallback' && !reg.testCall) void recordFailover('session', session.failure ?? 'unknown');
+    if (outcome === 'fallback' && !reg.testCall && !reg.outgoing) void recordFailover('session', session.failure ?? 'unknown');
     // The check on every finished call (call-quality.ts): the release gate's
     // rules plus a caller saying they were not heard. Rule codes and turns are
     // stored, never the caller's words; the call itself holds those.
@@ -580,14 +605,24 @@ export class LocalVoiceService implements OnModuleInit, OnModuleDestroy {
       await this.record(reg, session);
     } catch (err: any) {
       this.log.error(`voice_local_record_failed uuid=${reg.uuid} error=${err?.message}`);
+    } finally {
+      if (reg.outgoing) outgoingCalls.done(reg.uuid);
     }
+  }
+
+  /** They answered and the line could not start the conversation: the call failed, so the callback is tried again. */
+  private async outgoingBroke(uuid: string): Promise<void> {
+    outgoingCalls.done(uuid);
+    await prisma.callLog.updateMany({ where: { callSid: `local-${uuid}`, endedAt: null }, data: { status: 'FAILED', endedAt: new Date() } }).catch(() => undefined);
   }
 
   async record(reg: Registration, session: VoiceSession): Promise<void> {
     const durationSecs = Math.round((Date.now() - session.startedAt) / 1000);
     const conversationId = `local-${reg.uuid}`;
     const handedOver = session.outcome === 'fallback';
-    const summary = handedOver
+    const summary = handedOver && reg.outgoing
+      ? `The citizen answered, but the platform's voice line broke down during the call (${session.failure ?? 'provider failure'}).`
+      : handedOver
       ? `Started on the platform's own voice line and handed to the backup voice agent (${session.failure ?? 'provider failure'}).`
       : await this.summarise(session).catch(() => null);
 
@@ -596,7 +631,8 @@ export class LocalVoiceService implements OnModuleInit, OnModuleDestroy {
       data: {
         agent_id: 'local-voice',
         conversation_id: conversationId,
-        status: 'done',
+        // Nobody takes over a call WE placed: one that broke down is a failed call, and the citizen is rung again.
+        status: handedOver && reg.outgoing ? 'failed' : 'done',
         has_audio: false,
         transcript: session.transcript.map((t) => ({
           role: t.role,
@@ -610,7 +646,7 @@ export class LocalVoiceService implements OnModuleInit, OnModuleDestroy {
           termination_reason: handedOver ? 'handed to backup voice agent' : session.outcome ?? 'completed',
           phone_call: {
             type: 'sip_trunking',
-            direction: 'inbound',
+            direction: reg.outgoing ? 'outbound' : 'inbound',
             call_sid: conversationId,
             agent_number: reg.calledNumber,
             external_number: reg.callerNumber,

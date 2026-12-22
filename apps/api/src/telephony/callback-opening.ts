@@ -49,6 +49,23 @@ const sentence = (t: string) => {
   return /[.!?]$/.test(s) ? s : `${s}.`;
 };
 
+/**
+ * The same words in the two parts our own voice line says them (owner, 22 Dec 2026: nothing moves on until the
+ * language is chosen): who is calling as they answer, and what it is about once they have chosen. The matter is
+ * therefore not read out to whoever picked up before they have said a word.
+ */
+export function callbackWords(input: CallbackOpeningInput): { hello: string; message: string; personal: string[] } {
+  const who = input.citizenName ? `${input.greeting}, ${input.citizenName}.` : `${input.greeting}.`;
+  const caller = `This is the virtual assistant calling from the ${input.agencyName}`;
+  const whole = callbackOpening(input);
+  const rest = whole.slice(`${who} ${caller}`.length);
+  return {
+    hello: `${who} ${caller}.`,
+    message: rest.startsWith(', ') ? `I am calling ${rest.slice(2)}` : rest.replace(/^\.\s*/, ''),
+    personal: input.citizenName ? [input.citizenName] : [],
+  };
+}
+
 export function callbackOpening(input: CallbackOpeningInput): string {
   const who = input.citizenName ? `${input.greeting}, ${input.citizenName}.` : `${input.greeting}.`;
   const ref = spokenReference(input.reference);
