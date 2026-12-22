@@ -26,7 +26,11 @@ describe('"Can you hear me?"', () => {
     expect(readyReply(w, 'Thank you. Where are you calling from?')?.text).toBe('Yes, I can hear you clearly. Where are you calling from?'));
   it('with nothing asked, invites them on', () =>
     expect(readyReply('Can you hear me?', 'I have noted that.')?.text).toBe('Yes, I can hear you clearly. Please go ahead.'));
-  it.each(['Hello?', 'Can you hear me? I want to report a fire.', 'Can you help me?'])('is left to the model: %s', (w) =>
+  it('"Hello?" alone: the question they missed, or the model when nothing was asked (audit of 22 Dec 2026)', () => {
+    expect(readyReply('Hello?', 'Where are you calling from?')?.text).toBe('Yes, I can hear you clearly. Where are you calling from?');
+    expect(readyReply('Hello?', 'The Commissioner for Health is in Jos.')).toBeNull();
+  });
+  it.each(['Can you hear me? I want to report a fire.', 'Can you help me?'])('is left to the model: %s', (w) =>
     expect(readyReply(w, 'Where are you calling from?')).toBeNull());
 });
 

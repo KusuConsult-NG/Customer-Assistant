@@ -206,10 +206,25 @@ export function agentAskedSomething(agentWords: string): boolean {
  * with no filler).
  */
 const CALLER_ENQUIRY =
-  /\?\s*$|\b(who\s+(?:is|are|was|were)|what\s+(?:is|are|was|were|about|projects?|ministries?)|where\s+(?:is|are|can)|when\s+(?:is|was|will|did)|how\s+(?:about|do|does|did|can|much|many|long)|can\s+you\s+(?:tell|give|list|explain|check|help\s+me\s+find)|could\s+you\s+(?:tell|give|list|explain)|i\s+(?:also\s+)?(?:want|would\s+like|need)\s+to\s+(?:know|find\s+out)|finding\s+out|looking\s+for|ask(?:ing)?\s+about|(?:details|info(?:rmation)?|updates?)\s+(?:on|about)|tell\s+me\b|give\s+me\b|list\s+(?:of|the)\b|do\s+you\s+(?:know|have)\b|which\s+(?:ministry|commissioner|agency|office|hospital|school|lga)\b|wetin\s+be\b|abeg\s+tell\s+me\b|wane\s+ne\b|wace\s+ce\b|me\s+ne\s+ne\b|ina\s+ne\b)/i;
+  /\b(who\s+(?:is|are|was|were)|what\s+(?:is|are|was|were|about|projects?|ministries?)|where\s+(?:is|are|can)|when\s+(?:is|was|will|did)|how\s+(?:about|do|does|did|can|much|many|long)|can\s+you\s+(?:tell|give|list|explain|check|help\s+me\s+find)|could\s+you\s+(?:tell|give|list|explain)|i\s+(?:also\s+)?(?:want|would\s+like|need)\s+to\s+(?:know|find\s+out)|finding\s+out|looking\s+for|ask(?:ing)?\s+about|(?:details|info(?:rmation)?|updates?)\s+(?:on|about)|tell\s+me\b|give\s+me\b|list\s+(?:of|the)\b|do\s+you\s+(?:know|have)\b|which\s+(?:ministry|commissioner|agency|office|hospital|school|lga)\b|wetin\s+be\b|abeg\s+tell\s+me\b|wane\s+ne\b|wace\s+ce\b|me\s+ne\s+ne\b|ina\s+ne\b)/i;
+
+/**
+ * A sentence about this call, not a question for the State's records: they did not hear, they check the line, they ask what
+ * to say or for the number just given. 22 Dec 2026: "What?", "What did you say?" and "What should I explain, my name?" were
+ * each answered with "One moment while I look that up", and searched for.
+ */
+const ABOUT_THIS_CALL =
+  /^(?:(?:what|pardon|sorry|excuse me|come again|hello|say what)\W*)+$|\bwhat (?:did|do|have) you (?:just )?(?:say|said|mean)\b|\b(?:when|if|did|do) you say\b|\byou (?:just )?said\b|\bwhat are you (?:saying|asking|talking)\b|\bwhat (?:should|must|do|can) i (?:say|do|explain|tell|call|answer)\b|\bon my mind\b|\b(?:can|could|may) i (?:call|see|speak|talk|hear)\b|\bhow may (?:the )?(?:plateau|government|state)\b.*\bassist\b|\b(?:can|could) you (?:please )?(?:repeat|say (?:it|that)|hear|come again)\b|\breference number\b|\b(?:hear|hearing) (?:me|you)\b/i;
+
+/** The sentences of what the caller said that could ask the records something. In a long turn, only the last two. */
+export function sentencesThatMayAsk(words: string): string[] {
+  const all = words.split(/(?<=[.?!])\s+/).map((s) => s.trim()).filter(Boolean);
+  const recent = words.split(/\s+/).length > 25 ? all.slice(-2) : all;
+  return recent.filter((s) => !ABOUT_THIS_CALL.test(s));
+}
 
 export function isCallerEnquiry(words: string): boolean {
-  return CALLER_ENQUIRY.test(words.trim());
+  return sentencesThatMayAsk(words).some((s) => CALLER_ENQUIRY.test(s));
 }
 
 /** A line is not reused while it is among the last this many said. */

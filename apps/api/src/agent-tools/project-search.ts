@@ -101,6 +101,45 @@ export function loadTrackedProjects(): TrackedProject[] {
   return cachedProjects;
 }
 
+/**
+ * The agency a question asks about, as projects file it ("Ministry of Works" is Ministry of Works and Transport), and the
+ * question without its name, whose words must not pick a sector or a title. 22 Dec 2026: "projects by Ministry of Works" found
+ * the Ministry of Justice's new office, and the caller was told there was no information; the records list 40.
+ */
+const AGENCY_SHORT_NAMES: Record<string, string> = {
+  RAAMP: 'Rural Access and Agricultural Marketing Project',
+  PLARAMA: 'Plateau State Roads Maintenance Agency',
+  JMDB: 'Jos Metropolitan Development Board',
+  PICTDA: 'Plateau Information Communication and Technology Development Agency',
+  PEPSA: 'Plateau Environmental Protection and Sanitation Agency',
+};
+const AGENCY_ITSELF_RE = /\b(who\s+(?:is|heads?|runs?|leads?)|commissioner|general\s+manager|director|permanent\s+secretary|head\s+of|where\s+is|office|address)\b/i;
+function namedAgency(q: string): { agency: string; rest: string } | null {
+  let best: { agency: string; name: RegExp; length: number } | null = null;
+  const consider = (agency: string, pattern: string, length: number) => {
+    const name = new RegExp(`\\b(?:the\\s+)?${pattern}\\b`, 'i');
+    if (length > (best?.length ?? 0) && name.test(q)) best = { agency, name, length };
+  };
+  for (const [short, agency] of Object.entries(AGENCY_SHORT_NAMES)) consider(agency, short, short.length);
+  for (const agency of new Set(loadTrackedProjects().map((p) => p.agency))) {
+    if (!agency) continue;
+    const esc = (t: string) => t.trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/['’]/g, "['’]?").replace(/\s+/g, '\\s+');
+    const ministry = /^(Ministry of )([^,]+?)(?:(?:,| and ).*)?$/.exec(agency);
+    if (ministry) {
+      // "Ministry of Works", with or without the rest of its name.
+      const all = agency.slice(ministry[1].length + ministry[2].length);
+      consider(agency, `ministry\\s+(?:of|for)\\s+${esc(ministry[2])}(?:${esc(all)})?`, `${ministry[1]}${ministry[2]}`.length + (ministry[2] === agency.slice(12) ? 1 : 0));
+      continue;
+    }
+    const core = agency.replace(/\s*\([^)]*\)/g, '').replace(/^Plateau(?: State)?\s+/, '');
+    if (core.split(/\s+/).length < 2) continue;
+    consider(agency, `(?:plateau\\s+(?:state\\s+)?)?${esc(core).replace(/^Roads/, 'Roads?').replace(/^Rural\\s\+Access.*$/, `Rural\\s+Access(?:${esc(core).slice('Rural\\s+Access'.length)})?`)}`, core.length);
+  }
+  if (!best) return null;
+  const { agency, name } = best as { agency: string; name: RegExp };
+  return { agency, rest: q.replace(name, ' ').replace(/\s+/g, ' ').trim() };
+}
+
 const PROJECT_QUERY_RE =
   /\b(project|projects|public works|road works?|road|roads|street|bridge|borehole|water scheme|school|classroom|hospital|phc|solar|transformer|electrification|fertilizer|tractor|achievement|achievements|done in|built in|constructed|rehabilitat|contract|completion|percentage|accountability)\b|\bwhat\s+(?:has|have|did)\s+(?:the\s+)?(?:(?:governor|gov\.?)\s+)?(?:caleb\s+)?(?:manasseh\s+)?(?:mutfwang|governor|plateau\s+state\s+government|state\s+government|government|administration)\s+(?:done|achieved|accomplished|delivered|built)\b/i;
 
@@ -155,10 +194,15 @@ export interface ProjectSearchResult {
  */
 export function searchTrackedProjects(
   query: string,
-  opts: { callerLga?: string | null; callerWard?: string | null; limit?: number } = {},
+  opts: { callerLga?: string | null; callerWard?: string | null; limit?: number; anyAgency?: boolean } = {},
 ): ProjectSearchResult | null {
-  const q = normalizePlateauSearchQuery(query);
-  if (!q || !(PROJECT_QUERY_RE.test(q) || namedTrackedMarket(q))) return null;
+  const whole = normalizePlateauSearchQuery(query);
+  // RAAMP is itself a project, so its name alone asks about one.
+  if (!whole || !(PROJECT_QUERY_RE.test(whole) || /\bRAAMP\b|\brural\s+access\b/i.test(whole) || namedTrackedMarket(whole))) return null;
+  const named = opts.anyAgency ? null : namedAgency(whole);
+  // Who runs an agency, or where it is: the directory of offices answers that.
+  if (named && AGENCY_ITSELF_RE.test(whole) && !/\b(projects?|contracts?)\b/i.test(whole)) return null;
+  const q = opts.anyAgency ? namedAgency(whole)?.rest ?? whole : named?.rest ?? whole;
   if (NON_PROJECT_SERVICE_RE.test(q) && !/\b(project|projects|contract|accountability)\b/i.test(q)) return null;
 
   const projects = loadTrackedProjects();
@@ -217,7 +261,7 @@ export function searchTrackedProjects(
     .filter((w) => w.length >= 4 && !stopWords.has(w) && !locData.lgas.some((l) => normalizePlace(l.name) === w));
   const asksSpecificallyForRoads = /\b(road|roads|highway|bridge|asphalt|flyover|interchange)\b/i.test(q) && !/\b(solar|grid|street\s*light)\b/i.test(q);
 
-  if (!normLga && matchedSectors.length === 0 && !targetYear && !wantCompleted && !wantOngoing && queryTerms.length === 0) {
+  if (!named && !normLga && matchedSectors.length === 0 && !targetYear && !wantCompleted && !wantOngoing && queryTerms.length === 0) {
     // Broad overview query (e.g. "What has Governor Mutfwang done?", "Plateau State government projects"):
     // return a crisp 15-second highlight + guided LGA/sector menu instead of a long monologue.
     const summary =
@@ -235,6 +279,11 @@ export function searchTrackedProjects(
   for (const p of projects) {
     let score = 0;
     let local = false;
+
+    if (named) {
+      if (p.agency !== named.agency) continue;
+      score += 30;
+    }
 
     if (normLga) {
       const lgaHit = p.lgas.some((l) => normalizePlace(l) === normLga);
@@ -298,6 +347,16 @@ export function searchTrackedProjects(
     if (score > 0) scored.push({ p, score, local });
   }
 
+  const agencyName = named && (/^(?:Plateau|Ministry|Office|Rural)/.test(named.agency) ? `the ${named.agency}` : named.agency);
+  if (!scored.length && named) {
+    // Nothing of that kind: said plainly, with what the records do list there.
+    const others = searchTrackedProjects(query, { ...opts, anyAgency: true });
+    const kind = `${wantCompleted ? 'completed ' : wantOngoing ? 'ongoing ' : ''}project`;
+    const none = `The records list no ${kind} by ${agencyName}${targetLga ? ` in ${targetLga} LGA` : ''}${targetYear ? ` in ${targetYear}` : ''}.`;
+    return others
+      ? { ...others, summary: `${none} By every agency: ${others.summary}` }
+      : { totalMatches: 0, localMatches: 0, lga: targetLga ?? undefined, top: [], summary: none };
+  }
   if (!scored.length) return null;
 
   scored.sort((a, b) => b.score - a.score || (b.p.year ?? 0) - (a.p.year ?? 0));
@@ -307,6 +366,7 @@ export function searchTrackedProjects(
 
   const scopeParts = [
     matchedSectors.length === 1 ? matchedSectors[0] : null,
+    agencyName ? `by ${agencyName}` : null,
     targetLga ? `in ${targetLga} LGA` : 'across Plateau State',
     targetYear ? `(${targetYear})` : '(2023 to date)',
   ].filter(Boolean);

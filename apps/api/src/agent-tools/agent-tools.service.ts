@@ -66,7 +66,7 @@ import { CrmService } from '../crm/crm.service';
 import { KnowledgeService } from '../knowledge/knowledge.service';
 import { ElevenLabsTakeoverService } from './elevenlabs-takeover.service';
 import { OnboardingService } from '../onboarding/onboarding.service';
-import { lookupLgaLeadership, normalizePlateauSearchQuery, resolvePlateauLocation } from './plateau-locations';
+import { lookupLgaLeadership, normalizePlateauSearchQuery, plateauLgaFact, resolvePlateauLocation } from './plateau-locations';
 import { searchTrackedProjects } from './project-search';
 import { searchPlateauMda } from './mda-search';
 
@@ -1974,6 +1974,15 @@ export class AgentToolsService implements OnModuleInit, OnModuleDestroy {
                 'State the verified Local Government Chairman or Councillor name and title directly as written here. ' +
                 'Never invent any missing names.',
             },
+          };
+        }
+
+        const lgaFact = plateauLgaFact(searchQ);
+        if (lgaFact) {
+          return {
+            ok: true,
+            speak: lgaFact,
+            data: { source: 'lga-list', instruction: 'Give the number first. Read the names only if the caller asked for them, or offer to.' },
           };
         }
 

@@ -67,6 +67,9 @@ const EXTRA_ALIASES: Record<string, string[]> = {
   PESGL: ['pesgl', 'plateau express', 'tin city metro'],
 };
 
+/** What every office's name shares: never the name of one. */
+const SHARED_NAMES = new Set(['plateau', 'plateau state', 'plateau state government', 'jos', 'state', 'government', 'ministry', 'agency', 'board']);
+
 function findMdaDir(): string | null {
   const candidates = [
     path.resolve(process.cwd(), 'data/mda-knowledge'),
@@ -140,7 +143,9 @@ function parseMdaMarkdown(md: string): PlateauMdaProfile | null {
     ? akaMatch[1]
         .split(',')
         .map((s) => s.replace(/\([^)]*\)/g, '').trim().toLowerCase())
-        .filter((s) => s.length >= 3)
+        // "Ministry of Justice, Plateau State (MOJ)" is one name: split at its comma, "plateau state" became a name of that
+        // ministry, and every question that mentioned Plateau State was answered with it (22 Dec 2026).
+        .filter((s) => s.length >= 3 && !SHARED_NAMES.has(s))
     : [];
 
   const extras = EXTRA_ALIASES[acronym] ?? [];

@@ -1,7 +1,7 @@
 import { FRAME_BYTES, FRAME_MS } from './audiosocket';
 import { BARGE_IN_RMS, CALLER_VOICE_RMS, NoiseFloor, noiseLimitsMode } from './noise';
 import { CallRecorder, forPlayback, rms, silence, StreamingPlaybackEdges, toFrames } from './pcm';
-import { holdLinesInOrder, holdNeeded, replyIsComing, ALL_FILLERS, ALL_HAUSA_FILLERS, ALL_PIDGIN_FILLERS, agentAskedSomething, BEFORE_YOU_GO_LINES, CHECK_IN_LINES, FOLLOW_UP_LINES, nextMoreLine, LOOKUP_TOOLS, REPEAT_LINES, isCallerEnquiry, isDistress, lookupPool, pickFiller, thanksPool, withoutEchoedAck } from './fillers';
+import { holdLinesInOrder, holdNeeded, replyIsComing, ALL_FILLERS, ALL_HAUSA_FILLERS, ALL_PIDGIN_FILLERS, agentAskedSomething, BEFORE_YOU_GO_LINES, CHECK_IN_LINES, FOLLOW_UP_LINES, nextMoreLine, LOOKUP_TOOLS, REPEAT_LINES, isCallerEnquiry, sentencesThatMayAsk, isDistress, lookupPool, pickFiller, thanksPool, withoutEchoedAck } from './fillers';
 import { SentenceSplitter, TITLE_ABBREVIATIONS, type ChatMessage, type LlmEvent, type LlmUsage, type OnUsage, type ToolCall } from './llm';
 import type { CachedSpeech, SpitchTiming } from './tts';
 import type { HausaTurnTranscriber, SttEvents, SttFactory, SttLanguage, SttStream } from './stt';
@@ -473,7 +473,9 @@ export function readyReply(said: string, agentWords: string): { kind: 'place_con
       return { kind: 'place_confirmed', text: 'Thank you for confirming that. Now, how may the Plateau State Government assist you today?' };
     }
   }
-  if (/^(?:hello )*(?:(?:can you|do you|are you) hear(?:ing)? me(?: now| clearly| well)?|are you (?:still )?there)$/.test(words)) {
+  // "Hello?" alone only when they were asked something: after an answer, the model may have to say it again.
+  const onlyHello = /^hello(?: hello)*$/.test(words) && lastSentence.endsWith('?');
+  if (onlyHello || /^(?:hello )*(?:(?:can you|do you|are you) hear(?:ing)? me(?: now| clearly| well)?|are you (?:still )?there)$/.test(words)) {
     return { kind: 'can_hear', text: `Yes, I can hear you clearly. ${lastSentence.endsWith('?') ? lastSentence : 'Please go ahead.'}` };
   }
   return null;
@@ -487,6 +489,20 @@ export function readyReply(said: string, agentWords: string): { kind: 'place_con
 export function onlyListening(text: string): boolean {
   return /^(?:(?:okay|ok|alright|all right|hello|mm+|hmm+|mm-?hmm|uh-?huh)[\s.,!?]*){1,3}$/i.test(text.trim());
 }
+
+/**
+ * "What's on your mind, ma?" was not understood: the caller asked three times what it meant (22 Dec 2026, about 40 s).
+ * The plain question instead.
+ */
+export function plainOffer(sentence: string): string {
+  return sentence.replace(/\bwhat(?:['’]s|\s+is)\s+on\s+your\s+mind\b/i, (m) => (m[0] === 'W' ? 'What' : 'what') + ' would you like help with');
+}
+
+/** No sound from the caller's side for this long is a gap in the line, not a late frame. */
+const CALLER_GAP_MS = 200;
+
+/** Speech still to play for at least this long: the agent is in the middle of something, not at its last word. */
+const MID_SPEECH_FRAMES = 50;
 
 /** Whether what recognition has heard so far, while the agent speaks, is the caller taking the turn. */
 export function isBargeIn(text: string, loudForMs: number | null): boolean {
@@ -888,6 +904,8 @@ export class VoiceSession {
     };
   }
 
+  private lastCallerFrameAt = 0;
+
   /** One AudioSocket audio frame from the caller. */
   onCallerAudio(frame: Buffer): void {
     if (this.outcome) return;
@@ -895,6 +913,7 @@ export class VoiceSession {
     this.recorder.add('caller', this.callerIndex, frame);
     const level = rms(frame);
     this.callerFrames++;
+    this.lastCallerFrameAt = this.now();
     if (this.noiseMode !== 'off') this.noise.add(level);
     const raised = this.noise.limits();
     const limits = this.noiseMode === 'on' ? raised : { voice: CALLER_VOICE_RMS, loud: BARGE_IN_RMS };
@@ -969,7 +988,11 @@ export class VoiceSession {
 
   /** Asterisk said the caller hung up, or the socket closed. */
   callerHungUp(): void {
-    if (!this.outcome) void this.finish('caller_hung_up');
+    if (this.outcome) return;
+    // Words recognition had not finished with are what they said last: kept for the record and the summary.
+    const last = [...this.heard, this.lastInterim].join(' ').replace(/\s+/g, ' ').trim();
+    if (last) this.transcript.push({ role: 'user', message: last, atSecs: this.secs() });
+    void this.finish('caller_hung_up');
   }
 
   // ── Listening ─────────────────────────────────────────────────────────────
@@ -977,6 +1000,30 @@ export class VoiceSession {
   /** A reply to the caller's last turn is being made, and none of it has been heard yet. */
   private replyUnheard(): boolean {
     return this.responding && !this.turnFirstAudio && this.turnUserMessage >= 0 && !this.hangupRequested && !this.continuing;
+  }
+
+  /** The agent is being heard, with more to come. */
+  private midSpeech(): boolean {
+    return this.playQueue.length >= MID_SPEECH_FRAMES || (this.responding && !!this.turnFirstAudio);
+  }
+
+  /**
+   * The reply was dropped before any of it was heard, so it was never said: it leaves the history and the record. Kept,
+   * the model took its question as asked and its answer as given (22 Dec 2026). What its tools did stays.
+   */
+  private forgetUnheardReply(): void {
+    for (let i = this.messages.length - 1; i > this.turnUserMessage; i--) {
+      const m = this.messages[i] as { role: string; content: unknown; tool_calls?: unknown[] };
+      if (m.role !== 'assistant') continue;
+      if (m.tool_calls?.length) m.content = null;
+      else this.messages.splice(i, 1);
+    }
+    for (let i = this.transcript.length - 1; this.turnUserTranscript >= 0 && i > this.turnUserTranscript; i--) {
+      const t = this.transcript[i];
+      if (t.role !== 'agent') continue;
+      if (t.toolCalls?.length) t.message = '';
+      else this.transcript.splice(i, 1);
+    }
   }
 
   private onInterim(text: string): void {
@@ -1001,6 +1048,7 @@ export class VoiceSession {
       // still talking, and dropped answers that restated earlier words. The caller speaking stops the agent at once.
       this.continuing = true;
       this.abortReplyQuietly();
+      this.forgetUnheardReply();
       this.continuations++;
       this.deps.log('voice_local_continuation');
       // Recognition may yet finalise nothing (a cough heard as a word): the
@@ -1024,6 +1072,9 @@ export class VoiceSession {
     // the recording notice are played whole, and a caller saying "good evening"
     // back to the Governor is not talking over anyone.
     if (this.inGreeting()) return;
+    // "Hello?" and "Okay" while the agent speaks: they are there, and the rest of the sentence answers them. Stopped for
+    // it, the agent began again each time, and a reference number was started eight times (22 Dec 2026, call a882ce35).
+    if (this.midSpeech() && onlyListening(text)) return;
     const loudFor = this.lastLoudAt ? this.now() - this.lastLoudAt : null;
     if ((this.playQueue.length > 0 || this.responding) && isBargeIn(text, loudFor)) {
       this.interrupt(text);
@@ -1337,6 +1388,12 @@ export class VoiceSession {
       m.content = `${m.content} ${said}`;
       if (this.turnUserTranscript >= 0) this.transcript[this.turnUserTranscript].message += ` ${said}`;
       this.deps.log('voice_local_reply_kept', { words: said.split(/\s+/).length });
+      return;
+    }
+    if (this.midSpeech() && !this.pendingTurn && onlyListening(said)) {
+      this.turnAudio = [];
+      this.transcript.push({ role: 'user', message: said, atSecs: this.secs() });
+      this.deps.log('voice_local_kept_talking', { words: said.split(/\s+/).length });
       return;
     }
     if (this.responding) {
@@ -1904,6 +1961,7 @@ export class VoiceSession {
     // Everything said in this reply, across its rounds: "Thank you for your question." before a search and nothing after
     // it is a reply that asked nothing (conversation check, 1 Dec 2026).
     const saidThisReply: string[] = [];
+    let modelSearched = false;
     // A new caller whose name is still needed: a generic "anything else?" after an answer is held, and the approved
     // name question asked instead (C8, 1 Dec 2026: "Is there anything else I can help you with today?" and the
     // name was never asked). Always one question, never two.
@@ -2021,7 +2079,8 @@ export class VoiceSession {
           sys.includes('## This call') ? sys.slice(sys.indexOf('## This call')) : '',
           ...this.messages.filter((m) => m.role === 'user' || m.role === 'assistant').map((m) => String(m.content ?? '')),
         ].join(' ');
-        const emit = (raw: string) => {
+        const emit = (written: string) => {
+          const raw = plainOffer(written);
           // After a filler, the reply does not open with the same "Thank you." again (even before the caller's name).
           const sentence =
             this.fillersSaid.length && !this.spokenThisTurn && !spokenParts.length && (this.ackPlayedThisTurn || this.lookupLinePlayedThisTurn)
@@ -2186,6 +2245,7 @@ export class VoiceSession {
         await this.saveNamedLga(calls, told());
         if (ran.searched) {
           searched = true;
+          modelSearched = true;
           const ids = new Set(calls.filter((c) => c.function.name === 'search-knowledge').map((c) => c.id));
           for (const m of this.messages) if (m.role === 'tool' && ids.has((m as any).tool_call_id)) searchText += ` ${String(m.content ?? '')}`;
         }
@@ -2250,7 +2310,7 @@ export class VoiceSession {
           const follow =
             !abort.signal.aborted && !this.hangupRequested && garbled && saidNothingOfSubstance(saidThisReply.join(' '))
               ? REPEAT_LINES[this.activeLanguage]
-              : !abort.signal.aborted && !this.hangupRequested && searched
+              : !abort.signal.aborted && !this.hangupRequested && searched && (modelSearched || asksForInformation(lastCallerWords(this.messages)))
               ? swappedForName && !this.nameSaved
                 ? FOLLOW_UP_LINES.name[this.activeLanguage]
                 : this.followUpAfterAnswer(saidThisReply.join(' '))
@@ -2783,6 +2843,9 @@ export class VoiceSession {
           this.lastActivity = now;
         }
         this.deps.sendAudio(frame ?? silenceFrame);
+        // A phone or carrier that sends nothing while the caller is quiet: recognition measures the caller's silence in the
+        // sound it is given, so without this it never hears that they have stopped.
+        if (now - this.lastCallerFrameAt > CALLER_GAP_MS) this.stt?.send(silenceFrame);
         next += FRAME_MS;
         sent++;
       }
@@ -2966,7 +3029,17 @@ export function unbackedFacts(sentence: string, result: string, earlier: string)
   const said = earlier.toLowerCase();
   const resDigits = result.replace(/\D/g, ' ');
   const saidDigits = earlier.replace(/\D/g, ' ');
-  const known = (w: string) => res.includes(w) || said.includes(w);
+  // "Jos University Teaching Hospital" for a caller who said "JUTH" adds nothing (22 Dec 2026: the sentence naming the
+  // hospital was left out of a complaint's summary, and the caller heard one that began in the middle).
+  const spelledOut = new Set(
+    (sentence.match(/\p{Lu}[\p{L}'’]*(?:\s+(?:of|and|for|the)\s+\p{Lu}[\p{L}'’]*|\s+\p{Lu}[\p{L}'’]*){2,}/gu) ?? []).flatMap((phrase) => {
+      const words = phrase.split(/\s+/).filter((w) => /^\p{Lu}/u.test(w));
+      // From any word on: the phrase may open with a word that is not part of the name.
+      const from = words.findIndex((_, i) => words.length - i >= 3 && new RegExp(`\\b${words.slice(i).map((w) => w[0]).join('')}\\b`).test(`${result} ${earlier}`));
+      return from < 0 ? [] : words.slice(from).map((w) => w.toLowerCase());
+    }),
+  );
+  const known = (w: string) => res.includes(w) || said.includes(w) || spelledOut.has(w);
   const unbackedNumbers = numbers.filter((d) => !resDigits.replace(/\s/g, '').includes(d) && !saidDigits.replace(/\s/g, '').includes(d));
   const unbackedNames = names.filter((w) => !known(w));
   const namesResult = names.some((w) => res.includes(w));
@@ -3475,14 +3548,20 @@ export function hausaYesNote(heard: string): string {
  * question word, in English, Hausa or Pidgin.
  */
 const INFO_WORDS =
-  /\b(who|what|when|where|which|how|why|tell me|i want to know|find out|finding out|looking for|ask(?:ing)? about|details (?:on|about|of)|info(?:rmation)? (?:on|about)|updates? (?:on|about)|status of|do you know|is there|are there|wane|wace|wanne|menene|mene ne|yaushe|nawa|yaya|shin|wetin|who be|where e dey|wey side)\b/i;
+  /\b(who(?:\s+who)?\s+(?:is|are|was)\s+(?:the|our)|(?:tell|give)\s+me\b(?!\s+(?:a\s+(?:minute|moment|second)|time))|i\s+(?:also\s+)?(?:want|would\s+like|need)\s+to\s+(?:know|find\s+out|hear\s+about)|find\s+out|finding\s+out|looking\s+for|ask(?:ing)?\s+about|details\s+(?:on|about|of)|info(?:rmation)?\s+(?:on|about)|updates?\s+(?:on|about)|status\s+of|do\s+you\s+know|is\s+there|are\s+there|wane|wace|wanne|menene|mene\s+ne|yaushe|nawa|yaya|shin|wetin|who\s+be|where\s+e\s+dey|wey\s+side)\b/i;
+/** A sentence that opens as a question, whatever small words come first ("Okay, and what is …"). "When I got there" does not. */
+const OPENS_AS_QUESTION =
+  /^(?:(?:hello|hi|okay|ok|alright|yes|yeah|no|so|and|but|please|abeg|sorry|sir|ma|madam|also|then|now|well|um|uh)\W+)*(?:who|what|which|how|why|(?:when|where)\s+(?:is|are|was|were|will|would|did|do|does|can|could))\b/i;
 export function asksForInformation(said: string): boolean {
   const t = said.trim();
   if (!t) return false;
   // "Hello?", "Can you hear me?", "Are you a robot?": not a question for the records.
   if (repeatOrCheckIn(t, '') === 'repeat' || notForTheRecords(t)) return false;
-  // A question mark alone ("Er?", "Huh?") is not enough: recognition adds one to a short sound.
-  return (/\?\s*$/.test(t) && t.split(/\s+/).length >= 3) || INFO_WORDS.test(t);
+  return sentencesThatMayAsk(t).some((s) => {
+    const words = s.split(/\s+/).length;
+    // A question mark alone ("Er?", "Huh?") is not enough: recognition adds one to a short sound.
+    return (/\?$/.test(s) && words >= 3) || (words >= 2 && OPENS_AS_QUESTION.test(s)) || INFO_WORDS.test(s);
+  });
 }
 
 /** The search the line makes before the model answers is given up after this long (the model then searches itself). */
@@ -3578,7 +3657,7 @@ export function callerIsLeaving(callerWords: string, agentWordsBefore: string): 
 
 /** What the agent only says while taking a report (Phases 3 and 6 of the script). */
 const TAKING_A_REPORT =
-  /\b(?:previously\s+(?:been\s+)?reported|reported\s+(?:before|previously)|(?:in|to|for)\s+(?:your|the|this)\s+(?:report|complaint)|(?:accurate|correct)\s+summary|summary\s+(?:is\s+)?(?:accurate|correct)|summary\s+of\s+your\s+(?:report|complaint))\b/i;
+  /\b(?:previously\s+(?:been\s+)?reported|reported\s+(?:before|previously)|(?:in|to|for)\s+(?:your|the|this)\s+(?:report|complaint)|(?:include|add)\b[^.?!]{0,40}\b(?:in|to)\s+(?:your|the|this)\s+feedback|(?:accurate|correct)\s+summary|summary\s+(?:is\s+|i\s+(?:just\s+)?(?:read|gave)(?:\s+(?:back|you))?\s+)?(?:accurate|correct)|summary\s+of\s+your\s+(?:report|complaint|feedback))\b/i;
 /** The same in Hausa and Pidgin, on text with the hooked letters made plain (real-model calls, 22 Dec 2026). */
 const TAKING_A_REPORT_HA_PCM = [
   /\bkai\s+(?:wa\s+)?rahoto\w*[^.?!]{0,80}\b(?:ofishi\w*|hukuma\w*)/,
@@ -3591,7 +3670,7 @@ const TAKING_A_REPORT_HA_PCM = [
   /\b(?:don|you|una)\s+(?:report|tell)\b[^.?!]{0,80}\b(?:before|government\s+office)\b/,
   /\bwetin\s+(?:you|una)\s+(?:don\s+)?report\b/,
 ];
-function takingAReport(said: string): boolean {
+export function takingAReport(said: string): boolean {
   const plain = plainHausa(said);
   return TAKING_A_REPORT.test(said) || TAKING_A_REPORT_HA_PCM.some((p) => p.test(plain));
 }
