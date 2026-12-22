@@ -6,7 +6,7 @@ ENV DEBIAN_FRONTEND=noninteractive
 RUN apt-get update \
  && apt-get install -y --no-install-recommends asterisk asterisk-core-sounds-en-gsm gettext-base curl ca-certificates \
  && rm -rf /var/lib/apt/lists/*
-COPY infra/sip-bridge/render.sh infra/sip-bridge/check.sh /opt/bridge/
+COPY infra/sip-bridge/render.sh infra/sip-bridge/check.sh infra/sip-bridge/outgoing.sh /opt/bridge/
 COPY infra/sip-bridge/templates /opt/bridge/templates
 COPY deploy/single-server/bridge/entrypoint.sh /opt/bridge/entrypoint.sh
 RUN chmod +x /opt/bridge/*.sh

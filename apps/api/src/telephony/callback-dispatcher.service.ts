@@ -13,7 +13,8 @@ import {
   normalizePhoneNumber,
   phoneNumberVariants,
 } from '@ace/database';
-import { callbackOpening, QUEUE_CALLBACK_REASON } from './callback-opening';
+import { callbackOpening, callbackWords, QUEUE_CALLBACK_REASON } from './callback-opening';
+import { outgoingCalls, type OutgoingWords } from './outgoing-calls';
 import { timeOfDayGreeting } from '../agent-tools/agent-tool-catalog';
 import { AceLogger } from '../config/logger';
 import { TelephonyService } from './telephony.service';
@@ -184,6 +185,9 @@ export class CallbackDispatcherService implements OnModuleInit, OnModuleDestroy 
       if (!CALL_PROMISES.includes(row.promisedText) && !row.updateNote) continue;
       if (only.length && !only.includes(normalizePhoneNumber(row.phoneNumber))) continue;
 
+      // Our own line rings one citizen at a time: this one is rung on a later sweep, with no attempt used up.
+      if (outgoingCalls.busy()) continue;
+
       // The budget is on dials, so holding costs nothing. Without the break a
       // backlog would dial hundreds of citizens inside one minute's sweep.
       if (placed + failed >= CallbackDispatcherService.DIAL_LIMIT) continue;
@@ -218,8 +222,13 @@ export class CallbackDispatcherService implements OnModuleInit, OnModuleDestroy 
         where: {
           organizationId: row.organizationId,
           direction: 'OUTBOUND',
-          toNumber: { in: phoneNumberVariants(row.phoneNumber) },
-          startedAt: { gte: new Date(row.lastAttemptAt!.getTime() - 60_000) },
+          // A call placed on our own line is recorded under the id it was dialled with: that call and no other.
+          ...(row.callSid!.startsWith('local-')
+            ? { callSid: row.callSid! }
+            : {
+                toNumber: { in: phoneNumberVariants(row.phoneNumber) },
+                startedAt: { gte: new Date(row.lastAttemptAt!.getTime() - 60_000) },
+              }),
           endedAt: { not: null },
           status: { in: ['COMPLETED', 'FAILED', 'NO_ANSWER', 'BUSY'] },
         },
@@ -433,21 +442,22 @@ export class CallbackDispatcherService implements OnModuleInit, OnModuleDestroy 
   private async openingFor(
     row: { id: string; reference?: string | null; organizationId: string; contactId: string; reason: string },
     update?: string
-  ): Promise<string> {
+  ): Promise<{ firstMessage: string; words: OutgoingWords }> {
     const [org, contact] = await Promise.all([
       prisma.organization.findUnique({ where: { id: row.organizationId }, select: { name: true, timezone: true } }),
       prisma.contact.findUnique({ where: { id: row.contactId }, select: { fullName: true, metadata: true } }),
     ]);
     // A name staff have not checked yet is never spoken (owner, 20 Dec 2026).
     const name = (contact?.metadata as any)?.nameNeedsCheck ? null : contact?.fullName?.trim();
-    return callbackOpening({
+    const input = {
       greeting: timeOfDayGreeting(org?.timezone ?? 'Africa/Lagos'),
       citizenName: name && !isPlaceholderContactName(name) ? name : null,
       agencyName: org?.name ?? 'the State Government Contact Centre',
       reference: callbackReference(row),
       reason: row.reason,
       update: update?.trim() || undefined,
-    });
+    };
+    return { firstMessage: callbackOpening(input), words: callbackWords(input) };
   }
 
   /**
@@ -477,7 +487,7 @@ export class CallbackDispatcherService implements OnModuleInit, OnModuleDestroy 
         // The promise already names the citizen, so the call history does too.
         row.contactId,
         // Why we are ringing: said first, before anything else. See callback-opening.ts.
-        { firstMessage: await this.openingFor(row, update) },
+        await this.openingFor(row, update),
       );
 
       // DIALLED, not kept.

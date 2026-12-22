@@ -1,10 +1,11 @@
 import { Injectable, BadRequestException } from '@nestjs/common';
 import { BrowserCallingService } from './browser-calling.service';
-import { prisma, withTelephonyCredentials, ensureContactForPhone, isPlaceholderContactName, phoneNumberVariants } from '@ace/database';
+import { prisma, withTelephonyCredentials, ensureContactForPhone, isPlaceholderContactName, phoneNumberVariants, normalizePhoneNumber } from '@ace/database';
 import { callWithholding, isCallWithheld, redactCall, type Viewer } from '../common/case-visibility';
 import { recordingPlayable } from '../common/call-recording';
 import { WebhookDispatcherService } from '../webhooks/webhook-dispatcher.service';
 import { WorkflowTriggerService } from '../workflows/workflow-trigger.service';
+import { outgoingCalls, type OutgoingWords } from './outgoing-calls';
 import { SipTrunkOriginationService } from './sip-trunk-origination.service';
 import { outboundLineFor, INFOBIP_RETIRED_REASON } from './outbound-line';
 import { TelephonyFactory } from '@ace/telephony-sdk';
@@ -603,7 +604,7 @@ export class TelephonyService {
      * the citizen had rung us. Only the SIP-trunk line can deliver it; the
      * Twilio line refuses rather than ring someone with nothing to say.
      */
-    context?: { firstMessage?: string; dynamicVariables?: Record<string, unknown> }
+    context?: { firstMessage?: string; dynamicVariables?: Record<string, unknown>; words?: OutgoingWords }
   ) {
     const correlationId = generateCorrelationId();
     const timer = log.startTimer();
@@ -651,11 +652,17 @@ export class TelephonyService {
     // Twilio, and without this a promised callback could never be placed on
     // the only number the agency publishes.
     if (resolvedProvider === TelephonyProviderType.SIP_TRUNK) {
-      const placed = await this.sipOrigination.placeCall(organizationId, toNumber, {
-        fromNumber,
-        ...(context?.firstMessage ? { firstMessage: context.firstMessage } : {}),
-        ...(context?.dynamicVariables ? { dynamicVariables: context.dynamicVariables } : {}),
-      });
+      // The voice line that answers the agency's calls places them too, in the same Spitch voice (owner, 22 Dec 2026).
+      // ElevenLabs is used only where that line is switched off; when it cannot place the call, the call is refused
+      // with the reason, never quietly sent to ElevenLabs.
+      if (outgoingCalls.enabled()) toNumber = normalizePhoneNumber(toNumber);
+      const placed = outgoingCalls.enabled()
+        ? outgoingCalls.request({ organizationId, to: toNumber, from: fromNumber, words: context?.words })
+        : await this.sipOrigination.placeCall(organizationId, toNumber, {
+            fromNumber,
+            ...(context?.firstMessage ? { firstMessage: context.firstMessage } : {}),
+            ...(context?.dynamicVariables ? { dynamicVariables: context.dynamicVariables } : {}),
+          });
       const record = this.sipOrigination.asCallRecord(organizationId, placed, {
         fromNumber,
         toNumber,

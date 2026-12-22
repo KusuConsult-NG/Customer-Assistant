@@ -17,8 +17,9 @@ caller → toll-free 08000000456 → Alphatech PBX ──(ext 1000, UDP)──�
 It registers as extension 1000, takes every call Alphatech delivers, rewrites
 the caller's number to E.164 (`0803…` → `+234803…`, so officers can call back),
 and dials the agent. If ElevenLabs cannot be reached the caller hears
-"all circuits are busy" instead of dead air. Officer callbacks are unchanged:
-they go out through ElevenLabs' own trunk straight to Alphatech.
+"all circuits are busy" instead of dead air. With the server's own voice
+line on (`LOCAL_VOICE=1`), outgoing calls are rung from here too (`outgoing.sh`,
+started by the container; the native `setup.sh` install does not start it).
 
 ## Set up (about 20 minutes)
 

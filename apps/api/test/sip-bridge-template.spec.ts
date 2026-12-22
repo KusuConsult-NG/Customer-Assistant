@@ -18,6 +18,26 @@ const code = template
   .join('\n');
 
 describe('the bridge dialplan', () => {
+  // Proven on a real Asterisk by outgoing-asterisk.spec.ts (not run in CI: it needs Asterisk).
+  describe('outgoing calls', () => {
+    const part = code.slice(code.indexOf('[outgoing]'), code.indexOf('[from-elevenlabs]'));
+    it('are rung on the carrier line and answered by our own voice line, with no ElevenLabs leg', () => {
+      expect(part).toContain('Dial(PJSIP/alphatech/sip:${OUTNUM}@${ALPHATECH_HOST},');
+      expect(part).toContain('Dial(AudioSocket/');
+      expect(part).not.toMatch(/elevenlabs/i);
+      expect(part).not.toMatch(/JITTERBUFFER/);
+    });
+    it('count towards MAX_CONCURRENT_CALLS, and report why nobody answered', () => {
+      expect(part).toContain('Set(GROUP()=inbound)');
+      expect(part).toContain('reason=${DIALSTATUS}');
+    });
+    it('start with the bridge container, only when the voice line is on', () => {
+      const root = path.join(__dirname, '../../..');
+      expect(fs.readFileSync(path.join(root, 'deploy/single-server/bridge/entrypoint.sh'), 'utf8')).toMatch(/LOCAL_VOICE:-0}" = "1" \]; then\n.*outgoing\.sh/);
+      expect(fs.readFileSync(path.join(root, 'deploy/single-server/bridge/Dockerfile'), 'utf8')).toContain('infra/sip-bridge/outgoing.sh');
+    });
+  });
+
   it('puts no jitter buffer between the caller and the voice line', () => {
     const from = code.indexOf('/api/voice-local/register');
     const to = code.indexOf('Dial(AudioSocket/');
