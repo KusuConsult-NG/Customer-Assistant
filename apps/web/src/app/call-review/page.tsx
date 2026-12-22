@@ -25,6 +25,9 @@ interface Caller {
   lga: string | null;
   callbackNumber: string | null;
   previousLocation: { community?: string | null; ward?: string | null; lga?: string | null; until?: string } | null;
+  gender: 'male' | 'female' | null;
+  /** 'voice' is the line's own guess: shown, but never used on a later call. */
+  genderSource: string | null;
   nameNeedsCheck: boolean;
   nameSource: string | null;
 }
@@ -64,6 +67,10 @@ const ACTIONS: Record<string, string> = {
 const when = (iso: string) => new Date(iso).toLocaleString('en-NG', { dateStyle: 'medium', timeStyle: 'short' });
 const minutes = (s: number) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
 
+/** What a person said; the line's own guess is not a choice anyone made. */
+const checkedGender = (c: Caller | null) => (c?.gender && c.genderSource !== 'voice' ? c.gender : '');
+const ADDRESS: Record<string, string> = { male: 'Sir', female: 'Ma' };
+
 async function call(path: string, init: RequestInit = {}) {
   const token = localStorage.getItem('ace_token');
   const res = await apiFetch(`${API_URL}${path}`, {
@@ -88,7 +95,7 @@ export default function CallReviewPage() {
   const [loading, setLoading] = useState(false);
   const [selected, setSelected] = useState<CallDetail | null>(null);
   const [transcript, setTranscript] = useState('');
-  const [caller, setCaller] = useState({ fullName: '', community: '', ward: '', lga: '', callbackNumber: '' });
+  const [caller, setCaller] = useState({ fullName: '', community: '', ward: '', lga: '', callbackNumber: '', gender: '' });
   const [busy, setBusy] = useState<string | null>(null);
   const [notice, setNotice] = useState<{ ok: boolean; text: string } | null>(null);
 
@@ -133,6 +140,7 @@ export default function CallReviewPage() {
       ward: d.caller?.ward ?? '',
       lga: d.caller?.lga ?? '',
       callbackNumber: d.caller?.callbackNumber ?? '',
+      gender: checkedGender(d.caller),
     });
   };
 
@@ -170,6 +178,7 @@ export default function CallReviewPage() {
     if (caller.ward.trim() !== (c.ward ?? '')) out.ward = caller.ward;
     if (caller.lga.trim() !== (c.lga ?? '')) out.lga = caller.lga;
     if (caller.callbackNumber.trim() !== (c.callbackNumber ?? '')) out.callbackNumber = caller.callbackNumber;
+    if (caller.gender !== checkedGender(c)) out.gender = caller.gender;
     return out;
   };
 
@@ -282,6 +291,17 @@ export default function CallReviewPage() {
                         Call-back number <span className="text-slate-500">(leave empty to call back on {selected.caller.phoneNumber}, the number they call from)</span>
                         <input className={input} disabled={!editable} value={caller.callbackNumber} onChange={(e) => setCaller({ ...caller, callbackNumber: e.target.value })} />
                       </label>
+                      <label className="text-sm space-y-1 sm:col-span-2">
+                        Address the caller as{' '}
+                        {selected.caller.gender && selected.caller.genderSource === 'voice' && (
+                          <span className="text-slate-500">(the line heard “{ADDRESS[selected.caller.gender]}” from their voice)</span>
+                        )}
+                        <select className={input} disabled={!editable} value={caller.gender} onChange={(e) => setCaller({ ...caller, gender: e.target.value })}>
+                          <option value="">Let the line decide from the voice on each call</option>
+                          <option value="male">Sir</option>
+                          <option value="female">Ma</option>
+                        </select>
+                      </label>
                     </div>
                     {selected.caller.previousLocation && (
                       <p className="text-xs text-slate-500">
@@ -354,6 +374,9 @@ export default function CallReviewPage() {
                         {when(h.at)} — {ACTIONS[h.action] ?? h.action} by {h.by ?? 'staff'}
                         {h.action === 'call_review.caller_corrected' && h.previousValue?.fullName !== h.newValue?.fullName && (
                           <span className="text-slate-500"> (name: “{h.previousValue?.fullName ?? '—'}” → “{h.newValue?.fullName ?? '—'}”)</span>
+                        )}
+                        {h.action === 'call_review.caller_corrected' && (h.previousValue?.gender !== h.newValue?.gender || h.previousValue?.genderSource !== h.newValue?.genderSource) && (
+                          <span className="text-slate-500"> (addressed as: {ADDRESS[h.previousValue?.gender] ?? 'not set'} → {ADDRESS[h.newValue?.gender] ?? 'not set'})</span>
                         )}
                       </li>
                     ))}

@@ -61,11 +61,11 @@ export class CasesService {
     const now = Date.now();
     const overdue = !!c.dueAt && new Date(c.dueAt).getTime() < now && OPEN_STAGES.includes(c.caseStage);
     const out: any = { ...c, overdue };
-    // Of the contact's record only how to address them goes to the screen ("Sir"/"Madam", from their voice or their words).
+    // Of the contact's record only how to address them goes to the screen ("Sir"/"Ma", from their voice or their words).
     if (c.contact) {
       const { metadata, ...contact } = c.contact;
       const g = genderFrom((metadata as Record<string, unknown> | null)?.gender);
-      out.contact = { ...contact, addressAs: g === 'male' ? 'Sir' : g === 'female' ? 'Madam' : null };
+      out.contact = { ...contact, addressAs: g === 'male' ? 'Sir' : g === 'female' ? 'Ma' : null };
     }
     if (hideReporter) {
       out.contactId = null;

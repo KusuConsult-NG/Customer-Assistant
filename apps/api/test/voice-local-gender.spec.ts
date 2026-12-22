@@ -10,7 +10,7 @@ import { CachedSpeech } from '../src/voice-local/tts';
 import { VoiceSession } from '../src/voice-local/voice-session';
 import { callSystemPrompt, CALLER_GENDER_RULE, LANGUAGE_RULE } from '../src/voice-local/call-setup';
 import { localToolDefinitions } from '../src/voice-local/voice-tools';
-import { callerGenderNote, genderFrom, VoiceGender, windowPitchHz } from '../src/voice-local/voice-gender';
+import { callerGenderNote, checkedGender, genderFrom, VoiceGender, windowPitchHz } from '../src/voice-local/voice-gender';
 
 jest.setTimeout(30_000);
 
@@ -81,6 +81,22 @@ describe('the caller\'s voice says man or woman', () => {
     for (const w of ['male', 'Sir', 'Malam', 'oga']) expect(genderFrom(w)).toBe('male');
     for (const w of ['female', 'Madam', 'Hajiya', "ma'am"]) expect(genderFrom(w)).toBe('female');
     for (const w of ['', 'unsure', 'declined', null]) expect(genderFrom(w)).toBeNull();
+  });
+
+  it('trusts a saved man or woman only from a person: an old reading of a voice may be someone else on that phone', () => {
+    // 22 Dec 2026: a woman was called "sir". Her voice was not clear either way, so a "man" saved from an earlier call stood.
+    expect(checkedGender({ gender: 'male', genderSource: 'voice' })).toBeNull();
+    expect(checkedGender({ gender: 'male' })).toBeNull();
+    expect(checkedGender({ gender: 'female', genderSource: 'caller' })).toBe('female');
+    expect(checkedGender({ gender: 'male', genderSource: 'staff' })).toBe('male');
+    expect(checkedGender(null)).toBeNull();
+  });
+
+  it('a woman is addressed as "ma" (owner, 22 Dec 2026)', () => {
+    expect(callerGenderNote('female')).toContain('"ma"');
+    expect(CALLER_GENDER_RULE).toContain('"sir" or "ma"');
+    // "madam" is named only to rule it out.
+    expect((callerGenderNote('female') + CALLER_GENDER_RULE).replace('never "madam"', '')).not.toMatch(/madam/i);
   });
 
   it('tells the model never to ask, never to guess from a name, and never to say how it knows', () => {
@@ -170,6 +186,18 @@ describe('on a call', () => {
     await quiet();
     for (const f of voice(220, 3)) t.s.onCallerAudio(f);
     t.stt().onFinal('Good morning.', true);
+    for (let i = 0; i < 100 && !t.requests.length; i++) await new Promise((r) => setTimeout(r, 20));
+    await t.s.finish('completed');
+    expect(notes(t.requests[0]).map((m) => m.content)).toEqual([callerGenderNote('female')]);
+    expect(t.tools.filter((x) => x.name === 'update-caller-profile')).toEqual([]);
+  });
+
+  it('what the caller or staff said stands, whatever this call\'s voice sounds like', async () => {
+    const t = call({ callerGender: 'female' });
+    await t.s.start();
+    await quiet();
+    for (const f of voice(120, 3)) t.s.onCallerAudio(f);
+    t.stt().onFinal('I want to report a broken borehole.', true);
     for (let i = 0; i < 100 && !t.requests.length; i++) await new Promise((r) => setTimeout(r, 20));
     await t.s.finish('completed');
     expect(notes(t.requests[0]).map((m) => m.content)).toEqual([callerGenderNote('female')]);

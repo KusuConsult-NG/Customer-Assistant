@@ -14,7 +14,7 @@ import json, re, sys
 from collections import defaultdict
 
 ANSI = re.compile(r"\x1b\[[0-9;]*m")
-LINE = re.compile(r"(voice_local_(?:turn|tool|prefetched_search|model_round|smart_turn)) uuid=(\S+) (\{.*\})\s*$")
+LINE = re.compile(r"(voice_local_(?:turn|tool|prefetched_search|model_round|smart_turn|hold_check)) uuid=(\S+) (\{.*\})\s*$")
 SKIPPED = re.compile(r"voice_local_second_trip_skipped uuid=")
 SAID_WITH_SAVE = re.compile(r"voice_local_said_with_save uuid=")
 # The caller carried on after the line ended their turn (19 Dec 2026: about 30 in one call).
@@ -24,6 +24,7 @@ UNUSED = re.compile(r"voice_local_early_search_unused uuid=")
 turns = []
 rounds = []
 smart = []
+holds = []
 skipped = 0
 early_unused = 0
 said_with_save = 0
@@ -63,6 +64,8 @@ for raw in sys.stdin:
     elif event == "voice_local_smart_turn":
         smart.append(d)
         last_judged[uuid] = d
+    elif event == "voice_local_hold_check":
+        holds.append(d)
     elif event == "voice_local_tool":
         p["tools"].append(d)
     elif event == "voice_local_prefetched_search":
@@ -219,3 +222,15 @@ if early_ends and smart:
         held_back = sum(1 for p in other_p if p < t)
         pct = f"{100 * held_back / len(other_p):.0f}%" if other_p else "-"
         print(f"  {t:>9.2f}  {caught:>9} of {len(early_p):<5}  {held_back:>11} of {len(other_p):<4} ({pct})")
+
+if holds:
+    verdicts = defaultdict(int)
+    for h in holds:
+        verdicts[h.get("verdict")] += 1
+    modes = sorted({str(h.get("mode")) for h in holds})
+    print(f"\n== 'I'm still with you' ({', '.join(modes)}; from 22 Dec 2026 releases): judged on {len(holds)} replies")
+    print("  " + ", ".join(f"{k}={v}" for k, v in sorted(verdicts.items(), key=lambda kv: -kv[1])))
+    left = [t["first_audio_ms"] - t["hold_ms"] for t in turns
+            if isinstance(t.get("hold_ms"), (int, float)) and isinstance(t.get("first_audio_ms"), (int, float))]
+    print(row("  needed: the reply still took", left))
+    print(f"  needed, but the reply came within 1 s (not worth saying): {sum(1 for x in left if x < 1000)} of {len(left)}")

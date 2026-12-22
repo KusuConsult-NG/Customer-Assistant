@@ -279,3 +279,52 @@ export function withoutEchoedAck(sentence: string, opts?: { stripNameThanks?: bo
   if (rest.split(/\s+/).length < 3) return sentence;
   return rest.charAt(0).toUpperCase() + rest.slice(1);
 }
+
+/**
+ * WHETHER A WAITING CALLER NEEDS TO HEAR ANYTHING (owner, 22 Dec 2026: the
+ * filler must not play when it is not necessary; the call stays warm and
+ * calm). Silence alone is never the reason: a typical reply already takes
+ * several seconds, so a clock would speak on almost every one. `needed` only
+ * when the caller has finished, nothing was said to them for this reply, and
+ * nothing is on its way. `caller_speaking` and `reply_coming` can pass, and
+ * are looked at again; the others settle it for this reply.
+ */
+export type HoldVerdict = 'needed' | 'caller_speaking' | 'caller_not_finished' | 'reply_coming' | 'reply_started' | 'already_said' | 'distress' | 'greeting';
+export interface HoldState {
+  replyStarted: boolean;
+  greeting: boolean;
+  distress: boolean;
+  /** A filler was already played for this reply, or the call has had all it may. */
+  fillerSaid: boolean;
+  /** Since the caller last made any sound. */
+  callerQuietMs: number;
+  /** Smart Turn's last word on whether they had finished (0–1); null when it gave none (Hausa). */
+  finishedScore: number | null;
+  /** Since the reply last showed it was coming (its first words written, or sent to the voice); null when it has not. */
+  replyComingMs: number | null;
+}
+/** Quiet for this long before anything is said to them: longer than a breath. */
+const HOLD_QUIET_MS = 1_000;
+/** Below this, Smart Turn heard someone in the middle of a sentence. */
+const HOLD_FINISHED_MIN = 0.5;
+/** The voice takes about a second to start; a reply still not heard after this is late. */
+const REPLY_LATE_MS = 1_500;
+/** Whether the reply is moments away: a filler now would only delay it. */
+export const replyIsComing = (sinceSignMs: number | null) => sinceSignMs !== null && sinceSignMs < REPLY_LATE_MS;
+
+export function holdNeeded(s: HoldState): HoldVerdict {
+  if (s.replyStarted) return 'reply_started';
+  if (s.greeting) return 'greeting';
+  if (s.distress) return 'distress';
+  if (s.fillerSaid) return 'already_said';
+  if (s.finishedScore !== null && s.finishedScore < HOLD_FINISHED_MIN) return 'caller_not_finished';
+  if (s.callerQuietMs < HOLD_QUIET_MS) return 'caller_speaking';
+  if (replyIsComing(s.replyComingMs)) return 'reply_coming';
+  return 'needed';
+}
+
+/** The still-with-you lines, the one the owner asked for first ("I'm still with you…" in each language). */
+export function holdLinesInOrder(lang: 'en' | 'ha' | 'pcm' = 'en'): string[] {
+  const pool = holdPool(lang);
+  return [pool[1], ...pool.filter((_, i) => i !== 1)];
+}

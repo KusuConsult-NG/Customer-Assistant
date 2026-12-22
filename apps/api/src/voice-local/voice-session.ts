@@ -1,6 +1,6 @@
 import { FRAME_BYTES, FRAME_MS } from './audiosocket';
 import { CallRecorder, forPlayback, rms, silence, StreamingPlaybackEdges, toFrames } from './pcm';
-import { ALL_FILLERS, ALL_HAUSA_FILLERS, ALL_PIDGIN_FILLERS, agentAskedSomething, CHECK_IN_LINES, FOLLOW_UP_LINES, nextMoreLine, LOOKUP_TOOLS, REPEAT_LINES, isCallerEnquiry, isDistress, lookupPool, pickFiller, thanksPool, withoutEchoedAck } from './fillers';
+import { holdLinesInOrder, holdNeeded, replyIsComing, ALL_FILLERS, ALL_HAUSA_FILLERS, ALL_PIDGIN_FILLERS, agentAskedSomething, CHECK_IN_LINES, FOLLOW_UP_LINES, nextMoreLine, LOOKUP_TOOLS, REPEAT_LINES, isCallerEnquiry, isDistress, lookupPool, pickFiller, thanksPool, withoutEchoedAck } from './fillers';
 import { SentenceSplitter, TITLE_ABBREVIATIONS, type ChatMessage, type LlmEvent, type LlmUsage, type OnUsage, type ToolCall } from './llm';
 import type { CachedSpeech, SpitchTiming } from './tts';
 import type { HausaTurnTranscriber, SttEvents, SttFactory, SttLanguage, SttStream } from './stt';
@@ -83,7 +83,7 @@ export interface SessionSetup {
   personal: string[];
   /** The opening asks the caller's language (call-setup LANGUAGE_QUESTION); their answer is heard here, in code. */
   askLanguage?: boolean;
-  /** What the caller's record says they are (contact metadata.gender), until their voice says otherwise. */
+  /** What the caller or staff said they are (voice-gender.ts checkedGender); the voice is then not used. */
   callerGender?: CallerGender;
   /** Saved preferred language for a returning caller: skip the language question and start in this language. */
   initialLanguage?: CallLanguage;
@@ -578,12 +578,16 @@ export class VoiceSession {
   private ackTimer: NodeJS.Timeout | null = null;
   /** When this turn's filler started playing, and which kind it was (for the turn log). */
   private turnFillerAt = 0;
-  private turnFillerKind: 'thanks' | 'lookup' | null = null;
+  private turnFillerKind: 'thanks' | 'lookup' | 'hold' | null = null;
   /** The first reply clip's Spitch timing this turn, when it was not from disk. */
   private turnSpitchTiming: SpitchTiming | null = null;
   private ackPlayedThisTurn = false;
   private thanksPlayedInCall = false;
   private holdTimer: NodeJS.Timeout | null = null;
+  /** When a waiting caller was judged to need a word for this reply (heard only with LOCAL_VOICE_HOLD_LINES=on). */
+  private turnHoldAt = 0;
+  /** Smart Turn's last score for the turn being answered; null when it gave none. */
+  private turnFinishedScore: number | null = null;
   private lookupLinePlayedThisTurn = false;
   /**
    * A filler has played and no answer has been heard since. A reply that is restarted because the caller carried
@@ -651,6 +655,7 @@ export class VoiceSession {
     this.lastActivity = this.startedAt;
     if (setup.callerGender) {
       this.callerGender = setup.callerGender;
+      this.genderDecided = true;
       this.pendingGenderNote = callerGenderNote(setup.callerGender);
     }
     if (setup.initialLanguage) {
@@ -881,8 +886,7 @@ export class VoiceSession {
     const v = this.voiceGender.verdict();
     if (!v.gender) return;
     this.genderDecided = true;
-    this.deps.log('voice_local_caller_gender', { gender: v.gender, hz: v.hz, voiced: v.voiced, saved: this.callerGender });
-    if (v.gender === this.callerGender) return;
+    this.deps.log('voice_local_caller_gender', { gender: v.gender, hz: v.hz, voiced: v.voiced });
     this.callerGender = v.gender;
     this.pendingGenderNote = callerGenderNote(v.gender);
     void this.deps.runTool('update-caller-profile', { gender: v.gender, genderSource: 'voice' }).catch(() => undefined);
@@ -1085,6 +1089,7 @@ export class VoiceSession {
   private logSmartTurn(signal: TurnEndSignal | null, voiced: number): void {
     const js = this.turnJudgements;
     this.turnJudgements = [];
+    this.turnFinishedScore = js.length ? js[js.length - 1].p : null;
     this.finalizeAsked = 0;
     if (!js.length) return;
     const thr = smartTurnThreshold();
@@ -1507,8 +1512,9 @@ export class VoiceSession {
     this.turnSpitchTiming = null;
     // Connect to the voice while the model thinks, so the first sentence does not pay for it (tts.ts SpitchTts.warm).
     this.warmVoice('turn');
-    if (this.holdTimer) clearTimeout(this.holdTimer);
-    // No hold line (owner, 2 Dec 2026). Max 2 fillers per call, and at most 1 thank-you (owner, 16 Dec 2026).
+    this.turnHoldAt = 0;
+    this.armHoldCheck();
+    // Max 2 fillers per call, and at most 1 thank-you (owner, 16 Dec 2026).
     if (this.ackTimer) clearTimeout(this.ackTimer);
     const delay = ackAfterMs();
     if (delay <= 0 || this.fillersSaid.length >= maxFillersPerCall()) return;
@@ -1560,6 +1566,8 @@ export class VoiceSession {
     if (isDistress(lastCallerWords(this.messages))) return;
     // Still making sound: they have not finished, and a filler now talks over them.
     if (this.lastLoudAt && this.now() - this.lastLoudAt < ACK_QUIET_MS) return;
+    // The answer is moments away: nothing to cover (owner, 22 Dec 2026). In trial, played as before.
+    if (holdLinesMode() === 'on' && replyIsComing(this.sinceReplySign())) return;
     const unsaid = lookupPool(this.activeLanguage).filter((t) => !this.fillersSaid.includes(t));
     const text = this.playFiller(unsaid);
     if (!text) return;
@@ -1569,6 +1577,64 @@ export class VoiceSession {
     this.turnFillerAt = this.now();
     this.turnFillerKind = 'lookup';
     this.deps.log('voice_local_lookup_line', { text, trigger, ms: this.now() - this.turnStartedAt });
+  }
+
+  /** Since the reply last showed it was coming: its first words written, or its first sentence sent to the voice. */
+  private sinceReplySign(): number | null {
+    const at = Math.max(this.turnFirstText, this.turnFirstSentence);
+    return at ? this.now() - at : null;
+  }
+
+  /**
+   * "I'm still with you" (owner, 22 Dec 2026): once the caller has been in
+   * silence for holdAfterMs(), holdNeeded (fillers.ts) decides whether they
+   * need a word, from what is happening on the call. In trial (`shadow`) the
+   * verdict is only logged: voice_local_hold_check, and hold_ms on voice_local_turn.
+   */
+  private armHoldCheck(): void {
+    if (this.holdTimer) clearTimeout(this.holdTimer);
+    this.holdTimer = null;
+    const mode = holdLinesMode();
+    const after = holdAfterMs() + (this.activeLanguage === 'ha' ? HOLD_HAUSA_EXTRA_MS : 0);
+    if (mode === 'off' || maxFillersPerCall() <= 0) return;
+    const turn = this.turnStartedAt;
+    const endpoint = this.turnEndpointMs ?? 0;
+    const check = () => {
+      this.holdTimer = null;
+      if (this.outcome || this.turnStartedAt !== turn || !(this.responding || this.transcribing)) return;
+      const verdict = holdNeeded({
+        replyStarted: !!this.turnFirstAudio || this.playQueue.length > 0,
+        greeting: this.inGreeting(),
+        distress: isDistress(lastCallerWords(this.messages)),
+        fillerSaid: this.ackPlayedThisTurn || this.lookupLinePlayedThisTurn || this.fillerAwaitingAnswer || this.fillersSaid.length >= maxFillersPerCall(),
+        callerQuietMs: this.lastLoudAt ? this.now() - this.lastLoudAt : Number.POSITIVE_INFINITY,
+        finishedScore: this.turnFinishedScore,
+        replyComingMs: this.sinceReplySign(),
+      });
+      if (verdict === 'caller_speaking' || verdict === 'reply_coming') {
+        this.holdTimer = setTimeout(check, HOLD_RECHECK_MS);
+        this.holdTimer.unref?.();
+        return;
+      }
+      if (verdict === 'reply_started') return;
+      const ms = this.now() - turn;
+      this.deps.log('voice_local_hold_check', { mode, verdict, ms, silence_ms: ms + endpoint });
+      if (verdict !== 'needed') return;
+      this.turnHoldAt = this.now();
+      if (mode !== 'on') return;
+      const next = holdLinesInOrder(this.activeLanguage).find((t) => !this.fillersSaid.includes(t));
+      const text = next ? this.playFiller([next]) : null;
+      if (!text) return;
+      if (this.ackTimer) clearTimeout(this.ackTimer);
+      this.ackTimer = null;
+      // One filler per reply: no lookup line after it.
+      this.lookupLinePlayedThisTurn = true;
+      this.turnFillerAt = this.now();
+      this.turnFillerKind = 'hold';
+      this.deps.log('voice_local_hold_line', { text, ms });
+    };
+    this.holdTimer = setTimeout(check, Math.max(0, after - endpoint));
+    this.holdTimer.unref?.();
   }
 
   /** Warm the active voice's connection; the result is logged, never awaited. */
@@ -2303,6 +2369,8 @@ export class VoiceSession {
         // What the caller heard first: a filler from disk, when one played before the reply.
         filler: this.turnFillerKind,
         filler_ms: this.turnFillerAt ? this.turnFillerAt - this.turnStartedAt : null,
+        // When a waiting caller was judged to need a word; first_audio_ms - hold_ms is how long they still waited.
+        hold_ms: this.turnHoldAt ? this.turnHoldAt - this.turnStartedAt : null,
         // The first clip's Spitch request, when it was not from disk (tts.ts SpitchTiming).
         spitch_queued_ms: this.turnSpitchTiming?.queuedMs ?? null,
         spitch_headers_ms: this.turnSpitchTiming?.headersMs ?? null,
@@ -3187,12 +3255,25 @@ export function repeatOrCheckIn(said: string, before: string): 'repeat' | 'new' 
   return same / words.length >= 0.6 ? 'repeat' : 'new';
 }
 
-/** How long after the caller finished, with nothing heard, before a hold line. OFF by default (0); LOCAL_VOICE_HOLD_AFTER_MS turns it on (up to 15000). */
+/** Hausa has no Smart Turn to say whether the caller had finished: a second longer. */
+const HOLD_HAUSA_EXTRA_MS = 1_000;
+/** While the caller is making sound or the reply is on its way: how soon to look again. */
+const HOLD_RECHECK_MS = 250;
+/**
+ * The "I'm still with you" line (owner, 22 Dec 2026): `shadow` (the default) only logs when it would play,
+ * `on` plays it, `off` does not judge. Turn it on once the logs show it would rarely speak needlessly.
+ */
+export function holdLinesMode(): 'off' | 'shadow' | 'on' {
+  const raw = process.env.LOCAL_VOICE_HOLD_LINES?.trim().toLowerCase();
+  if (raw === 'on' || raw === '1' || raw === 'true') return 'on';
+  if (raw === 'off' || raw === '0' || raw === 'false') return 'off';
+  return 'shadow';
+}
+/** The caller's silence, from their last word, before it is even asked whether they need a word (LOCAL_VOICE_HOLD_AFTER_MS, 1000–15000). */
+export const HOLD_AFTER_MS = 3_000;
 export function holdAfterMs(): number {
-  const raw = process.env.LOCAL_VOICE_HOLD_AFTER_MS?.trim();
-  if (!raw) return 0;
-  const n = Number(raw);
-  return Number.isFinite(n) && n >= 0 && n <= 15_000 ? Math.round(n) : 0;
+  const n = Number(process.env.LOCAL_VOICE_HOLD_AFTER_MS?.trim() || NaN);
+  return Number.isFinite(n) && n >= 1_000 && n <= 15_000 ? Math.round(n) : HOLD_AFTER_MS;
 }
 
 /**
