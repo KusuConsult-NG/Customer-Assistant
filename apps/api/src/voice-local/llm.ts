@@ -92,11 +92,27 @@ export function voiceReasoningEffort(): 'low' | 'medium' | 'high' {
  */
 export const RESPONSES_MAX_OUTPUT_TOKENS = 1000;
 
+/** Where the script stops being the same for every caller, and this call's own details begin (call-setup callSystemPrompt). */
+export const PER_CALL_HEADING = '\n\n## This call\n';
+
+/**
+ * The script with a cache marker after its shared part. gpt-5.6 and later reuse only a beginning that ends at a marked
+ * point (OpenAI's prompt caching guide, read 22 Dec 2026); unmarked, the whole script was written again for every caller.
+ */
+function withCacheMarker(content: string): unknown {
+  const at = content.indexOf(PER_CALL_HEADING);
+  if (at < 0) return content;
+  return [
+    { type: 'input_text', text: content.slice(0, at), prompt_cache_breakpoint: { mode: 'explicit' } },
+    { type: 'input_text', text: content.slice(at) },
+  ];
+}
+
 /**
  * The call history as Responses API input. The script (the first system
- * message) goes first as a developer message, so the long fixed beginning —
- * script, then the tools, which the API places before input — is the same on
- * every request of every call and is served from the prompt cache. Assistant
+ * message) goes first as a developer message, marked where its shared part ends
+ * (withCacheMarker), so the tools and that part are written to the prompt cache
+ * once and served from it to every call. Assistant
  * tool calls become `function_call` items (with any reasoning items the model
  * produced before them, echoed back as the API asks when store is false), and
  * tool results become `function_call_output` items with the same call_id.
@@ -105,7 +121,7 @@ export function toResponsesInput(messages: ChatMessage[]): unknown[] {
   const out: unknown[] = [];
   const called = new Set<string>();
   for (const m of withoutEmptyReplies(messages)) {
-    if (m.role === 'system') out.push({ role: 'developer', content: m.content });
+    if (m.role === 'system') out.push({ role: 'developer', content: withCacheMarker(m.content) });
     else if (m.role === 'user') out.push({ role: 'user', content: m.content });
     else if (m.role === 'assistant') {
       const text = typeof m.content === 'string' ? m.content.trim() : '';

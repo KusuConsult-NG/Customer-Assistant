@@ -9,6 +9,7 @@ import {
   type TeamPersona,
 } from '../agent-tools/agent-tool-catalog';
 import { FIELD_LABELS, WELCOME_DEFAULT } from '../agent-tools/caller-profile';
+import { PER_CALL_HEADING } from './llm';
 import { sayWithSaveOn } from './voice-tools';
 
 /**
@@ -211,12 +212,10 @@ export function callSystemPrompt(
         ? `\nThis returning caller's saved preferred language is Nigerian Pidgin. Reply ONLY in Nigerian Pidgin from the start of this call unless they ask to switch languages.`
         : '';
   return (
+    // The same for every caller of the same kind, then what is this call's own: the shared part is written to the
+    // provider's cache once (llm.ts PER_CALL_HEADING), so nothing about the caller or the clock may come before it.
     template +
-    `\n\n## This call\n\nThe {{placeholders}} above stand for these values on this call. Always say the value; never say a placeholder or its braces aloud.\n` +
-    used.map((k) => `- {{${k}}} = ${vars[k] ? JSON.stringify(vars[k]) : '(none)'}`).join('\n') +
-    `\n\nIt is now ${now.toLocaleString('en-GB', { timeZone: org.timezone || 'Africa/Lagos', dateStyle: 'full', timeStyle: 'short' })} at the agency.` +
-    ` Caller status: ${vars.sip_callerstatus || 'unknown'}.` +
-    savedNote +
+    `\n\n## On this line\n` +
     `\n${CALLER_GENDER_RULE}` +
     `\nYou are speaking on a telephone line. Sound like a warm, natural Nigerian colleague in a free-flowing conversation — NEVER like a robot or newsreader. Keep each turn short: usually one or two sentences and ONE question, then stop and let the caller answer. Longer turns only for the PHASE 6 summary, a reference number, and details the caller asked for (three items at a time, then ask whether to continue). Never use lists, headings, or symbols.` +
     `\nNEVER say filler phrases like "let me check", "wait a second", "one moment", or "hold on" — this overrides any such expression suggested by the agency's text above. Call any tool silently and answer directly. When calling search-knowledge, output NO spoken preamble before the tool call — never say "Thank you for your question" or any introductory sentence before searching; wait for the search result and speak the answer directly. Never repeat "How may I assist you today?" or repeat a location confirmation question you already asked.` +
@@ -235,7 +234,13 @@ export function callSystemPrompt(
     `\nPhone audio can mishear Nigerian names or places (for example hearing "Plateau State" as "Black Estate"). If a phrase sounds garbled or unfamiliar to Plateau State, NEVER repeat it back as fact and NEVER put it in quotation marks to say you have no information about it (never say 'I do not have information on "Pampa"' or 'about "Victor"') — instead, politely ask the caller to repeat or spell what they said.` +
     `\nIf you did not understand what the caller said, say so and ask them to repeat it. Never guess what they meant, and never suggest a topic, office or person they did not mention (1 Dec 2026: a caller's ward, misheard as two unclear words, was answered with a question about an office the caller never mentioned).` +
     `\nWhen a caller spells a word letter by letter, use exactly their spelling.` +
-    `\nKeep replies short in Hausa and Pidgin exactly as in English: one or two sentences and one question. Asked what you are, answer in at most two short sentences.`
+    `\nKeep replies short in Hausa and Pidgin exactly as in English: one or two sentences and one question. Asked what you are, answer in at most two short sentences.` +
+    PER_CALL_HEADING +
+    `\nThe {{placeholders}} above stand for these values on this call. Always say the value; never say a placeholder or its braces aloud.\n` +
+    used.map((k) => `- {{${k}}} = ${vars[k] ? JSON.stringify(vars[k]) : '(none)'}`).join('\n') +
+    `\n\nIt is now ${now.toLocaleString('en-GB', { timeZone: org.timezone || 'Africa/Lagos', dateStyle: 'full', timeStyle: 'short' })} at the agency.` +
+    ` Caller status: ${vars.sip_callerstatus || 'unknown'}.` +
+    savedNote
   );
 }
 

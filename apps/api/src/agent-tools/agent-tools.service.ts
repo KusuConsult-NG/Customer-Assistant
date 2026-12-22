@@ -35,7 +35,7 @@ import { AgentKeyGuard } from './agent-key.guard';
 import { caseClassFor } from './call-report';
 import { checkedGender, genderFrom } from '../voice-local/voice-gender';
 import { callReferenceText } from '../common/call-case-link';
-import { nameLooksWrong } from './plateau-vocabulary';
+import { FILLER_INPUT, heardPlace, nameLooksWrong } from './plateau-vocabulary';
 import {
   CALLER_VARIABLE_DEFAULTS,
   WHERE_CALLING_FROM,
@@ -776,8 +776,6 @@ export class AgentToolsService implements OnModuleInit, OnModuleDestroy {
     try {
       const phone = (body?.phoneNumber || '').trim();
       const rawName = (body?.fullName || '').trim();
-      const FILLER_INPUT =
-        /^(?:yeah|yes|yep|yup|no|nope|ok|okay|alright|hello|hi|hey|what|huh|go ahead|go on|english|nothing|none|\d+)(?:[\s?!.,]+(?:yeah|yes|yep|no|ok|okay|what|go ahead|go on|\d+))*[?!.,\s]*$/i;
       if (rawName && FILLER_INPUT.test(rawName)) {
         return {
           ok: false,
@@ -794,6 +792,9 @@ export class AgentToolsService implements OnModuleInit, OnModuleDestroy {
       // misheard name in the call review. A name that looks wrong is marked for that check, and is not said in
       // the next call's welcome until a person has checked it (19 Dec 2026: "Yusuf Domshak" heard as "Jos South").
       const nameNeedsCheck = rawName ? nameLooksWrong(rawName) : false;
+      // "Jaws" is Jos misheard; the word as heard stays in the call's transcript.
+      if (body?.community) body = { ...body, community: heardPlace(body.community) };
+      if (body?.lga) body = { ...body, lga: heardPlace(body.lga) };
       const rawCommunity = (body?.community || '').trim();
       if (rawCommunity && FILLER_INPUT.test(rawCommunity)) {
         return {

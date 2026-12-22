@@ -447,6 +447,36 @@ export const BARGE_IN_LOUD_WINDOW_MS = 1_000;
  */
 export const STOP_WORD = /^(stop|wait|no|sorry|hello|excuse me|hold on|one second|one minute)[.!?,]*$/i;
 
+/** LOCAL_VOICE_READY_REPLIES=off gives every turn to the model again. */
+function readyRepliesOn(): boolean {
+  return !/^(0|off|false|no)$/i.test(process.env.LOCAL_VOICE_READY_REPLIES?.trim() ?? '');
+}
+
+/**
+ * The reply to a turn that has only one right answer, given without the model (owner, 22 Dec 2026: spend less on
+ * OpenAI). It plays from disk at once and saves a request of about 13,000 tokens. The whole turn must be one of
+ * these; with anything more in it, null, and the model answers.
+ */
+export function readyReply(said: string, agentWords: string): { kind: 'place_confirmed' | 'can_hear'; text: string } | null {
+  const plain = (t: string) => t.toLowerCase().replace(/[^\p{L}\p{N}']+/gu, ' ').trim();
+  const words = plain(said);
+  const lastSentence = clipSentences(agentWords).pop() ?? '';
+  const place = /^are you still calling from (.+)\?$/i.exec(lastSentence)?.[1];
+  if (place) {
+    const rest = words.replace(/^(?:(?:yes|yeah|yep|yup|correct|that's right|that is right)(?: |$))+/, '');
+    const tail = rest.replace(/ ?\b(?:please|sir|ma|thank you)$/, '').trim();
+    const still = /^(?:still|(?:i am|i'm)(?: still)?(?: (?:there|here))?)?$/.test(tail);
+    const named = /^(?:(?:i am|i'm) )?(?:still )?(?:calling )?(?:in|from|at) (.+)$/.exec(tail)?.[1];
+    if (rest !== words && (still || named === plain(place))) {
+      return { kind: 'place_confirmed', text: 'Thank you for confirming that. Now, how may the Plateau State Government assist you today?' };
+    }
+  }
+  if (/^(?:hello )*(?:(?:can you|do you|are you) hear(?:ing)? me(?: now| clearly| well)?|are you (?:still )?there)$/.test(words)) {
+    return { kind: 'can_hear', text: `Yes, I can hear you clearly. ${lastSentence.endsWith('?') ? lastSentence : 'Please go ahead.'}` };
+  }
+  return null;
+}
+
 /**
  * All they said is that they are there ("Okay.", "Hello?"). While a reply is being made and none of it has been
  * heard, it changes nothing: the reply answers it. Thrown away and made again, the caller waited about 11 s
@@ -1326,6 +1356,13 @@ export class VoiceSession {
     this.turnAudio = [];
     this.transcript.push({ role: 'user', message: said, atSecs: this.secs() });
     if (this.maybeHandleMidCallLanguageSwitch(said)) return;
+    const ready = this.activeLanguage === 'en' && readyRepliesOn() ? readyReply(said, this.lastAgentWords()) : null;
+    if (ready) {
+      this.messages.push({ role: 'user', content: said });
+      this.deps.log('voice_local_ready_reply', { kind: ready.kind });
+      void this.speakFixed(ready.text);
+      return;
+    }
     this.messages.push({ role: 'user', content: said });
     this.turnUserMessage = this.messages.length - 1;
     this.turnUserTranscript = this.transcript.length - 1;
@@ -1797,6 +1834,12 @@ export class VoiceSession {
   private nameStillNeeded(): boolean {
     const declined = /\b(rather not|don'?t want to (?:give|say)|no name|prefer not|i no (?:wan|go) (?:give|talk))\b/i.test(callerWordsInCall(this.messages));
     return !this.setup.nameOnFile && !this.nameSaved && !declined;
+  }
+
+  /** What the agent last said to the caller. */
+  private lastAgentWords(): string {
+    const last = [...this.messages].reverse().find((m) => m.role === 'assistant' && typeof m.content === 'string' && m.content.trim());
+    return last ? String(last.content) : this.setup.opening;
   }
 
   /** A fixed line in the call's language, recorded in the history and the call record; `thenEnd` ends the call after it. */

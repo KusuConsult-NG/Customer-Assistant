@@ -32,7 +32,8 @@
  * at once and both would pass the check.
  */
 import { Injectable } from '@nestjs/common';
-import { prisma, normalizePhoneNumber, phoneNumberVariants, openUploadUrl, ensureContactForPhone, isPlaceholderContactName } from '@ace/database';
+import { prisma, normalizePhoneNumber, phoneNumberVariants, openUploadUrl, ensureContactForPhone } from '@ace/database';
+import { missingDetails } from './caller-profile';
 import { CALL_RECORDED_EVENT, callRecordedBody, callReferenceText } from '../common/call-case-link';
 import { elevenLabsRecordingRef, isErasedCall } from '../common/call-recording';
 import { ChannelType, MessageSender } from '@ace/database';
@@ -791,10 +792,9 @@ export class ElevenLabsWebhookService {
             for (const tc of turn?.tool_calls ?? []) {
               if (tc?.tool_name?.endsWith('update-caller-profile') && tc.params_as_json) {
                 const parsed = JSON.parse(tc.params_as_json);
-                if (parsed.fullName?.trim() && !isPlaceholderContactName(parsed.fullName.trim())) {
-                  profileUpdates.fullName = parsed.fullName.trim();
-                }
-                if (parsed.lga?.trim()) profileUpdates.city = parsed.lga.trim();
+                const { nameNeedsCheck, ...missing } = missingDetails(contact, parsed);
+                Object.assign(profileUpdates, missing);
+                if (nameNeedsCheck !== undefined) metaUpdates.nameNeedsCheck = nameNeedsCheck;
                 if (parsed.homeAddress?.trim()) profileUpdates.address = parsed.homeAddress.trim();
                 if (parsed.preferredLanguage?.trim()) profileUpdates.preferredLanguage = parsed.preferredLanguage.trim();
                 if (parsed.occupation?.trim()) metaUpdates.occupation = parsed.occupation.trim();

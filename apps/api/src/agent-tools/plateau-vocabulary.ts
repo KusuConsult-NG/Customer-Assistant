@@ -107,6 +107,20 @@ export function placeNotName(name: string): string | null {
   return phrase ? phrase[1] : null;
 }
 
+/** A word that only keeps the talk going ("Yeah", "Okay", "6"), heard where a name or a place was asked for. */
+export const FILLER_INPUT =
+  /^(?:yeah|yes|yep|yup|no|nope|ok|okay|alright|hello|hi|hey|what|huh|go ahead|go on|english|nothing|none|\d+)(?:[\s?!.,]+(?:yeah|yes|yep|no|ok|okay|what|go ahead|go on|\d+))*[?!.,\s]*$/i;
+
+/**
+ * "Jos" as phone recognition writes it: "Jaws", "Joe's", "Joss" (22 Dec 2026: saved so, a caller was asked "Are you
+ * still calling from Jaws?"). None of them is a place in Plateau State. Only the whole answer, alone or with
+ * North, South or East; any other place is kept as heard, for staff to check (owner, 20 Dec 2026).
+ */
+export function heardPlace(place: string): string {
+  const m = /^(?:jaws|joe's|joes|joss)(?:\s+(north|south|east))?$/i.exec(place.trim().replace(/[.,!?]+$/, '').replace(/’/g, "'"));
+  return m ? `Jos${m[1] ? ` ${m[1][0].toUpperCase()}${m[1].slice(1).toLowerCase()}` : ''}` : place;
+}
+
 /**
  * A saved name that a person should check before the line says it (owner, 20 Dec 2026: names are saved as
  * heard, never read back, and corrected by staff in the call review): a place (placeNotName), or one word.

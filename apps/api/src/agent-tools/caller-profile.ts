@@ -22,6 +22,7 @@
  * our placeholders (`Caller (···1234)`) is a NEW caller, however many calls it
  * has, and is asked again (politely, and again free to decline).
  */
+import { FILLER_INPUT, heardPlace, nameLooksWrong } from './plateau-vocabulary';
 import { isAgencyOwnNumber, isPlaceholderContactName, normalizePhoneNumber } from '@ace/database';
 
 /**
@@ -122,7 +123,7 @@ export function profileOf(contact: ContactProfileFields | null): CallerProfile {
     // citizen's area reads that column.
     lga: present(contact?.city),
     ward: present(m.ward),
-    community: present(m.community),
+    community: heardPlace(present(m.community) ?? '') || null,
   };
   const followUp = present(m.alternativePhone) ?? (m.phoneConfirmedForFollowUp === false ? null : 'calling number');
   // Only two things are asked (owner, 20 Dec 2026): the name, and where they are calling from, as one
@@ -137,6 +138,20 @@ export function profileOf(contact: ContactProfileFields | null): CallerProfile {
   // declined their name and gave their location is not asked for it twice.
   if (!name) return { status: 'new', name: null, missing, values, followUp, nameUnchecked };
   return { status: missing.length === 0 ? 'returning' : 'partial', name, missing, values, followUp, nameUnchecked };
+}
+
+/** From the record of a finished call: a name or LGA still missing from the caller's record. Never replaces one that is there. */
+export function missingDetails(
+  contact: { fullName?: string | null; city?: string | null },
+  said: { fullName?: string; lga?: string },
+): { fullName?: string; city?: string; nameNeedsCheck?: boolean } {
+  const name = said.fullName?.trim() ?? '';
+  const lga = heardPlace(said.lga?.trim() ?? '');
+  const real = (v: string) => !!v && !FILLER_INPUT.test(v);
+  return {
+    ...(real(name) && !isPlaceholderContactName(name) && isPlaceholderContactName(contact.fullName) ? { fullName: name, nameNeedsCheck: nameLooksWrong(name) } : {}),
+    ...(real(lga) && !contact.city?.trim() ? { city: lga } : {}),
+  };
 }
 
 /** Whether any part of where they are calling from is on file. */
