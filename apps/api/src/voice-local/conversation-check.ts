@@ -170,7 +170,7 @@ function addCheckUsage(u: LlmUsage): void {
 }
 
 /** What the model said, without the line's own fixed lines (follow-ups, check-ins), which are in the call's language. */
-const LINE_OWN = [...Object.values(FOLLOW_UP_LINES.name), ...Object.values(MORE_LINES).flat(), ...Object.values(CHECK_IN_LINES), ...Object.values(REPEAT_LINES), BEFORE_YOU_GO_LINES.en!, BEFORE_YOU_GO_LINES.pcm!];
+const LINE_OWN = [...Object.values(FOLLOW_UP_LINES.name), ...Object.values(MORE_LINES).flat(), ...Object.values(CHECK_IN_LINES), ...Object.values(REPEAT_LINES), ...Object.values(BEFORE_YOU_GO_LINES)];
 export function modelWords(text: string): string {
   return LINE_OWN.reduce((t, line) => t.split(line).join(' '), text).trim();
 }

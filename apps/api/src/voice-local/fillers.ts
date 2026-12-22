@@ -92,14 +92,15 @@ export function nextMoreLine(lang: 'en' | 'ha' | 'pcm', said: readonly string[])
 
 /**
  * Said by the line, once a call, when a caller is leaving and the report being taken is not registered (22 Dec
- * 2026). Fixed, because the model told to do this still said goodbye in 4 of 20 test calls. No Hausa line until
- * the owner approves one by ear: there the model is told instead.
+ * 2026). Fixed, because the model told to do this still said goodbye in 4 of 20 test calls. The
+ * Hausa line was chosen by the owner by ear (22 Dec 2026): short sentences, and "Shin" so that it is heard as a
+ * question; it suits a man or a woman.
  */
-export const BEFORE_YOU_GO_LINES: Record<'en' | 'pcm' | 'ha', string | null> = {
+export const BEFORE_YOU_GO_LINES = {
   en: 'Before you go, your report is not registered yet. Shall I register it now?',
   pcm: 'Before you go, I never register your report. Make I register am now?',
-  ha: null,
-};
+  ha: 'Dan jira kadan. Ba mu gama da rahoton ba tukuna. Shin mu gama shi yanzu?',
+} as const;
 
 /**
  * Added by the line when the caller's words could not be understood (a garbled fragment such as "What's she?")

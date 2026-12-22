@@ -1804,18 +1804,14 @@ export class VoiceSession {
         const unregistered = leaving && reportUnregistered(this.messages);
         if (unregistered && !this.endCallHeld && !refusesTheReport(words)) {
           this.deps.log('voice_local_goodbye_report_open', { language: this.activeLanguage });
-          const line = BEFORE_YOU_GO_LINES[this.activeLanguage];
-          if (line) {
-            // Asked once: a caller who says no to it is let go.
-            this.endCallHeld = true;
-            if (this.ackTimer) {
-              clearTimeout(this.ackTimer);
-              this.ackTimer = null;
-            }
-            await this.speakFixed(line);
-            return;
+          // Asked once: a caller who says no to it is let go.
+          this.endCallHeld = true;
+          if (this.ackTimer) {
+            clearTimeout(this.ackTimer);
+            this.ackTimer = null;
           }
-          this.messages.push({ role: 'user', content: LEAVING_WITH_REPORT_NOTE });
+          await this.speakFixed(BEFORE_YOU_GO_LINES[this.activeLanguage]);
+          return;
         }
         if (leaving && !unregistered) {
           if (this.ackTimer) {
@@ -3449,6 +3445,25 @@ export function callerIsLeaving(callerWords: string, agentWordsBefore: string): 
 /** What the agent only says while taking a report (Phases 3 and 6 of the script). */
 const TAKING_A_REPORT =
   /\b(?:previously\s+(?:been\s+)?reported|reported\s+(?:before|previously)|(?:in|to|for)\s+(?:your|the|this)\s+(?:report|complaint)|(?:accurate|correct)\s+summary|summary\s+(?:is\s+)?(?:accurate|correct)|summary\s+of\s+your\s+(?:report|complaint))\b/i;
+/** The same in Hausa and Pidgin, on text with the hooked letters made plain (real-model calls, 22 Dec 2026). */
+const TAKING_A_REPORT_HA_PCM = [
+  /\bkai\s+(?:wa\s+)?rahoto\w*[^.?!]{0,80}\b(?:ofishi\w*|hukuma\w*)/,
+  /\b(?:ofishi\w*|hukuma\w*)[^.?!]{0,40}\bkai\s+(?:wa\s+)?rahoto/,
+  /\btaba\s+kai\s+(?:wa\s+)?rahoto[^.!]*\?/,
+  /\b(?:hada|saka|kara|sa)\s+(?:shi\s+)?(?:da|a|cikin|a\s+cikin)\s+rahoto/,
+  /\btakaita\s+rahoto/,
+  /\brahoto\w*[^?]{0,400}\b(?:bayani\w*|rahoto\w*)\s[^.?!]{0,20}\bdaidai\b[^.!]*\?/,
+  /\brahoto\w*\s+daidai\b[^.!]*\?/,
+  /\b(?:don|you|una)\s+(?:report|tell)\b[^.?!]{0,80}\b(?:before|government\s+office)\b/,
+  /\bwetin\s+(?:you|una)\s+(?:don\s+)?report\b/,
+];
+function takingAReport(said: string): boolean {
+  const plain = plainHausa(said);
+  return TAKING_A_REPORT.test(said) || TAKING_A_REPORT_HA_PCM.some((p) => p.test(plain));
+}
+function plainHausa(text: string): string {
+  return text.toLowerCase().replace(/[’`]/g, "'").replace(/[ɓḅ]/g, 'b').replace(/[ƙḳ]/g, 'k').replace(/[ɗḍ]/g, 'd');
+}
 /** The tools that leave the caller's matter on record. */
 const RECORDS_THE_MATTER = new Set(['create-ticket', 'request-callback']);
 
@@ -3463,19 +3478,18 @@ export function reportUnregistered(messages: ChatMessage[]): boolean {
     if (m.role === 'tool' && /^\s*\{\s*"ok"\s*:\s*false/.test(String(m.content ?? ''))) failed.add(m.tool_call_id);
     if (m.role !== 'assistant') continue;
     if ((m.tool_calls ?? []).some((c: ToolCall) => RECORDS_THE_MATTER.has(c.function.name) && !failed.has(c.id))) return false;
-    if (typeof m.content === 'string' && TAKING_A_REPORT.test(m.content)) return true;
+    if (typeof m.content === 'string' && takingAReport(m.content)) return true;
   }
   return false;
 }
 
 /** The caller does not want the report made: nothing holds them ("No, forget it, please do not register anything."). */
 export function refusesTheReport(callerWords: string): boolean {
-  return /\b(?:forget\s+(?:it|about|am)|leave\s+(?:it|am)|never\s*mind|cancel|no\s+need|changed\s+my\s+mind|(?:don'?t|do\s+not|no)\s+(?:want|wan|register|report|record|bother|worry))\b/i.test(callerWords.replace(/[’`]/g, "'"));
+  const words = plainHausa(callerWords);
+  if (/\b(?:a\s+bar\s+shi|bar\s+shi|(?:kar|kada)\s+(?:a|ka|ki|ku)\s+(?:rubuta|yi|kai)|na\s+fasa|ba\s+na\s+so)\b/.test(words)) return true;
+  return /\b(?:forget\s+(?:it|about|am)|leave\s+(?:it|am)|never\s*mind|cancel|no\s+need|changed\s+my\s+mind|(?:don'?t|do\s+not|no)\s+(?:want|wan|register|report|record|bother|worry))\b/i.test(words);
 }
 
-/** Told to the model just after the words of a caller who is leaving with their report not registered (never heard). */
-const LEAVING_WITH_REPORT_NOTE =
-  '[Note from the system, not the caller: the caller is about to go and the report you were taking is not registered. Do not say goodbye yet. In one short reply, thank them, read the summary back and ask "Is this summary accurate?". Only if they clearly do not want it registered, say goodbye and call end_call.]';
 /** Told to the model, once a call, when it ends the call on a report that is not registered. */
 const REPORT_NOT_REGISTERED_RESULT = {
   ok: false,
