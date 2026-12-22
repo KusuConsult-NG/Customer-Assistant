@@ -28,8 +28,7 @@ export const QUEUE_TEXTS = {
   still: 'Thank you for holding. You are still in the queue, and you will be answered as soon as a line is free.',
   callback:
     'We are sorry, all our lines are still busy. ' +
-    // Owner, 22 Dec 2026: noted, never promised, while callbacks are booked but not placed.
-    'We have noted the number you are calling from for a call back. ' +
+    'We have noted the number you are calling from, and we will call you back within 48 hours. ' +
     'Thank you for calling. Goodbye.',
   later: 'We are sorry, all our lines are still busy. Please call again in a few minutes. Thank you for calling. Goodbye.',
 } as const;

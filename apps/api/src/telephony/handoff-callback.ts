@@ -36,7 +36,7 @@ import {
   callbackReference,
   nextServiceTime,
   outboundContactHoursFrom,
-  OPEN_CALLBACK_STATUSES, newReference, NO_TIME_PROMISED, withCitizenCallbackLock } from '@ace/database';
+  OPEN_CALLBACK_STATUSES, newReference, NO_TIME_PROMISED, WITHIN_48_HOURS, callbackDueAt, withCitizenCallbackLock } from '@ace/database';
 
 /** Leads the reason of any callback raised by an emergency, so the queue reads it first. */
 export const EMERGENCY_PREFIX = 'EMERGENCY REPORTED — check the caller is safe and that 112 was called. ';
@@ -49,6 +49,8 @@ export type HandoffCallbackResult =
       dueAt: Date;
       /** The citizen already had an open request; it was reused, not duplicated. */
       existing: boolean;
+      /** An emergency: a person acts on it at once, so no 48 hours is mentioned. */
+      urgent?: boolean;
     }
   /**
    * No number to ring back. A callback queued against a withheld number is a
@@ -111,6 +113,7 @@ export async function queueHandoffCallback(params: {
             where: { id: open.id },
             data: {
               dueAt: now,
+              promisedText: NO_TIME_PROMISED, // for a person, never the automatic call
               reason: open.reason.startsWith(EMERGENCY_PREFIX) ? open.reason : EMERGENCY_PREFIX + open.reason,
             },
           });
@@ -124,12 +127,10 @@ export async function queueHandoffCallback(params: {
         };
       }
 
-      // Due the next moment the agency takes outbound calls. A promise made at
-      // 22:00 is due at opening time, not at 22:00 — the queue then shows it as
-      // waiting for the office rather than as already overdue.
+      // Due within 48 hours, inside the agency's contact hours (callbackDueAt).
       // An emergency is not held for opening time: it is due now and shows as
       // overdue until somebody acts, which is exactly what it should look like.
-      const dueAt = params.urgent ? now : nextServiceTime(now, hours);
+      const dueAt = params.urgent ? now : callbackDueAt(hours, now);
 
       const record = await tx.callbackRequest.create({
         data: {
@@ -141,7 +142,8 @@ export async function queueHandoffCallback(params: {
             (params.urgent ? EMERGENCY_PREFIX : '') +
             `Asked on a phone call to speak to a person. What they said: ` +
             `"${params.lastUtterance.trim().slice(0, 800)}"`,
-          promisedText: NO_TIME_PROMISED,
+          // An emergency is for a person, at once: never the automatic call.
+          promisedText: params.urgent ? NO_TIME_PROMISED : WITHIN_48_HOURS,
           dueAt,
         },
         // `reference` too: with `id` alone, callbackReference() fell back to the
@@ -155,6 +157,7 @@ export async function queueHandoffCallback(params: {
         reference: callbackReference(record),
         dueAt,
         existing: false,
+        urgent: params.urgent === true,
       };
     });
   } catch (err) {
@@ -167,9 +170,8 @@ export async function queueHandoffCallback(params: {
  * What the caller hears — chosen from what actually happened, never from what
  * was intended.
  *
- * The request is NOTED; no call and no time is promised (owner, 22 Dec 2026:
- * callbacks are booked but not placed until the owner changes the rule). It
- * never says the call is being put through, because it is not.
+ * The call back is promised within 48 hours (owner, 22 Dec 2026), except in an
+ * emergency, which a person must act on at once. It never says the call is being put through, because it is not.
  */
 export function handoffCallbackPromise(result: HandoffCallbackResult): string {
   switch (result.kind) {
@@ -179,7 +181,8 @@ export function handoffCallbackPromise(result: HandoffCallbackResult): string {
       const ref = spokenReference(result.reference);
       return result.existing
         ? `Your request for a call back is already noted, reference ${ref}. I have not made a second one.`
-        : `I have noted your request for a call back on this number. Your reference is ${ref}.`;
+        : `I have noted your request for a call back on this number. Your reference is ${ref}.` +
+            (result.urgent ? '' : ' We will call you back within 48 hours.');
     }
     case 'withheld':
       return (

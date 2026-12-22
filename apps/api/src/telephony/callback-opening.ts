@@ -16,6 +16,10 @@
 
 import { spokenReference } from '../agent-tools/spoken-replies';
 
+/** Why a caller the busy line turned away is rung: there is no update to give, only the help they rang for. */
+export const QUEUE_CALLBACK_REASON =
+  'Called the contact centre while every line was busy and could not be answered in time. Please call back and ask how we can help.';
+
 /** The citizen's words can be long; the opening names the matter, it does not repeat it. */
 const MAX_REASON_CHARS = 140;
 
@@ -51,32 +55,30 @@ export function callbackOpening(input: CallbackOpeningInput): string {
   const reason = (input.reason ?? '').replace(/\s+/g, ' ').trim();
   const update = (input.update ?? '').trim();
 
-  // Owner rule (2 Dec 2026): when a callback is due and there is no update yet
-  // (or no details on why the callback was promised), apologize honestly and
-  // ask whether the caller still wants a callback rescheduled — and if yes,
-  // ask them to choose a convenient day and time.
-  if (!update) {
-    if (!reason) {
-      return [
-        who,
-        `This is the virtual assistant calling from the ${input.agencyName},`,
-        `regarding your scheduled callback, reference ${ref}.`,
-        'I apologize — we do not have an update or the full details of your earlier request on file yet.',
-        'Would you still like us to reschedule your callback, and if yes, what day and time would be most convenient for you?',
-      ].join(' ');
-    }
+  if (!update && reason === QUEUE_CALLBACK_REASON) {
     return [
       who,
-      `This is the virtual assistant calling from the ${input.agencyName},`,
-      `about your request, reference ${ref}, concerning ${shorten(reason, MAX_REASON_CHARS).replace(/[.!?]+$/, '')}.`,
-      'I apologize — we do not have an update on your request yet.',
-      'Would you still like us to reschedule your callback, and if yes, what day and time would be most convenient for you?',
+      `This is the virtual assistant calling from the ${input.agencyName}.`,
+      'You called us and all our lines were busy. We are sorry that we could not answer you.',
+      'How may I help you today?',
     ].join(' ');
   }
 
   const about = reason
     ? `about your request, reference ${ref}, concerning ${shorten(reason, MAX_REASON_CHARS).replace(/[.!?]+$/, '')}.`
     : `about your scheduled callback, reference ${ref}.`;
+  // Owner, 22 Dec 2026: with no update yet, apologise that the information is not available and say we will call again
+  // within the next 48 hours (the dispatcher books that call when this one is answered).
+  if (!update) {
+    return [
+      who,
+      `This is the virtual assistant calling from the ${input.agencyName},`,
+      about,
+      'I am sorry, the information you asked for is not available yet.',
+      'We will call you again within the next 48 hours.',
+      'Is there anything you would like to add to your request?',
+    ].join(' ');
+  }
   return [
     who,
     `This is the virtual assistant calling from the ${input.agencyName},`,

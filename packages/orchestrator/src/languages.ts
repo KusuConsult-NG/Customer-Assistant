@@ -402,7 +402,7 @@ const TEMPLATES: Record<Language, Record<TemplateKey, string>> = {
     callback_summary:
       'Let me read that back:\n\n• Name: {name}\n• Address: {address}\n• About: {reason}\n• When: {when}\n\nShall I book the callback? Reply *yes*, or tell me what to change.',
     callback_confirmed:
-      'I have noted your request for a call back on {number}, reference {ref}. The time you prefer is noted too: {when}. You can reply here any time.',
+      'I have noted your request for a call back on {number}, reference {ref}. We will call you back within 48 hours. The time you prefer is noted too: {when}. You can reply here any time.',
     callback_already_open:
       'Your request for a call back is already noted, reference {ref}. I have not booked a second one. You can reply here any time.',
     which_one_ask:
@@ -543,7 +543,7 @@ const TEMPLATES: Record<Language, Record<TemplateKey, string>> = {
     callback_summary:
       'Make I read am back:\n\n• Name: {name}\n• Address: {address}\n• About: {reason}\n• When: {when}\n\nMake I book the callback? Reply *yes*, abi tell me wetin I go change.',
     callback_confirmed:
-      'I don note say you want callback for {number}, reference {ref}. I don note the time wey you prefer too: {when}. You fit reply here any time.',
+      'I don note say you want callback for {number}, reference {ref}. We go call you back within 48 hours. I don note the time wey you prefer too: {when}. You fit reply here any time.',
     callback_already_open:
       'I don already note your callback request, reference {ref}. I no book another one. You fit reply here any time.',
     which_one_ask:
@@ -682,7 +682,7 @@ const TEMPLATES: Record<Language, Record<TemplateKey, string>> = {
     callback_summary:
       'Bari in sake karanta maka:\n\n• Suna: {name}\n• Adireshi: {address}\n• A kan: {reason}\n• Lokaci: {when}\n\nIn yi rijistar kiran? Ka amsa *yes*, ko ka gaya mini abin da zan canza.',
     callback_confirmed:
-      'Na rubuta bukatarka ta a kira ka a {number}, lambar tabbatarwa {ref}. Na kuma rubuta lokacin da ka fi so: {when}. Ka iya amsa a nan kowane lokaci.',
+      'Na rubuta bukatarka ta a kira ka a {number}, lambar tabbatarwa {ref}. Za mu kira ka cikin awa 48. Na kuma rubuta lokacin da ka fi so: {when}. Ka iya amsa a nan kowane lokaci.',
     callback_already_open:
       'An riga an rubuta bukatarka ta a kira ka, lambar tabbatarwa {ref}. Ban yi na biyu ba. Ka iya amsa a nan kowane lokaci.',
     which_one_ask:
@@ -821,7 +821,7 @@ const TEMPLATES: Record<Language, Record<TemplateKey, string>> = {
     callback_summary:
       'Ka m gụghachi ya:\n\n• Aha: {name}\n• Adreesị: {address}\n• Maka: {reason}\n• Mgbe: {when}\n\nKa m debanye oku ahụ? Zaa *yes*, ma ọ bụ gwa m ihe m ga-agbanwe.',
     callback_confirmed:
-      'Edeela m arịrịọ gị ka a kpọọ gị na {number}, nnyocha {ref}. Edekwara m oge ka mma gị: {when}. Ị nwere ike ịzaghachi ebe a oge ọ bụla.',
+      'Edeela m arịrịọ gị ka a kpọọ gị na {number}, nnyocha {ref}. Anyị ga-akpọghachi gị n\'ime awa 48. Edekwara m oge ka mma gị: {when}. Ị nwere ike ịzaghachi ebe a oge ọ bụla.',
     callback_already_open:
       'Edeelarị arịrịọ gị ka a kpọọ gị, nnyocha {ref}. Edebanyeghị m nke abụọ. Ị nwere ike ịzaghachi ebe a oge ọ bụla.',
     which_one_ask:
@@ -960,7 +960,7 @@ const TEMPLATES: Record<Language, Record<TemplateKey, string>> = {
     callback_summary:
       'Jẹ́ kí n kà á padà:\n\n• Orúkọ: {name}\n• Àdírẹ́sì: {address}\n• Nípa: {reason}\n• Ìgbà: {when}\n\nKí n ṣètò ìpè náà? Dáhùn *yes*, tàbí sọ ohun tí n óò yí padà.',
     callback_confirmed:
-      'Mo ti ṣàkọsílẹ̀ ìbéèrè rẹ fún ìpè sí {number}, ìtọ́kasí {ref}. Mo tún ti ṣàkọsílẹ̀ ìgbà tí o fẹ́: {when}. O lè dáhùn níbí nígbàkigbà.',
+      'Mo ti ṣàkọsílẹ̀ ìbéèrè rẹ fún ìpè sí {number}, ìtọ́kasí {ref}. A ó pè ọ́ padà láàárín wákàtí 48. Mo tún ti ṣàkọsílẹ̀ ìgbà tí o fẹ́: {when}. O lè dáhùn níbí nígbàkigbà.',
     callback_already_open:
       'A ti ṣàkọsílẹ̀ ìbéèrè rẹ fún ìpè tẹ́lẹ̀, ìtọ́kasí {ref}. N kò ṣètò ìkejì. O lè dáhùn níbí nígbàkigbà.',
     which_one_ask:

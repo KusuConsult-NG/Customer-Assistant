@@ -20,30 +20,13 @@ describe('callbackOpening', () => {
     expect(line).toContain('Do you have any questions about this?');
   });
 
-  it('apologizes and offers to reschedule at a convenient time when no update is ready yet', () => {
-    const line = callbackOpening({
-      ...base,
-      reason: 'details on projects in Qua’an Pan LGA',
-      update: undefined,
-    });
-    expect(line).toContain('concerning details on projects in Qua’an Pan LGA.');
-    expect(line).toContain('I apologize — we do not have an update on your request yet.');
-    expect(line).toContain('reschedule your callback');
-    expect(line).toContain('what day and time would be most convenient for you?');
-    expect(line).not.toContain('Here is the update:');
-  });
-
-  it('apologizes and offers to reschedule when both update and reason are missing', () => {
-    const line = callbackOpening({
-      ...base,
-      reason: '',
-      update: '',
-    });
-    expect(line).toContain('regarding your scheduled callback');
-    expect(line).toContain('I apologize — we do not have an update or the full details of your earlier request on file yet.');
-    expect(line).toContain('reschedule your callback');
-    expect(line).toContain('what day and time would be most convenient for you?');
-    expect(line).not.toContain('concerning');
-    expect(line).not.toContain('Here is the update:');
+  it('apologises and promises another call when no update is ready, with or without a reason', () => {
+    for (const reason of ['details on projects in Qua’an Pan LGA', '']) {
+      const line = callbackOpening({ ...base, reason, update: '' });
+      expect(line).toContain(reason ? 'concerning details on projects in Qua’an Pan LGA.' : 'about your scheduled callback');
+      expect(line).toContain('the information you asked for is not available yet.');
+      expect(line).toContain('We will call you again within the next 48 hours.');
+      expect(line).not.toContain('Here is the update:');
+    }
   });
 });

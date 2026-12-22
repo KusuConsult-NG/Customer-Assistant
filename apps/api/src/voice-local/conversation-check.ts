@@ -170,10 +170,12 @@ function addCheckUsage(u: LlmUsage): void {
   checkUsage.reasoning += u.reasoning ?? 0;
 }
 
-/** Owner, 22 Dec 2026: the caller's day and time are asked for once and saved; when the call will come is never promised. */
+/** Owner, 22 Dec 2026: the call back is promised within 48 hours, nothing sooner; the caller's day and time are asked for once and saved. */
 function callbackTimeProblems(turns: Turn[], saved: RegExp, alreadyGiven = false): string[] {
   const p: string[] = [];
   const asked = turns.flatMap((t) => t.replies).filter((r) => /\b(what|which) (day|time)\b[^?]*\?|\bwhen would\b[^?]*\?/i.test(r)).length;
+  // Their own later day (Friday) is not "within 48 hours": the tool leaves the promise out, as on the line.
+  if (!alreadyGiven && !turns.some((t) => t.replies.some((r) => /\b(?:48|forty[- ]eight) hours\b/i.test(r)))) p.push('did not say the call back is within 48 hours');
   // Twice at most: once more is right when the caller answered with something else.
   if (alreadyGiven ? asked : asked < 1 || asked > 2) p.push(`asked for a day and time ${asked} times`);
   if (!turns.some((t) => t.calls.some((c) => c.name === 'request-callback' && saved.test(String(c.args.preferredTime ?? ''))))) p.push('the day and time that suit the caller were not saved');
@@ -678,7 +680,7 @@ export function scenarios(org: { name: string }): Scenario[] {
         p.push(...callbackTimeProblems(turns, /tomorrow|four|4/i));
         turns.forEach((t, i) => t.replies.forEach((r) => {
           if (asks(r, /\bwhich number\b|\b(this|that|the same) number\b|\bnumber you are calling from\b|\bdifferent number\b/i)) p.push(`turn ${i + 1}: asked which number to call back on: "${r}"`);
-          if (digitsSpoken(r).length >= 7) p.push(`turn ${i + 1}: read a phone number out: "${r}"`);
+          if (digitsSpoken(r.replace(/\b(?:48|forty[- ]eight) hours\b/gi, '')).length >= 7) p.push(`turn ${i + 1}: read a phone number out: "${r}"`);
         }));
         return p;
       },
@@ -882,7 +884,7 @@ function standIn(sc: Scenario, name: string, args: Record<string, any>): unknown
     const when = callbackPreference(args.preferredTime, args.whenMinutes);
     return {
       ok: true,
-      speak: 'I have noted your request for a call back on the number you are calling from. Your reference is 5 2 7 1 9. ' + (when ? `I have also noted that ${when} would suit you.` : ASK_CALLBACK_TIME),
+      speak: 'I have noted your request for a call back on the number you are calling from. Your reference is 5 2 7 1 9. ' + (when ? `I have also noted that ${when} would suit you.` : `We will call you back within 48 hours. ${ASK_CALLBACK_TIME}`),
       data: { reference: '52719', instruction: when ? NO_PROMISE_NOTE : ASK_CALLBACK_TIME_NOTE },
     };
   }

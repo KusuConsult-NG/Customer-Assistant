@@ -268,6 +268,26 @@ export class CallbacksController {
     return { ok: true, reference: await referenceOf(id) };
   }
 
+  /**
+   * News for the citizen, kept on the booking: the next call opens with it, as
+   * soon as the agency may ring. Empty takes a mistaken one back.
+   */
+  @Patch(':id/update-note')
+  @Roles('OWNER', 'ADMIN', 'AGENT')
+  async updateNote(@Req() req: { user: AuthUser }, @Param('id') id: string, @Body() body: { update?: string }) {
+    const update = String(body?.update ?? '').trim().slice(0, 1000);
+    if (update && update.length < MIN_UPDATE_CHARS) {
+      throw new BadRequestException('Say what has changed, for example "Your complaint has been resolved". The assistant tells the citizen this first.');
+    }
+    const hours = await outboundContactHoursFrom(prisma, req.user.organizationId);
+    const updated = await prisma.callbackRequest.updateMany({
+      where: { id, organizationId: req.user.organizationId, status: { in: ['PENDING', 'DUE', 'FAILED'] } },
+      data: update ? { updateNote: update, status: 'PENDING', attempts: 0, dueAt: nextServiceTime(new Date(), hours) } : { updateNote: null },
+    });
+    if (updated.count !== 1) throw new BadRequestException('That callback is being dialled, is already closed, or is not in this agency');
+    return { ok: true, reference: await referenceOf(id) };
+  }
+
   /** Close one off by hand — the officer rang from their own phone. */
   @Patch(':id/complete')
   @Roles('OWNER', 'ADMIN', 'AGENT')

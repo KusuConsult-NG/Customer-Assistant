@@ -56,7 +56,9 @@ import {
   type AgentOrganization,
   type TeamPersona,
 } from './agent-tool-catalog';
-import { prisma, normalizePhoneNumber, phoneNumberVariants, ensureContactForPhone, isPlaceholderContactName, loadServiceCatalogue, locationsInLga, resolveLocation, resolveLga, upsertEnrollee, findAvailableSlots, serviceHoursFrom, formatLagos, BUSY_BOOKING_STATUSES, callbackReference, bookingReference, newReference, bestFaqMatch, combineFaqAndKnowledge, stitchChunks, nextServiceTime, outboundContactHoursFrom, OPEN_CALLBACK_STATUSES, wantsAnonymity, NO_TIME_PROMISED, withCitizenCallbackLock } from '@ace/database';
+import { QUEUE_CALLBACK_REASON } from '../telephony/callback-opening';
+import { EMERGENCY_PREFIX } from '../telephony/handoff-callback';
+import { prisma, normalizePhoneNumber, phoneNumberVariants, ensureContactForPhone, isPlaceholderContactName, loadServiceCatalogue, locationsInLga, resolveLocation, resolveLga, upsertEnrollee, findAvailableSlots, serviceHoursFrom, formatLagos, BUSY_BOOKING_STATUSES, callbackReference, bookingReference, newReference, bestFaqMatch, combineFaqAndKnowledge, stitchChunks, nextServiceTime, outboundContactHoursFrom, OPEN_CALLBACK_STATUSES, wantsAnonymity, WITHIN_48_HOURS, callbackPromise, callbackDueAt, CALL_PROMISES, withCitizenCallbackLock } from '@ace/database';
 import { TicketPriority } from '@ace/shared-types';
 import { SchedulingService } from '../scheduling/scheduling.service';
 import { ElevenLabsApi } from './elevenlabs-client';
@@ -215,10 +217,11 @@ export function callbackMinutes(whenMinutes: unknown): number {
 /** Asked once a callback is booked; the answer is kept in the caller's words (`preferredTime`) for staff. */
 export const ASK_CALLBACK_TIME = 'What day and time would suit you?';
 export const ASK_CALLBACK_TIME_NOTE =
-  `The callback is booked. Say the reference, then ask "${ASK_CALLBACK_TIME}" once. When they answer, call request-callback again with the reason (and anything they have added since), ` +
+  `The callback is booked. Say the reference, and that we will call back within 48 hours, then ask "${ASK_CALLBACK_TIME}" once. When they answer, call request-callback again with the reason (and anything they have added since), ` +
   'preferredTime in their own words and whenMinutes: it is added to this booking. If any time suits them, or they would rather not say, use preferredTime "any time". ' +
-  'Never say when the call will come.';
-export const NO_PROMISE_NOTE = 'Say only that the time they asked for is noted. Never promise that the call will come at that time.';
+  'Promise nothing sooner or more exact than "within 48 hours".';
+export const WITHIN_48_LINE = 'We will call you back within 48 hours.';
+export const NO_PROMISE_NOTE = 'Say that the time they asked for is noted. "Within 48 hours" is the only promise, and not when they asked for a later day: never promise that the call will come at an exact time.';
 
 /** The caller's own words for when to ring them, or the window the model gave in minutes; null when none was given. */
 export function callbackPreference(preferredTime: unknown, whenMinutes: unknown): string | null {
@@ -1373,6 +1376,8 @@ export class AgentToolsService implements OnModuleInit, OnModuleDestroy {
       reschedule?: boolean | string;
       /** The day and time that suit the caller, in their own words. */
       preferredTime?: string;
+      /** true when the caller no longer wants the call back they have booked. */
+      cancel?: boolean | string;
     }
   ): Promise<ToolResult> {
     try {
@@ -1418,15 +1423,25 @@ export class AgentToolsService implements OnModuleInit, OnModuleDestroy {
         });
         const wantsMove = input.reschedule === true || /^(true|yes)$/i.test(String(input.reschedule ?? ''));
         const preference = callbackPreference(input.preferredTime, input.whenMinutes);
-        const minutes = callbackMinutes(input.whenMinutes);
+        // The time they asked for; a caller the busy line turned away is rung within the hour; else within 48 hours.
+        const asked = Number(input.whenMinutes) > 0 ? callbackMinutes(input.whenMinutes) : input.reason === QUEUE_CALLBACK_REASON ? 60 : undefined;
         // Outbound contact hours, matching the orchestrator's callback flow —
         // the same request made on a voice call and on WhatsApp must fall due
         // at the same time.
-        const due = async () => nextServiceTime(new Date(Date.now() + minutes * 60_000), await outboundContactHoursFrom(prisma, organizationId));
+        const due = async () => callbackDueAt(await outboundContactHoursFrom(prisma, organizationId), new Date(), asked);
 
         // What they say it is about after it was booked ("It is about my pension") reaches the officer too.
         const said = input.reason.trim();
         const reason = existing && !existing.reason.toLowerCase().includes(said.toLowerCase()) ? { reason: `${existing.reason}\n${said}`.slice(0, 1000) } : {};
+
+        if (/^(true|yes)$/i.test(String(input.cancel ?? ''))) {
+          if (!existing) return { ok: true, speak: 'You have no call back booked with us.', data: { cancelled: false } };
+          await tx.callbackRequest.update({ where: { id: existing.id }, data: { status: 'CANCELLED', failureReason: 'The citizen no longer wants a call back.' } });
+          return { ok: true, speak: 'All right. We will not call you back about this.', data: { callbackId: existing.id, reference: callbackReference(existing), cancelled: true } };
+        }
+
+        // Booked before the 48-hour rule, so no call was promised: it is now. An emergency stays with a person.
+        const promiseNow = !!existing && !CALL_PROMISES.includes(existing.promisedText) && !existing.reason.startsWith(EMERGENCY_PREFIX);
 
         if (existing && preference && (wantsMove || input.preferredTime?.trim())) {
           // The caller said when suits them, now or for a callback they already have (test call local-0a9bafd4,
@@ -1436,9 +1451,8 @@ export class AgentToolsService implements OnModuleInit, OnModuleDestroy {
             where: { id: existing.id },
             data: {
               preferredTime: preference,
-              promisedText: NO_TIME_PROMISED,
               ...reason,
-              ...(timed ? { dueAt: await due() } : {}),
+              ...(timed || promiseNow ? { dueAt: await due(), promisedText: callbackPromise(asked) } : {}),
               ...(given ? { phoneNumber: targetNumber } : {}),
             },
           });
@@ -1450,17 +1464,19 @@ export class AgentToolsService implements OnModuleInit, OnModuleDestroy {
         }
         if (existing) {
           const moveNumber = !!given && existing.phoneNumber !== targetNumber;
-          if (moveNumber || reason.reason) {
+          if (moveNumber || reason.reason || promiseNow) {
             await tx.callbackRequest.update({
               where: { id: existing.id },
-              data: { ...reason, ...(moveNumber ? { phoneNumber: targetNumber } : {}) },
+              data: { ...reason, ...(moveNumber ? { phoneNumber: targetNumber } : {}), ...(promiseNow ? { dueAt: await due(), promisedText: WITHIN_48_HOURS } : {}) },
             });
           }
           return {
             ok: true,
             speak:
               `Your request for a call back ${onNumber} is already noted, reference ${spokenReference(callbackReference(existing))}` +
-              (existing.preferredTime ? `, and that ${existing.preferredTime} would suit you.` : `. ${ASK_CALLBACK_TIME}`),
+              (existing.preferredTime ? `, and that ${existing.preferredTime} would suit you.` : '.') +
+              (promiseNow ? ` ${WITHIN_48_LINE}` : '') +
+              (existing.preferredTime ? '' : ` ${ASK_CALLBACK_TIME}`),
             data: {
               callbackId: existing.id,
               reference: callbackReference(existing),
@@ -1480,7 +1496,7 @@ export class AgentToolsService implements OnModuleInit, OnModuleDestroy {
             contactId: contact.id,
             phoneNumber: targetNumber,
             reason: input.reason.trim().slice(0, 1000),
-            promisedText: NO_TIME_PROMISED,
+            promisedText: callbackPromise(asked),
             preferredTime: preference,
             dueAt: await due(),
           },
@@ -1490,6 +1506,7 @@ export class AgentToolsService implements OnModuleInit, OnModuleDestroy {
           ok: true,
           speak:
             `I have noted your request for a call back ${onNumber}. Your reference is ${spokenReference(callbackReference(row))}. ` +
+            (callbackPromise(asked) === WITHIN_48_HOURS ? `${WITHIN_48_LINE} ` : '') +
             (preference ? `I have also noted that ${preference} would suit you.` : ASK_CALLBACK_TIME),
           data: {
             callbackId: row.id,

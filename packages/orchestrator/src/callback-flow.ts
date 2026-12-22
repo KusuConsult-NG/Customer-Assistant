@@ -9,8 +9,7 @@
  * which nobody promised anyone a time for.
  *
  * It collects why, and when suits them. The time is a PREFERENCE, noted for
- * the officer and never promised (owner, 22 Dec 2026: callbacks are booked but
- * not placed until the owner changes the rule).
+ * the officer; the promise is a call within 48 hours (owner, 22 Dec 2026).
  *
  * ── Why the read-back stays ─────────────────────────────────────────────────
  *

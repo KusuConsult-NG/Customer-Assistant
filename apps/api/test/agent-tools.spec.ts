@@ -620,14 +620,15 @@ describe('Agent tools', () => {
 
     // Owner, 22 Dec 2026: ask for a day and time, and promise none while no callback is placed automatically.
     describe('the day and time that suit the caller', () => {
-      const PROMISE = /within the hour|later today|someone will call|will call you back/i;
+      // Owner, 22 Dec 2026: within 48 hours is the promise, and nothing sooner.
+      const PROMISE = /within the hour|later today|someone will call/i;
       const rowsFor = (phone: string) => prisma.callbackRequest.findMany({ where: { organizationId: orgA, phoneNumber: { in: [phone, phone.replace('+', '')] } } });
 
       it('books at once, asks for a day and time, and saves the answer on the same booking in their words', async () => {
         const phone = `+2348${(Date.now() + 21).toString().slice(-9)}`;
         const first = await post('request-callback', keyA, { phoneNumber: phone, fullName: 'Ada Pam', reason: 'speak to an officer' }).expect(201);
         expect(first.body.ok).toBe(true);
-        expect(first.body.speak).toContain('What day and time would suit you?');
+        expect(first.body.speak).toContain('We will call you back within 48 hours. What day and time would suit you?');
         expect(first.body.speak).not.toMatch(PROMISE);
         expect(await rowsFor(phone)).toHaveLength(1);
 
@@ -641,7 +642,7 @@ describe('Agent tools', () => {
         const rows = await rowsFor(phone);
         expect(rows).toHaveLength(1);
         expect(rows[0].preferredTime).toBe('tomorrow after 4 in the afternoon');
-        expect(rows[0].promisedText).toBe('No time promised');
+        expect(rows[0].promisedText).toBe('Within 48 hours');
         expect(rows[0].reason).toBe('speak to an officer\nit is about a pension');
         expect(rows[0].dueAt.getTime()).toBeGreaterThan(Date.now() + 20 * 3600_000);
 
@@ -654,11 +655,20 @@ describe('Agent tools', () => {
         const phone = `+2348${(Date.now() + 22).toString().slice(-9)}`;
         const r = await post('request-callback', keyA, { phoneNumber: phone, fullName: 'Ada Pam', reason: 'a road', preferredTime: 'Friday morning', whenMinutes: 4000 }).expect(201);
         expect(r.body.speak).toContain('Friday morning');
+        expect(r.body.speak).not.toMatch(/48 hours/); // their own later day
         expect(r.body.speak).not.toContain('?');
         const again = await post('request-callback', keyA, { phoneNumber: phone, reason: 'a road' }).expect(201);
         expect(again.body.data.duplicate).toBe(true);
         expect(again.body.speak).toContain('Friday morning');
         expect(again.body.speak).not.toContain('What day and time');
+      }, 30_000);
+
+      it('a call back they no longer want is cancelled, so nobody rings them', async () => {
+        const phone = `+2348${(Date.now() + 24).toString().slice(-9)}`;
+        await post('request-callback', keyA, { phoneNumber: phone, fullName: 'Ada Pam', reason: 'a road' }).expect(201);
+        const r = await post('request-callback', keyA, { phoneNumber: phone, reason: 'a road', cancel: true }).expect(201);
+        expect(r.body.data.cancelled).toBe(true);
+        expect((await rowsFor(phone)).map((x) => x.status)).toEqual(['CANCELLED']);
       }, 30_000);
 
       it('an older booking promised "within the hour" is no longer read out that way', async () => {

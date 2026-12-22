@@ -1,3 +1,4 @@
+import { QUEUE_CALLBACK_REASON } from '../telephony/callback-opening';
 import { HAUSA_WELCOME_FILE, hausaWelcomeRecording } from './hausa-welcome';
 import { recordFailover, recordSystemEvent } from '../monitoring/system-events';
 import { callFlags } from './call-quality';
@@ -75,8 +76,7 @@ const REGISTRATION_TTL_MS = 30_000;
 /** What the waiting room may report (anything else is ignored). */
 const QUEUE_EVENTS = new Set(['joined', 'admitted', 'abandoned', 'timeout', 'full']);
 /** The callback request's reason, as the desk officer reads it. */
-export const QUEUE_CALLBACK_REASON =
-  'Called the contact centre while every line was busy and could not be answered in time. Please call back and ask how we can help.';
+export { QUEUE_CALLBACK_REASON };
 
 /**
  * End the AudioSocket leg with an explicit HANGUP frame, then close. Tested on

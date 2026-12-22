@@ -40,6 +40,8 @@ type Callback = {
   overdue: boolean;
   escalated?: boolean;
   preferredTime?: string | null;
+  updateNote?: string | null;
+  noUpdateCalls?: number;
   assignedUser?: { id: string; fullName: string } | null;
   attemptLog?: Array<{ id: string; outcome: string; via: string; note: string | null; createdAt: string }>;
   contact?: { id: string; fullName: string; phoneNumber: string } | null;
@@ -173,6 +175,31 @@ export default function CallbacksPage() {
     const userId = me.id ?? me.userId;
     if (!userId) { toast.error('Sign in again to take this callback.'); return; }
     patchJson(r, 'assign', { userId }, 'Assigned to you');
+  };
+
+  /** News for the citizen: the next call opens with it. */
+  const addUpdate = async (r: Callback) => {
+    const update = window.prompt('What has changed? The assistant tells the citizen this on the next call, for example "Your complaint has been resolved". Leave it empty to remove the update.', r.updateNote ?? '');
+    if (update === null) return;
+    setBusy(r.id);
+    try {
+      const res = await apiFetch(`${API_URL}/api/callbacks/${r.id}/update-note`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ update: update.trim() }),
+      });
+      const out = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        toast.error(out?.message || `The update could not be saved (${res.status})`);
+        return;
+      }
+      toast.success(`${update.trim() ? 'Update saved' : 'Update removed'}: ${out.reference ?? r.reference}`);
+      await load();
+    } catch (e: any) {
+      toast.error(e?.message || 'The update could not be saved');
+    } finally {
+      setBusy(null);
+    }
   };
 
   const reschedule = (r: Callback) => {
@@ -309,6 +336,12 @@ export default function CallbacksPage() {
                       <div className="text-[10px] font-bold text-red-700 dark:text-red-400 mt-1">ESCALATED — over an hour late</div>
                     )}
                     {r.preferredTime && <div className="text-[11px] text-slate-500 mt-1">Prefers: {r.preferredTime}</div>}
+                    {r.updateNote && <div className="text-[11px] text-slate-700 dark:text-slate-300 mt-1">Update: {r.updateNote}</div>}
+                    {!!r.noUpdateCalls && !r.updateNote && !['COMPLETED', 'CANCELLED'].includes(r.status) && (
+                      <div className="text-[11px] font-bold text-amber-700 dark:text-amber-400 mt-1">
+                        Called {r.noUpdateCalls} {r.noUpdateCalls === 1 ? 'time' : 'times'} with no update. Add one.
+                      </div>
+                    )}
                     {r.assignedUser && <div className="text-[11px] text-slate-500 mt-1">With {r.assignedUser.fullName}</div>}
                   </td>
                   <td className="px-5 py-4">
@@ -359,6 +392,10 @@ export default function CallbacksPage() {
                       )}
                       {['PENDING', 'DUE', 'FAILED'].includes(r.status) && (
                         <>
+                          <button disabled={busy === r.id} onClick={() => addUpdate(r)}
+                            className="px-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-bold text-slate-800 dark:text-slate-200 disabled:opacity-50">
+                            {r.updateNote ? 'Change update' : 'Add update'}
+                          </button>
                           {!r.assignedUser && (
                             <button disabled={busy === r.id} onClick={() => assignToMe(r)}
                               className="px-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-bold text-slate-800 dark:text-slate-200 disabled:opacity-50">
