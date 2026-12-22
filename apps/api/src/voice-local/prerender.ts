@@ -41,7 +41,7 @@ import { WELCOME_DEFAULT } from '../agent-tools/caller-profile';
 import { LANGUAGE_QUESTION, returningGreeting, SHORT_RECORDING_NOTICE } from './call-setup';
 import { pronounced } from './pronounce';
 import { hausaWelcomeRecording } from './hausa-welcome';
-import { CHECK_IN_LINES, FOLLOW_UP_LINES, MORE_LINES, REPEAT_LINES } from './fillers';
+import { BEFORE_YOU_GO_LINES, CHECK_IN_LINES, FOLLOW_UP_LINES, MORE_LINES, REPEAT_LINES } from './fillers';
 import { ALL_FILLERS, ALL_HAUSA_FILLERS, ALL_PIDGIN_FILLERS, clipSentences, farewellFor, openingSegments, openingSentences, spokenParts, welcomeClipsFor } from './voice-session';
 import { SentenceSplitter } from './llm';
 
@@ -125,6 +125,8 @@ export function assistantStaticLines(org: AgentOrganization): string[] {
       CHECK_IN_LINES.pcm,
       REPEAT_LINES.en,
       REPEAT_LINES.pcm,
+      ...clipSentences(BEFORE_YOU_GO_LINES.en!),
+      ...clipSentences(BEFORE_YOU_GO_LINES.pcm!),
       FOLLOW_UP_LINES.name.en,
       ...MORE_LINES.en,
       FOLLOW_UP_LINES.name.pcm,
