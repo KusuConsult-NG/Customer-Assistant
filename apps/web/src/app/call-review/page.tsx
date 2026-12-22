@@ -51,6 +51,9 @@ interface CallDetail extends CallRow {
 
 type Filter = 'unreviewed' | 'reviewed' | 'all';
 
+/** Calls fetched at a time; the server allows up to 100. */
+const PAGE_SIZE = 50;
+
 const ACTIONS: Record<string, string> = {
   'call_review.transcript_corrected': 'Transcript corrected',
   'call_review.caller_corrected': 'Caller details corrected',
@@ -77,6 +80,10 @@ export default function CallReviewPage() {
   const [filter, setFilter] = useState<Filter>('unreviewed');
   const [rows, setRows] = useState<CallRow[]>([]);
   const [unreviewed, setUnreviewed] = useState(0);
+  // The page of calls shown (50 a page, newest first) and how many calls the filter holds:
+  // Next and Previous move between pages, so every call back to the first can be reached.
+  const [page, setPage] = useState(1);
+  const [total, setTotal] = useState(0);
   const [listError, setListError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [selected, setSelected] = useState<CallDetail | null>(null);
@@ -88,11 +95,19 @@ export default function CallReviewPage() {
   useEffect(() => setRole(storedRole()), []);
   const editable = canWrite('/call-review', role);
 
-  const load = useCallback(async () => {
+  const load = useCallback(async (to = 1) => {
     setLoading(true);
     try {
-      const res = await call(`/api/call-review/calls?filter=${filter}&limit=50`);
+      let res = await call(`/api/call-review/calls?filter=${filter}&limit=${PAGE_SIZE}&page=${to}`);
+      // Reviewing the last call of the last "to review" page empties it: show the page before.
+      const last = Math.max(1, Math.ceil((res.total ?? 0) / PAGE_SIZE));
+      if (to > last) {
+        to = last;
+        res = await call(`/api/call-review/calls?filter=${filter}&limit=${PAGE_SIZE}&page=${to}`);
+      }
       setRows(res.data ?? []);
+      setPage(to);
+      setTotal(res.total ?? 0);
       setUnreviewed(res.unreviewed ?? 0);
       setListError(null);
     } catch (e: any) {
@@ -102,9 +117,12 @@ export default function CallReviewPage() {
     }
   }, [filter]);
 
+  // A new filter starts again at its first page.
   useEffect(() => {
-    load();
+    load(1);
   }, [load]);
+
+  const pages = Math.max(1, Math.ceil(total / PAGE_SIZE));
 
   const show = (d: CallDetail) => {
     setSelected(d);
@@ -135,7 +153,7 @@ export default function CallReviewPage() {
       const d = await call(path, { method, body: JSON.stringify(body) });
       show(d);
       setNotice({ ok: true, text: `${label}: saved.` });
-      load();
+      load(page);
     } catch (e: any) {
       setNotice({ ok: false, text: `${label}: ${e.message}` });
     } finally {
@@ -167,7 +185,7 @@ export default function CallReviewPage() {
             Listen to each call, correct anything it misheard, and mark it reviewed. A corrected name is what the agent greets the caller with next time.
           </p>
         </div>
-        <button onClick={load} className="inline-flex items-center gap-2 rounded-lg border px-3 py-2 text-sm" disabled={loading}>
+        <button onClick={() => load(page)} className="inline-flex items-center gap-2 rounded-lg border px-3 py-2 text-sm" disabled={loading}>
           <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} /> Refresh
         </button>
       </div>
@@ -207,6 +225,19 @@ export default function CallReviewPage() {
               {r.summary && <p className="text-xs text-slate-600 dark:text-slate-400 mt-1 line-clamp-2">{r.summary}</p>}
             </button>
           ))}
+          {total > 0 && (
+            <div className="p-4 flex items-center justify-between gap-3 text-sm text-slate-500">
+              <button onClick={() => load(page - 1)} disabled={loading || page <= 1} className="rounded-lg border px-3 py-1.5 text-slate-700 dark:text-slate-300 disabled:opacity-40">
+                Previous
+              </button>
+              <span className="whitespace-nowrap">
+                Page {page} of {pages} · {total} {total === 1 ? 'call' : 'calls'}
+              </span>
+              <button onClick={() => load(page + 1)} disabled={loading || page >= pages} className="rounded-lg border px-3 py-1.5 text-slate-700 dark:text-slate-300 disabled:opacity-40">
+                Next
+              </button>
+            </div>
+          )}
         </div>
 
         <div className="space-y-5">
