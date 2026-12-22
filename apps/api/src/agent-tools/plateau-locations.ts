@@ -319,11 +319,39 @@ export function normalizePlateauSearchQuery(query: string): string {
     .replace(/\b(?:pigda|pigga|picda|pikda)\b/gi, 'PICTDA')
     .replace(/\b(dg|director[\s-]+general)\s+of\s+(?:pidgin|pigeon|victor)\b/gi, '$1 of PICTDA')
     .replace(/\b(?:datang|that\s+tongue)\b/gi, 'Datong')
-    .replace(/\b(?:kwan\s*pan|quan\s*pan|kwampan|pampa)\b/gi, "Qua'an Pan")
+    .replace(/\b(?:kwan\s*pan|quan\s*pan|kwampang?|pampa)\b/gi, "Qua'an Pan")
+    // "Jos East" as "just east", "Jaws East", "this? East local government" (22 Dec 2026: one caller was told there was
+    // no information, and another got the six projects minutes later). Not "just south of Mangu".
+    .replace(/\b(?:just|jaws|joss|joes|joe['’]s)\s+(north|south|east)\b(?!\s+of\b)/gi, (_m, side: string) => `Jos ${side[0].toUpperCase()}${side.slice(1).toLowerCase()}`)
+    // Jos East is the only Local Government with "East" in its name.
+    .replace(/(?<!\bjos\s)\beast\s+(local\s+government|lga)\b/gi, 'Jos East $1')
+    .replace(/\b(?:jaws|joss)\b/gi, 'Jos')
+    .replace(/\bshanda[mn]\b/gi, 'Shendam')
+    .replace(/\bmanguru\b/gi, 'Mangu')
+    // "Mango" is Mangu only where a place is meant, never the fruit.
+    .replace(/\bmango(?=\s+(?:roads?|projects?|local\s+government|lga)\b)/gi, 'Mangu')
+    .replace(/\b(projects?|roads?)\b([^.?!]*?)\bin\s+mango\b/gi, '$1$2in Mangu')
+    .replace(/\br[\s.]*a[\s.]*(?:a[\s.]*)?m[\s.]*p\b(?=\s+(?:projects?|roads?)\b)|\bR[\s.]*A[\s.]*A[\s.]*M[\s.]*P\b|\bRAMP\b/g, 'RAAMP')
     .replace(/\b(?:root|rude|rode|rote)\s+(project|projects|work|works|construction|rehabilitation|repair|repairs)\b/gi, 'road $1')
     .replace(/\b(project|projects)\s+(?:on|for)\s+(?:root|rude|rode|rote)s?\b/gi, '$1 on roads')
     .replace(/\b(?:anamo|anamu)\b/gi, 'Namu')
     .replace(/\b(?:governor|gov\.?)\s+langtang\b/gi, 'Governor Lalong')
     .replace(/\bbokkno\s+lalong\b/gi, 'Governor Lalong')
     .trim();
+}
+
+/**
+ * How many Local Governments there are, and which: the 17 in data/plateau-locations.json. Null for any other question.
+ * 22 Dec 2026: a caller who asked was told "I don't have that information".
+ */
+export function plateauLgaFact(query: string): string | null {
+  const q = query.toLowerCase().replace(/[^a-z0-9' ]+/g, ' ').replace(/\s+/g, ' ');
+  const lga = '(?:local governments?(?: areas?| councils?)?|lgas?)';
+  if (/\b(chair\w*|council+ors?|wards?|projects?|offices?|ministry|commissioner|elections?|budget|allocations?)\b/.test(q)) return null;
+  const count = new RegExp(`\\b(?:how many|number of|total) (?:${lga})\\b`).test(q);
+  const list = new RegExp(`\\b(?:list|names?|mention|what are|which are|tell me)\\b.*\\b(?:the|all)?\\s*${lga}\\b.*\\bplateau\\b`).test(q);
+  if (!count && !list) return null;
+  const names = loadPlateauLocations().lgas.map((l) => l.name);
+  if (!names.length) return null;
+  return `Plateau State has ${names.length} Local Government Areas: ${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}.`;
 }

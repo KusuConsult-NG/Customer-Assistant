@@ -114,18 +114,22 @@ export const FILLER_INPUT =
 /**
  * "Jos" as phone recognition writes it: "Jaws", "Joe's", "Joss" (22 Dec 2026: saved so, a caller was asked "Are you
  * still calling from Jaws?"). None of them is a place in Plateau State. Only the whole answer, alone or with
- * North, South or East; any other place is kept as heard, for staff to check (owner, 20 Dec 2026).
+ * North, South or East, or "Jaws"/"Joss" as a word in a longer place; any other place is kept as heard, for staff to check (owner, 20 Dec 2026).
  */
 export function heardPlace(place: string): string {
   const m = /^(?:jaws|joe's|joes|joss)(?:\s+(north|south|east))?$/i.exec(place.trim().replace(/[.,!?]+$/, '').replace(/’/g, "'"));
-  return m ? `Jos${m[1] ? ` ${m[1][0].toUpperCase()}${m[1].slice(1).toLowerCase()}` : ''}` : place;
+  if (m) return `Jos${m[1] ? ` ${m[1][0].toUpperCase()}${m[1].slice(1).toLowerCase()}` : ''}`;
+  // "Rayfield Joss" (22 Dec 2026). Not "Joe's" there: "Joe's compound" is a place.
+  return place.replace(/\b(?:jaws|joss)\b/gi, 'Jos');
 }
 
 /**
  * A saved name that a person should check before the line says it (owner, 20 Dec 2026: names are saved as
- * heard, never read back, and corrected by staff in the call review): a place (placeNotName), or one word.
+ * heard, never read back, and corrected by staff in the call review): a place (placeNotName), one word, a word with no capital, or the Governor's surname.
  */
 export function nameLooksWrong(name: string): boolean {
   const words = name.replace(/[^\p{L}\s'-]/gu, ' ').trim().split(/\s+/).filter((w) => w.length >= 2);
-  return words.length < 2 || placeNotName(name) !== null;
+  // Written without a capital, recognition heard words and not a name ("status double"); and the Governor's name is one it
+  // is told to expect, so it writes it for others (both saved as callers' names, 22 Dec 2026).
+  return words.length < 2 || placeNotName(name) !== null || words.some((w) => /^\p{Ll}/u.test(w)) || /\bmutfwang\b/i.test(name);
 }
