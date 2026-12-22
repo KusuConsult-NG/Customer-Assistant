@@ -40,6 +40,7 @@ They are ordered strictly by **urgency**.
   1. Share the Hop 9 (`197.253.11.119`) UDP packet-loss report and request peering/routing remediation to `<1%` loss.
   2. Request written confirmation that toll-free trunk `+2348000000456` supports **≥30 simultaneous inbound channels**. (The owner reports 100 on 28 Nov 2026. The waiting room uses up to 90: 30 answered + 60 waiting. If the written figure is lower, lower `QUEUE_MAX_CALLS` in `bridge.env` so the two add up to less than it.)
   3. Ask whether AlphaTech supports a **secondary SIP failover IP** (for Standby VPS #2).
+  4. **Outgoing calls to 0818 numbers time out (22 Dec 2026).** All 5 attempts to one 0818 number since 13 Nov ended in SIP 408 "Request Timeout" (it never rang); outgoing calls to an 0703 number were answered on 16 and 17 Nov, and an 0905 number rang on 17 Nov. Ask AlphaTech to trace the attempts of 22 Dec 2026 at 06:08:52 and 06:10:32 (Nigeria time), from ElevenLabs, SIP user 1000, showing `+2348000000456`, and to say whether outgoing calls to 9mobile numbers are open on this account. Automatic callbacks stay off until a test call rings on each network.
 - **What succeeds once done:** Eliminates carrier-induced word clipping and confirms telephony capacity for 30 concurrent callers.
 
 ---

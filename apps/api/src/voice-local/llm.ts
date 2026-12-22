@@ -795,9 +795,19 @@ export const TITLE_ABBREVIATIONS = new Set([
 ]);
 
 /**
+ * An initial in a titled name: "Honourable Peter I. Gwom", "Mr. J. B. Dakup". Cut there, the caller heard "is Honourable
+ * Peter I." and never the surname (22 Dec 2026). Only after a title: "You are in Gyel B." (a ward) ends its sentence.
+ */
+const INITIAL_IN_NAME = new RegExp(
+  `(?:^|\\s)(?:${[...TITLE_ABBREVIATIONS].join('|')}|honou?rable|doctor|engineer|mister|professor|barrister|comrade|architect|pharmacist|governor|chief|sir|lady)\\.?\\s` +
+    `(?:\\p{L}[\\p{L}'’-]*\\.?\\s){0,3}\\p{L}$`,
+  'iu',
+);
+
+/**
  * Where the first sentence in `buf` ends (the index just past its . ! or ?),
  * when whitespace follows it; -1 when none has ended yet. A full stop after a
- * title is not an end.
+ * title or an initial is not an end.
  */
 export function sentenceEnd(buf: string): number {
   const re = /[.!?](?=\s)/g;
@@ -806,6 +816,7 @@ export function sentenceEnd(buf: string): number {
     if (buf[m.index] === '.') {
       const word = /([\p{L}]+)$/u.exec(buf.slice(0, m.index))?.[1]?.toLowerCase();
       if (word && TITLE_ABBREVIATIONS.has(word)) continue;
+      if (/(?:^|\s)\p{Lu}$/u.test(buf.slice(0, m.index)) && INITIAL_IN_NAME.test(buf.slice(0, m.index))) continue;
     }
     return m.index + 1;
   }
