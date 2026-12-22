@@ -142,11 +142,10 @@ jobs:
           # GitHub's ubuntu-24.04 runner ships packages.microsoft.com, which can
           # return 403 and fail apt-get update during --with-deps.
           sudo rm -f /etc/apt/sources.list.d/*microsoft*
-          for f in /etc/apt/sources.list.d/*; do
-            if grep -q 'packages\.microsoft\.com' "$f" 2>/dev/null; then
-              sudo rm -f "$f"
-            fi
-          done
+          if [ -f /etc/apt/sources.list ]; then
+            sudo sed -i '/packages\.microsoft\.com/d' /etc/apt/sources.list
+          fi
+          find /etc/apt/sources.list.d -type f -exec grep -l 'packages\.microsoft\.com' {} + 2>/dev/null | xargs -r sudo rm -f
           npx playwright install --with-deps chromium
 
       # The e2e suites sign in as the seeded demo admin (admin@acedemo.com)

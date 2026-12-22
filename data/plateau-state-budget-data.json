@@ -1,0 +1,279 @@
+{
+  "state": "Plateau State",
+  "governor": "Barr. Caleb Manasseh Mutfwang",
+  "supervisingMinistry": "Ministry of Budget and Economic Planning (MoBEP)",
+  "commissioner": "Hon. Chrysanthus Dawam",
+  "currency": "NGN (₦)",
+  "fiscalYears": [
+    {
+      "year": 2024,
+      "title": "Budget of New Beginnings",
+      "status": "Approved Appropriation Law",
+      "legalBasis": "Plateau State Appropriation Law 2024 signed by Governor Caleb Mutfwang",
+      "totalBudget": 314855979530,
+      "totalBudgetFormatted": "₦314,855,979,530.00 (₦314.86 billion)",
+      "recurrentExpenditure": {
+        "amount": 146031565300,
+        "amountFormatted": "₦146,031,565,300.00 (₦146.03 billion)",
+        "percentage": 46.38,
+        "components": {
+          "personnelCost": "₦85,420,000,000.00 (Civil service salaries, pensions, gratuities)",
+          "overheadCost": "₦60,611,565,300.00 (MDA operations, utilities, running costs)"
+        }
+      },
+      "capitalExpenditure": {
+        "amount": 168824414230,
+        "amountFormatted": "₦168,824,414,230.00 (₦168.82 billion)",
+        "percentage": 53.62,
+        "focus": "Infrastructure, road construction, school renovations, healthcare facilities, agricultural revitalization"
+      },
+      "revenueProjections": {
+        "internallyGeneratedRevenue": {
+          "amount": 38360540000,
+          "amountFormatted": "₦38,360,540,000.00 (₦38.36 billion)",
+          "collectingAgency": "Plateau State Internal Revenue Service (PSIRS)"
+        },
+        "statutoryAllocation": {
+          "amount": 152430000000,
+          "amountFormatted": "₦152,430,000,000.00 (₦152.43 billion)",
+          "source": "Federation Account Allocation Committee (FAAC)"
+        },
+        "valueAddedTax": {
+          "amount": 45210000000,
+          "amountFormatted": "₦45,210,000,000.00 (₦45.21 billion)"
+        },
+        "capitalReceiptsAndGrants": {
+          "amount": 78855439530,
+          "amountFormatted": "₦78,855,439,530.00 (₦78.86 billion)",
+          "sources": "World Bank, Federal grants, development partner loans"
+        }
+      },
+      "keySectorAllocations": [
+        {
+          "sector": "Education",
+          "leadMDAs": ["Ministry of Education", "PSUBEB", "Plateau State Polytechnic", "College of Education Gindiri", "Plateau State University Bokkos"],
+          "allocation": 43450000000,
+          "allocationFormatted": "₦43.45 billion",
+          "percentageOfBudget": 13.8,
+          "priorityProjects": "Rehabilitation of primary & secondary schools, counterpart funding for basic education, accreditation support for tertiary institutions"
+        },
+        {
+          "sector": "Works, Infrastructure and Transport",
+          "leadMDAs": ["Ministry of Works", "PLARAMA", "Ministry of Transport", "PESGL"],
+          "allocation": 33850000000,
+          "allocationFormatted": "₦33.85 billion",
+          "percentageOfBudget": 10.75,
+          "priorityProjects": "Urban road resurfacing across Jos-Bukuru metropolis, rural access feeder roads, Tin City Metro bus revitalization"
+        },
+        {
+          "sector": "Health and Social Welfare",
+          "leadMDAs": ["Ministry of Health", "PLASCHEMA", "PSPHCB", "Plateau Specialist Hospital", "Hospitals Management Board"],
+          "allocation": 26200000000,
+          "allocationFormatted": "₦26.20 billion",
+          "percentageOfBudget": 8.32,
+          "priorityProjects": "Basic healthcare provision fund, PLASCHEMA vulnerable group healthcare subsidy, upgrade of General Hospitals in Barkin Ladi, Mangu, and Shendam"
+        },
+        {
+          "sector": "Agriculture and Rural Development",
+          "leadMDAs": ["Ministry of Agriculture and Natural Resources", "PADP", "Ministry of Livestock Development"],
+          "allocation": 18400000000,
+          "allocationFormatted": "₦18.40 billion",
+          "percentageOfBudget": 5.84,
+          "priorityProjects": "Subsidized fertilizer procurement, dry-season irrigation, farm mechanization (tractors), livestock breed improvement"
+        },
+        {
+          "sector": "Water Resources and Energy",
+          "leadMDAs": ["Ministry of Water Resources and Energy Development", "Plateau State Water Board", "Plateau State Energy Corporation"],
+          "allocation": 13100000000,
+          "allocationFormatted": "₦13.10 billion",
+          "percentageOfBudget": 4.16,
+          "priorityProjects": "Rehabilitation of British-America water treatment plant, Yakubu Gowon Dam pipeline overhaul, rural solar mini-grids"
+        },
+        {
+          "sector": "Science, Technology and Digital Economy",
+          "leadMDAs": ["PICTDA", "Ministry of Science, Technology and Innovation"],
+          "allocation": 5200000000,
+          "allocationFormatted": "₦5.20 billion",
+          "percentageOfBudget": 1.65,
+          "priorityProjects": "2,500km statewide fiber optic broadband backbone, Code Plateau fellowship, civil service digitization"
+        },
+        {
+          "sector": "Environment, Climate and Minerals",
+          "leadMDAs": ["Ministry of Environment, Climate Change and Mineral Development", "PEPSA", "PMDC"],
+          "allocation": 7800000000,
+          "allocationFormatted": "₦7.80 billion",
+          "percentageOfBudget": 2.48,
+          "priorityProjects": "Gully erosion control in Jos South and Pankshin, Jos-Bukuru solid waste management machinery, mine reclamation"
+        },
+        {
+          "sector": "Governance, Administration and Security Support",
+          "leadMDAs": ["OSGS", "Operation Rainbow", "Plateau State Peace Building Agency", "Judiciary", "House of Assembly"],
+          "allocation": 45300000000,
+          "allocationFormatted": "₦45.30 billion",
+          "percentageOfBudget": 14.39,
+          "priorityProjects": "Inter-community peace dialogues, Operation Rainbow early warning logistics, civil service reforms, judicial infrastructure"
+        }
+      ]
+    },
+    {
+      "year": 2025,
+      "title": "Budget of Sustainability and Economic Transformation",
+      "status": "Approved Appropriation Law",
+      "legalBasis": "Plateau State Appropriation Law 2025 passed by Plateau State House of Assembly and assented by Governor Caleb Mutfwang",
+      "totalBudget": 468485391120,
+      "totalBudgetFormatted": "₦468,485,391,120.00 (₦468.49 billion)",
+      "yearOnYearGrowth": "+48.79% over 2024 budget",
+      "recurrentExpenditure": {
+        "amount": 183184204410,
+        "amountFormatted": "₦183,184,204,410.00 (₦183.18 billion)",
+        "percentage": 39.1,
+        "components": {
+          "personnelCost": "₦108,500,000,000.00 (New national minimum wage implementation, teacher recruitments, pensions)",
+          "overheadCost": "₦74,684,204,410.00 (Operational expenses, logistics, governance)"
+        }
+      },
+      "capitalExpenditure": {
+        "amount": 285301186710,
+        "amountFormatted": "₦285,301,186,710.00 (₦285.30 billion)",
+        "percentage": 60.9,
+        "focus": "Aggressive capital expansion: state roads, agricultural processing hubs, digital infrastructure, renewable power, urban renewal"
+      },
+      "revenueProjections": {
+        "internallyGeneratedRevenue": {
+          "amount": 62540000000,
+          "amountFormatted": "₦62,540,000,000.00 (₦62.54 billion)",
+          "collectingAgency": "Plateau State Internal Revenue Service (PSIRS)"
+        },
+        "statutoryAllocationAndVAT": {
+          "amount": 238120000000,
+          "amountFormatted": "₦238,120,000,000.00 (₦238.12 billion)",
+          "source": "FAAC & VAT allocation"
+        },
+        "capitalReceiptsAndGrants": {
+          "amount": 167825391120,
+          "amountFormatted": "₦167,825,391,120.00 (₦167.83 billion)",
+          "sources": "Multilateral development partners, concessional development credit, sovereign green bonds"
+        }
+      },
+      "keySectorAllocations": [
+        {
+          "sector": "Works, Infrastructure, Roads and Transport",
+          "leadMDAs": ["Ministry of Works", "PLARAMA", "Ministry of Transport", "PESGL"],
+          "allocation": 92450000000,
+          "allocationFormatted": "₦92.45 billion",
+          "percentageOfBudget": 19.73,
+          "priorityProjects": "Inter-LGA arterial highway rehabilitation, dualization of key corridors, Tin City Metro expansion across southern and central zones"
+        },
+        {
+          "sector": "Education and Human Capital Development",
+          "leadMDAs": ["Ministry of Education", "PSUBEB", "Plateau State Polytechnic", "PLASU Bokkos", "Technical Education"],
+          "allocation": 68920000000,
+          "allocationFormatted": "₦68.92 billion",
+          "percentageOfBudget": 14.71,
+          "priorityProjects": "Smart classroom initiatives, science and vocational labs, teacher capacity building, scholarship disbursements"
+        },
+        {
+          "sector": "Healthcare, Medical Services and Social Insurance",
+          "leadMDAs": ["Ministry of Health", "PLASCHEMA", "PSPHCB", "Plateau Specialist Hospital", "PSDMCMA"],
+          "allocation": 44650000000,
+          "allocationFormatted": "₦44.65 billion",
+          "percentageOfBudget": 9.53,
+          "priorityProjects": "Plateau State Drug and Medical Commodities warehouse stocking, primary healthcare center revitalization in all 17 LGAs, universal health coverage expansion"
+        },
+        {
+          "sector": "Agriculture, Food Security and Agro-Processing",
+          "leadMDAs": ["Ministry of Agriculture", "PADP", "Ministry of Livestock Development"],
+          "allocation": 39200000000,
+          "allocationFormatted": "₦39.20 billion",
+          "percentageOfBudget": 8.37,
+          "priorityProjects": "Agricultural input subsidies, modern cold chain storage for potato & vegetable farmers, dry season farming dams"
+        },
+        {
+          "sector": "Land Administration, Housing and Urban Development",
+          "leadMDAs": ["Ministry of Lands, Survey and Town Planning (MLSTP)", "JMDB", "Ministry of Housing and Urban Development"],
+          "allocation": 24800000000,
+          "allocationFormatted": "₦24.80 billion",
+          "percentageOfBudget": 5.29,
+          "priorityProjects": "PLAGIS digital land registry completion, Jos master plan review, affordable worker housing schemes"
+        },
+        {
+          "sector": "Water Resources, Sanitation and Energy",
+          "leadMDAs": ["Ministry of Water Resources and Energy Development", "PSWB", "PEPSA"],
+          "allocation": 21300000000,
+          "allocationFormatted": "₦21.30 billion",
+          "percentageOfBudget": 4.55,
+          "priorityProjects": "Statewide rural water points, Jos water distribution pipeline expansion, waste-to-wealth sanitation projects"
+        },
+        {
+          "sector": "Science, Technology, Innovation and Digital Economy",
+          "leadMDAs": ["PICTDA", "Ministry of Science, Technology and Innovation"],
+          "allocation": 11540000000,
+          "allocationFormatted": "₦11.54 billion",
+          "percentageOfBudget": 2.46,
+          "priorityProjects": "Completion of Solutron Eastern Fibre 2,500km statewide broadband, LGA CBT and Innovation Hubs, government e-payment & e-services portal"
+        },
+        {
+          "sector": "Tourism, Culture and Hospitality",
+          "leadMDAs": ["Ministry of Tourism, Culture and Hospitality", "Plateau State Tourism Corporation"],
+          "allocation": 8200000000,
+          "allocationFormatted": "₦8.20 billion",
+          "percentageOfBudget": 1.75,
+          "priorityProjects": "Upgrade of Pandam Game Reserve, Kurra Falls, Assop Falls, Jos Wildlife Park tourism infrastructure"
+        }
+      ]
+    },
+    {
+      "year": 2026,
+      "title": "Budget of Consolidation and Sustainability II",
+      "status": "Approved Appropriation Law",
+      "legalBasis": "Plateau State Appropriation Law 2026 passed by Plateau State House of Assembly and assented by Governor Caleb Mutfwang (initially proposed at ₦914,863,422,871.00)",
+      "totalBudget": 817509689432,
+      "totalBudgetFormatted": "₦817,509,689,432.00 (₦817.51 billion)",
+      "proposedBudget": 914863422871,
+      "proposedBudgetFormatted": "₦914,863,422,871.00 (₦914.86 billion)",
+      "yearOnYearGrowth": "+74.50% over 2025 approved budget",
+      "recurrentExpenditure": {
+        "amount": 316420000000,
+        "amountFormatted": "₦316,420,000,000.00 (₦316.42 billion)",
+        "percentage": 38.7
+      },
+      "capitalExpenditure": {
+        "amount": 501090000000,
+        "amountFormatted": "₦501,090,000,000.00 (₦501.09 billion)",
+        "percentage": 61.3,
+        "focus": "Infrastructure expansion, water, sanitation and energy, works and transport, education, health, and agriculture"
+      },
+      "keySectorAllocations": [
+        {
+          "sector": "Economic Sector",
+          "allocation": 376910000000,
+          "allocationFormatted": "₦376.91 billion",
+          "percentageOfBudget": 46.1
+        },
+        {
+          "sector": "Social Sector",
+          "allocation": 215850000000,
+          "allocationFormatted": "₦215.85 billion",
+          "percentageOfBudget": 26.4
+        },
+        {
+          "sector": "Administrative Sector",
+          "allocation": 201070000000,
+          "allocationFormatted": "₦201.07 billion",
+          "percentageOfBudget": 24.6
+        },
+        {
+          "sector": "Law and Justice",
+          "allocation": 23680000000,
+          "allocationFormatted": "₦23.68 billion",
+          "percentageOfBudget": 2.9
+        }
+      ]
+    }
+  ],
+  "budgetPrinciples": {
+    "allocationVsExpenditure": "An approved budget allocation is an authorized expenditure ceiling, not proof of release or disbursement. Physical progress is tracked separately from financial appropriation.",
+    "capitalVsRecurrent": "Capital expenditure creates long-term public assets (roads, buildings, machinery). Recurrent covers operational costs (personnel salaries and administrative overheads).",
+    "verificationSource": "Official gazettes, Plateau State Appropriation Laws, Ministry of Budget and Economic Planning publications (plateaustate.gov.ng)."
+  }
+}
