@@ -1,4 +1,5 @@
 import { FRAME_BYTES, FRAME_MS } from './audiosocket';
+import { BARGE_IN_RMS, CALLER_VOICE_RMS, NoiseFloor, noiseLimitsMode } from './noise';
 import { CallRecorder, forPlayback, rms, silence, StreamingPlaybackEdges, toFrames } from './pcm';
 import { holdLinesInOrder, holdNeeded, replyIsComing, ALL_FILLERS, ALL_HAUSA_FILLERS, ALL_PIDGIN_FILLERS, agentAskedSomething, BEFORE_YOU_GO_LINES, CHECK_IN_LINES, FOLLOW_UP_LINES, nextMoreLine, LOOKUP_TOOLS, REPEAT_LINES, isCallerEnquiry, isDistress, lookupPool, pickFiller, thanksPool, withoutEchoedAck } from './fillers';
 import { SentenceSplitter, TITLE_ABBREVIATIONS, type ChatMessage, type LlmEvent, type LlmUsage, type OnUsage, type ToolCall } from './llm';
@@ -435,8 +436,8 @@ export function replyDeadlineMs(): number {
   return Number.isFinite(n) && n >= 0 && n <= 8_000 ? Math.round(n) : REPLY_DEADLINE_MS;
 }
 const MAX_TOOL_ROUNDS = 6;
-/** Caller audio louder than this, with words recognised, while we talk = barge-in. */
-const BARGE_IN_RMS = 900;
+/** The fixed limits, and the ones raised above a call's background noise: noise.ts. */
+export { BARGE_IN_RMS, CALLER_VOICE_RMS };
 /** Caller loudness counts for a barge-in this long after it was heard: recognition's words arrive after the sound. */
 export const BARGE_IN_LOUD_WINDOW_MS = 1_000;
 /**
@@ -452,9 +453,6 @@ export function isBargeIn(text: string, loudForMs: number | null): boolean {
   const t = text.trim();
   return t.split(/\s+/).filter(Boolean).length >= 2 || STOP_WORD.test(t);
 }
-
-/** A caller frame louder than this is someone speaking; a phone line's own noise stays well below it. */
-export const CALLER_VOICE_RMS = 300;
 
 /**
  * What reached the call from the caller's side, for the call-ended log line.
@@ -496,6 +494,18 @@ export class VoiceSession {
   private callerVoiceFrames = 0;
   /** Frames loud enough to be speech since the last caller turn was taken (words without voice are not a turn). */
   private voiceFramesSinceTurn = 0;
+  /** The background on this call, and the limits raised above it (noise.ts). In `shadow` they are only logged. */
+  private readonly noise = new NoiseFloor();
+  private readonly noiseMode = noiseLimitsMode();
+  /**
+   * The levels behind voiceFramesSinceTurn. Judged against the background when the turn ends: in a call's
+   * first second it is not known yet, and noise counted then would stand for the caller's voice.
+   */
+  private levelsSinceTurn: number[] = [];
+  /** As lastLoudAt, with the raised limit. */
+  private lastOverNoiseAt = 0;
+  /** How sure recognition was of this turn's least certain words (0–1). */
+  private turnConfidence: number | null = null;
   /** When the last turn was committed, and how much voice it had: late words follow a voiced turn (isLateWords). */
   private lastCommitAt = 0;
   private lastCommitVoiced = 0;
@@ -678,7 +688,7 @@ export class VoiceSession {
   private sttEvents(): SttEvents {
     return {
       onInterim: (text) => this.onInterim(text),
-      onFinal: (text, end, silenceMs, fromFinalize) => this.onFinal(text, end, silenceMs, fromFinalize),
+      onFinal: (text, end, silenceMs, fromFinalize, confidence) => this.onFinal(text, end, silenceMs, fromFinalize, confidence),
       onUtteranceEnd: (silenceMs) => this.turnEnded({ by: 'utterance_end', silenceMs }),
       onError: (err) => this.fail(`speech recognition: ${err.message}`),
     };
@@ -842,23 +852,28 @@ export class VoiceSession {
     this.recorder.add('caller', this.callerIndex, frame);
     const level = rms(frame);
     this.callerFrames++;
-    if (level > CALLER_VOICE_RMS) {
+    if (this.noiseMode !== 'off') this.noise.add(level);
+    const raised = this.noise.limits();
+    const limits = this.noiseMode === 'on' ? raised : { voice: CALLER_VOICE_RMS, loud: BARGE_IN_RMS };
+    if (this.noiseMode !== 'off' && level > CALLER_VOICE_RMS) this.levelsSinceTurn.push(level);
+    if (level > raised.loud) this.lastOverNoiseAt = this.now();
+    if (level > limits.voice) {
       this.callerVoiceFrames++;
       this.voiceFramesSinceTurn++;
     }
     if (level > this.callerPeak) this.callerPeak = level;
     this.recentLevel = this.recentLevel * 0.7 + level * 0.3;
-    if (level > BARGE_IN_RMS) {
+    if (level > limits.loud) {
       const t = this.now();
       if (!this.lastLoudAt || t - this.lastLoudAt > 300) this.loudSince = t;
       this.lastLoudAt = t;
     }
-    this.listenForGender(frame, level);
+    this.listenForGender(frame, level, limits.voice);
     if (this.deps.smartTurn) {
       if (this.recentCaller.length >= SMART_TURN_FRAMES) this.recentCaller.shift();
       this.recentCaller.push(Buffer.from(frame));
     }
-    if (level > CALLER_VOICE_RMS) {
+    if (level > limits.voice) {
       this.lastVoiceAt = this.now();
       // They went on: whatever was asked of recognition, the turn is not over.
       this.finalizeAsked = 0;
@@ -877,9 +892,9 @@ export class VoiceSession {
    * next reply, and the caller's record keeps it for the next call. Once per
    * call; the caller's own words ("I am a woman") still win, through the model.
    */
-  private listenForGender(frame: Buffer, level: number): void {
+  private listenForGender(frame: Buffer, level: number, voiceLimit: number): void {
     if (this.genderDecided) return;
-    if (level <= CALLER_VOICE_RMS || this.playQueue.length > 0) {
+    if (level <= voiceLimit || this.playQueue.length > 0) {
       this.voiceGender.gap();
       return;
     }
@@ -965,12 +980,13 @@ export class VoiceSession {
     }
   }
 
-  private onFinal(text: string, endOfTurn: boolean, silenceMs?: number, fromFinalize?: boolean): void {
+  private onFinal(text: string, endOfTurn: boolean, silenceMs?: number, fromFinalize?: boolean, confidence?: number): void {
     if (text && this.calm && isDistress(text)) this.calm = false;
     if (text) {
       this.lastInterim = '';
       this.finals++;
       this.heard.push(text);
+      if (confidence != null) this.turnConfidence = Math.min(this.turnConfidence ?? 1, confidence);
       // The end-of-turn result comes AFTER recognition's own silence wait, so
       // it is not when the caller stopped; segments within the turn are. A
       // finalised one (Smart Turn) comes after the line's own wait: the caller
@@ -1175,14 +1191,33 @@ export class VoiceSession {
     if (!said || this.outcome) return;
     // Words, but no voice behind them: the line's audio arrived and none of it since the last turn was
     // loud enough to be speech. Recognition wrote them from noise or silence; they are not the caller's.
-    const voiced = this.voiceFramesSinceTurn;
+    const voiceLimit = this.noise.limits().voice;
+    const overNoise = this.levelsSinceTurn.filter((l) => l > voiceLimit).length;
+    this.levelsSinceTurn = [];
+    const voiced = this.noiseMode === 'on' ? overNoise : this.voiceFramesSinceTurn;
     this.voiceFramesSinceTurn = 0;
+    const confidence = this.turnConfidence;
+    this.turnConfidence = null;
     // Recognition can finalise the last words of a turn after the turn has ended: their voice was
     // counted in that turn, not this one. 19 Dec 2026, call 73e4d654: "Okay, my name is Samuel" ended
     // the turn and "Wilson" came 4.6 s later with 60 ms of voice; dropped, the agent asked for the
     // surname the caller had already given. Words that close behind a voiced turn are the caller's.
     const lateWords = voiced < MIN_VOICE_FRAMES && isLateWords(this.now() - this.lastCommitAt, this.lastCommitVoiced);
     if (lateWords) this.deps.log('voice_local_late_words', { words: said.split(/\s+/).length, after_ms: this.now() - this.lastCommitAt });
+    // Counts and levels only, never the caller's words (turn-latency.py reads these).
+    if (this.noiseMode !== 'off') {
+      this.deps.log('voice_local_noise_check', {
+        mode: this.noiseMode,
+        background: Math.round(this.noise.level),
+        voice_limit: Math.round(voiceLimit),
+        words: said.split(/\s+/).length,
+        voiced_ms: voiced * FRAME_MS,
+        over_noise_ms: overNoise * FRAME_MS,
+        // Dropped by the raised limits as words with no voice behind them.
+        would_drop: requireVoiceForWords() && !lateWords && this.callerFrames >= MIN_AUDIO_FRAMES_TO_JUDGE && overNoise < MIN_VOICE_FRAMES,
+        confidence: confidence === null ? null : Math.round(confidence * 100) / 100,
+      });
+    }
     if (requireVoiceForWords() && !lateWords && this.callerFrames >= MIN_AUDIO_FRAMES_TO_JUDGE && voiced < MIN_VOICE_FRAMES) {
       this.heard = [];
       this.turnAudio = [];
@@ -1687,6 +1722,13 @@ export class VoiceSession {
       after_voice_ms: this.loudSince ? this.now() - this.loudSince : null,
       words: heard.split(/\s+/).filter(Boolean).length,
       was_playing: playing,
+      ...(this.noiseMode === 'off'
+        ? {}
+        : {
+            background: Math.round(this.noise.level),
+            // The raised limits would not have stopped the agent here.
+            would_hold: !this.lastOverNoiseAt || this.now() - this.lastOverNoiseAt > BARGE_IN_LOUD_WINDOW_MS,
+          }),
     });
   }
 

@@ -14,17 +14,19 @@ import json, re, sys
 from collections import defaultdict
 
 ANSI = re.compile(r"\x1b\[[0-9;]*m")
-LINE = re.compile(r"(voice_local_(?:turn|tool|prefetched_search|model_round|smart_turn|hold_check)) uuid=(\S+) (\{.*\})\s*$")
+LINE = re.compile(r"(voice_local_(?:turn|tool|prefetched_search|model_round|smart_turn|hold_check|noise_check)) uuid=(\S+) (\{.*\})\s*$")
 SKIPPED = re.compile(r"voice_local_second_trip_skipped uuid=")
 SAID_WITH_SAVE = re.compile(r"voice_local_said_with_save uuid=")
 # The caller carried on after the line ended their turn (19 Dec 2026: about 30 in one call).
-WENT_ON = re.compile(r"voice_local_(continuation|barge_in) uuid=(\S+)")
+WENT_ON = re.compile(r"voice_local_(continuation|barge_in) uuid=(\S+)(?: (\{.*\})\s*$)?")
 UNUSED = re.compile(r"voice_local_early_search_unused uuid=")
 
 turns = []
 rounds = []
 smart = []
 holds = []
+noise = []
+interruptions = []
 skipped = 0
 early_unused = 0
 said_with_save = 0
@@ -37,6 +39,13 @@ for raw in sys.stdin:
     clean = ANSI.sub("", raw)
     w = WENT_ON.search(clean)
     if w:
+        if w.group(1) == "barge_in" and w.group(3):
+            try:
+                b = json.loads(w.group(3))
+                if "would_hold" in b:
+                    interruptions.append(b)
+            except ValueError:
+                pass
         d = last_judged.pop(w.group(2), None)
         if d is not None and w.group(1) == "continuation":
             early_ends.append(d)
@@ -66,6 +75,8 @@ for raw in sys.stdin:
         last_judged[uuid] = d
     elif event == "voice_local_hold_check":
         holds.append(d)
+    elif event == "voice_local_noise_check":
+        noise.append((uuid, d))
     elif event == "voice_local_tool":
         p["tools"].append(d)
     elif event == "voice_local_prefetched_search":
@@ -234,3 +245,19 @@ if holds:
             if isinstance(t.get("hold_ms"), (int, float)) and isinstance(t.get("first_audio_ms"), (int, float))]
     print(row("  needed: the reply still took", left))
     print(f"  needed, but the reply came within 1 s (not worth saying): {sum(1 for x in left if x < 1000)} of {len(left)}")
+
+if noise:
+    # Background noise (noise.ts): what limits raised above each call's own background would do.
+    # noisy = the background raised the voice limit above the fixed 300.
+    noisy = [(u, d) for u, d in noise if (d.get("voice_limit") or 0) > 300]
+    drop = sum(1 for _, d in noise if d.get("would_drop"))
+    print(f"\n== Background noise: {len(noise)} caller turns judged; {len(noisy)} on a noisy line, "
+          f"in {len(set(u for u, _ in noisy))} of {len(set(u for u, _ in noise))} calls")
+    print(f"  turns with nothing louder than the background behind them (raised limits drop these): {drop}")
+    print(f"  interruptions of the agent: {len(interruptions)}, of which raised limits would have held back: "
+          f"{sum(1 for b in interruptions if b.get('would_hold'))}")
+    for name, ds in (("noisy", [d for _, d in noisy]), ("quiet", [d for _, d in noise if (d.get("voice_limit") or 0) <= 300])):
+        sure = [d["confidence"] for d in ds if isinstance(d.get("confidence"), (int, float))]
+        if sure:
+            print(f"  recognition's confidence, {name} turns: n={len(sure)} median={pct(sure, .5)} lowest tenth={pct(sure, .1)}")
+    print("  Before LOCAL_VOICE_NOISE_LIMITS=on, listen to calls with dropped turns: grep '\"would_drop\":true' in the same logs.")
