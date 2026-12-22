@@ -221,14 +221,26 @@ Communication Style:
 // The Governor's part is played from his three approved recordings, which do
 // not say the assistant's name (owner's edit in Settings, 27 Nov 2026).
 // "with the Ministry of Information": owner-approved, 30 Nov 2026.
-const STATE_WELCOME_MESSAGE = `<governor>{greeting}, and welcome to the Plateau State Government Citizen Contact Centre. Our virtual assistant will help you now.</governor> <break time="1.0s" /> I'm {name}, the virtual assistant with the Ministry of Information. To help us resolve your issue and follow up with you, this call is being recorded and your personal details will be logged into our citizen support system. May I have your full name?`;
+const STATE_WELCOME_MESSAGE = `<governor>{greeting}, and welcome to the Plateau State Government Citizen Contact Centre. Our virtual assistant will help you now.</governor> <break time="1.0s" /> I'm {name}, the virtual assistant with the Ministry of Information. To help us resolve your issue and follow up with you, this call is being recorded and your personal details will be logged into our citizen support system. May I have your full name and where you are calling from?`;
+
+/**
+ * What this script writes on the agency. The greeting only when there is none: it is the owner's to edit in
+ * Settings, and until 22 Dec 2026 every refresh of the records wrote this file's own over it.
+ */
+function organizationUpdate(org) {
+  return {
+    name: 'Plateau State Government Citizen Contact Centre',
+    aiPersonaPrompt: STATE_PERSONA_PROMPT,
+    ...(org.welcomeMessage?.trim() ? {} : { welcomeMessage: STATE_WELCOME_MESSAGE }),
+  };
+}
 
 async function main() {
   console.log('Connecting to database...');
 
   const org = await prisma.organization.findFirst({
     where: { slug: 'plaschema' },
-    select: { id: true, name: true, slug: true },
+    select: { id: true, name: true, slug: true, welcomeMessage: true },
   });
 
   if (!org) {
@@ -238,16 +250,13 @@ async function main() {
   console.log(`Found target organization: "${org.name}" (${org.slug})`);
 
   // 1. Update organization persona and welcome message
-  console.log('\n1. Updating AI Persona Prompt and Welcome Message...');
+  console.log('\n1. Updating AI Persona Prompt (and the Welcome Message, if there is none)...');
   await prisma.organization.update({
     where: { id: org.id },
-    data: {
-      name: 'Plateau State Government Citizen Contact Centre',
-      welcomeMessage: STATE_WELCOME_MESSAGE,
-      aiPersonaPrompt: STATE_PERSONA_PROMPT,
-    },
+    data: organizationUpdate(org),
   });
-  console.log('   ✓ Updated AI persona prompt and welcome message successfully.');
+  console.log('   ✓ Updated the AI persona prompt.');
+  console.log(org.welcomeMessage?.trim() ? '   ✓ Kept the saved welcome message.' : '   ✓ Set the welcome message: there was none.');
 
   if (process.argv.includes('--prompt-only')) {
     console.log('   ✓ --prompt-only flag set; skipping knowledge document re-indexing.');
@@ -658,7 +667,7 @@ async function main() {
   console.log('======================================================\n');
 }
 
-module.exports = { STATE_PERSONA_PROMPT, STATE_WELCOME_MESSAGE, documentFor };
+module.exports = { organizationUpdate, STATE_PERSONA_PROMPT, STATE_WELCOME_MESSAGE, documentFor };
 
 // Only when run as a script: loading this file to read its persona must not
 // rewrite a database.

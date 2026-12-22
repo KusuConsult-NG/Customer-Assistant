@@ -917,7 +917,7 @@ describe('The Contact Centre script on the phone line', () => {
     it('the Plateau greeting is Phase 1, timed, says it is a virtual assistant, includes the NDPA notice, and ends by asking the name', () => {
       const morning = renderWelcome(plateau, new Date('2026-11-13T07:00:00Z')); // 08:00 in Jos
       expect(morning).toBe(
-        `<governor>Good morning, and welcome to the Plateau State Government Citizen Contact Centre. Our virtual assistant will help you now.</governor> <break time="1.0s" /> I'm Nanpan, the virtual assistant with the Ministry of Information. ${NDPA_NOTICE} May I have your full name?`
+        `<governor>Good morning, and welcome to the Plateau State Government Citizen Contact Centre. Our virtual assistant will help you now.</governor> <break time="1.0s" /> I'm Nanpan, the virtual assistant with the Ministry of Information. ${NDPA_NOTICE} May I have your full name and where you are calling from?`
       );
       expect(morning).not.toMatch(/how (can|may) I (help|assist)/i);
       // The stored copy cannot know the hour.
@@ -981,7 +981,7 @@ describe('The Contact Centre script on the phone line', () => {
 
       const dynamicMorning = renderWelcome(plateau, new Date('2026-11-13T07:00:00Z'), firstPersona);
       expect(dynamicMorning).toBe(
-        `<governor>Good morning, and welcome to the Plateau State Government Citizen Contact Centre. Our virtual assistant will help you now.</governor> <break time="1.0s" /> I'm ${firstPersona.name}, the virtual assistant with the Ministry of Information. ${NDPA_NOTICE} May I have your full name?`
+        `<governor>Good morning, and welcome to the Plateau State Government Citizen Contact Centre. Our virtual assistant will help you now.</governor> <break time="1.0s" /> I'm ${firstPersona.name}, the virtual assistant with the Ministry of Information. ${NDPA_NOTICE} May I have your full name and where you are calling from?`
       );
     });
 
@@ -991,7 +991,8 @@ describe('The Contact Centre script on the phone line', () => {
     it('every opening stays concise and includes the NDPA disclosure before its question', () => {
       const nanpanPart = renderWelcome(plateau, new Date('2026-11-13T07:00:00Z')).replace(/^<governor>[\s\S]*?<\/governor>\s*/, '').replace(/^<break[^>]*\/>\s*/, '');
       expect(nanpanPart).toContain(NDPA_NOTICE);
-      expect(words(nanpanPart)).toBeLessThanOrEqual(45);
+      // 50: the owner's greeting of 22 Dec 2026 asks for the place as well.
+      expect(words(nanpanPart)).toBeLessThanOrEqual(50);
       const def = agentDefinitionFor(plateau, ['t1']) as any;
       // English only: no Hausa preset, so no second opening.
       expect(def.conversationConfig.languagePresets).toEqual({});
