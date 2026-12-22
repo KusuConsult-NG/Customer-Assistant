@@ -188,6 +188,8 @@ const MACHINE_FACING: Array<{ method: string; path: string; calledBy: string }> 
   { method: 'GET', path: '/api/voice-local/outcome/:uuid', calledBy: 'Asterisk dialplan CURL (same server)' },
   { method: 'POST', path: '/api/voice-local/queue-event', calledBy: 'Asterisk dialplan CURL (same server): the waiting room' },
   { method: 'POST', path: '/api/voice-local/queue-callback', calledBy: 'Asterisk dialplan CURL (same server): the waiting room' },
+  { method: 'POST', path: '/api/voice-local/outgoing/next', calledBy: 'outgoing.sh in the bridge container (same server), behind LOCAL_VOICE_SECRET' },
+  { method: 'POST', path: '/api/voice-local/outgoing/ended', calledBy: 'Asterisk dialplan CURL (same server): an outgoing call nobody answered' },
 
   // ── Signed file links ──────────────────────────────────────────────────
   //
