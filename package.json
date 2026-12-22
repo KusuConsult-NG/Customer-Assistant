@@ -41,7 +41,10 @@
     "db:sync-enums": "node scripts/sync-enum-values.js",
     "mdas:seed": "node scripts/seed-plateau-mdas.js",
     "faqs:seed": "node scripts/seed-state-faqs.js",
-    "leadership:apply": "node scripts/apply-verified-leadership.js"
+    "leadership:apply": "node scripts/apply-verified-leadership.js",
+    "facts:check": "node scripts/official-facts.js",
+    "facts:live": "node scripts/check-live-facts.js",
+    "facts:refresh": "node scripts/update-state-info-center.js && node scripts/sync-qdrant-from-db.js && node scripts/seed-state-faqs.js plaschema --apply && node scripts/check-live-facts.js"
   },
   "dependencies": {
     "turbo": "^2.4.0",

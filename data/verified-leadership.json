@@ -1,5 +1,5 @@
 {
-  "_about": "Current heads of Plateau State MDAs, each CONFIRMED by a published source dated 2025-2026 (or by the agency itself), checked on 2026-11-17. Applied by `npm run leadership:apply`. An agency NOT listed here has its head's name REMOVED and shown as not confirmed: a wrong name said with confidence is worse than none (the Ministry of Health record named 'Dr. Cletus Bako / Dr. Agabus' as Permanent Secretary). Permanent Secretaries are removed everywhere except where one is confirmed, because no published 2025-2026 source maps them to ministries.",
+  "_about": "Current heads of Plateau State MDAs, each CONFIRMED by a published source dated 2025-2026 (or by the agency itself), checked on 2026-11-17. Applied by `npm run leadership:apply`. An agency NOT listed here has its head's name REMOVED and shown as not confirmed: a wrong name said with confidence is worse than none (the Ministry of Health record named 'Dr. Cletus Bako / Dr. Agabus' as Permanent Secretary). Permanent Secretaries are removed everywhere except where one is confirmed, because no published 2025-2026 source maps them to ministries. `sameAs` points at the entry in `leaders` that holds the name, so nobody is written twice. Every entry needs a `source`; one that has none yet says why in `awaitingSource` and is never named to a caller.",
   "checkedOn": "2026-11-17",
   "cabinetSource": {
     "description": "State Executive Council after the August 2026 reshuffle",
@@ -385,11 +385,15 @@
   "principalOfficers": [
     {
       "position": "Executive Governor",
-      "name": "His Excellency, Barr. Caleb Manasseh Mutfwang"
+      "name": "His Excellency, Barr. Caleb Manasseh Mutfwang",
+      "asOf": "December 2026",
+      "source": "https://www.thisdaylive.com/2026/12/02/mutfwang-presents-n708-6bn-2027-appropriation-bill-allocates-n380bn-to-capital-projects/"
     },
     {
       "position": "Deputy Governor",
-      "name": "Her Excellency, Ngo Josephine Chundung Piyo"
+      "name": "Her Excellency, Ngo Josephine Chundung Piyo",
+      "asOf": "April 2026",
+      "source": "press reports of April 2026; https://en.wikipedia.org/wiki/Josephine_Piyo"
     },
     {
       "position": "First Lady of Plateau State",
@@ -411,13 +415,11 @@
     },
     {
       "position": "Secretary to the Government of the State (SGS)",
-      "name": "Arc. Samuel Nanchang Jatau",
-      "asOf": "October 2026"
+      "sameAs": "OSGS"
     },
     {
       "position": "Head of Civil Service",
-      "name": "Mr. Stephen Pam Gadong",
-      "asOf": "July 2026"
+      "sameAs": "OHCS"
     },
     {
       "position": "Permanent Secretary, Government House",
@@ -427,8 +429,29 @@
     },
     {
       "position": "Attorney-General and Commissioner for Justice",
-      "name": "Barr. Philemon Audu Daffi, SAN",
-      "asOf": "August 2026"
+      "sameAs": "MOJ"
+    }
+  ],
+  "institutionHeads": [
+    {
+      "institution": "Plateau State University (PLASU), Bokkos",
+      "position": "Vice Chancellor",
+      "name": "Prof. Shedrack Gaya Best",
+      "asOf": "May 2026",
+      "source": "https://plasu.edu.ng"
+    },
+    {
+      "institution": "Plateau State Polytechnic (PLAPOLY), Barkin Ladi",
+      "position": "Rector",
+      "name": "Dr. Clement Chirman Selchum",
+      "asOf": "December 2025",
+      "source": "Vanguard, December 2025"
+    },
+    {
+      "institution": "College of Arts, Science and Technology (CAST), Kurgwi",
+      "position": "Provost",
+      "name": null,
+      "awaitingSource": "\"Mr. Birmiap Patrick Yilpoe\" was in the Citizen Guide with no source"
     }
   ]
 }
