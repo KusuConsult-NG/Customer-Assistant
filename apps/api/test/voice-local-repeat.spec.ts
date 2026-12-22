@@ -51,9 +51,9 @@ describe('a repeat is told from new words', () => {
     const saved = process.env.LOCAL_VOICE_HOLD_AFTER_MS;
     try {
       delete process.env.LOCAL_VOICE_HOLD_AFTER_MS;
-      expect(holdAfterMs()).toBe(0); // off by default since 30 Nov 2026
+      expect(holdAfterMs()).toBe(3_000); // judged by holdNeeded since 22 Dec 2026, and only logged unless LOCAL_VOICE_HOLD_LINES=on
       process.env.LOCAL_VOICE_HOLD_AFTER_MS = '0';
-      expect(holdAfterMs()).toBe(0);
+      expect(holdAfterMs()).toBe(3_000);
     } finally {
       if (saved === undefined) delete process.env.LOCAL_VOICE_HOLD_AFTER_MS;
       else process.env.LOCAL_VOICE_HOLD_AFTER_MS = saved;
@@ -254,7 +254,7 @@ describe('on a call (after the 30 Nov 2026 revert of #193)', () => {
     await t.cleanup();
   }, 30_000);
 
-  it('one filler per reply: no hold line, whatever LOCAL_VOICE_HOLD_AFTER_MS says, and the one filler is a thank-you', async () => {
+  it('one filler per reply: no hold line unless LOCAL_VOICE_HOLD_LINES=on, whatever LOCAL_VOICE_HOLD_AFTER_MS says, and the one filler is a thank-you', async () => {
     const saved = process.env.LOCAL_VOICE_HOLD_AFTER_MS;
     try {
       delete process.env.LOCAL_VOICE_HOLD_AFTER_MS;
