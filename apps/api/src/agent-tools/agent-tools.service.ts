@@ -819,130 +819,135 @@ export class AgentToolsService implements OnModuleInit, OnModuleDestroy {
       if (!shown && !alternative) {
         return { ok: false, speak: '', data: { saved: false, numberShown: false, instruction: `Nothing was saved. ${ASK_FOR_A_NUMBER}` } };
       }
-      const contact = await ensureContactForPhone(prisma, organizationId, shown ? phone : alternative, rawName, agency);
-      if (!contact) {
+      const found = await ensureContactForPhone(prisma, organizationId, shown ? phone : alternative, rawName, agency);
+      if (!found) {
         return { ok: false, speak: '', data: { saved: false, instruction: `Nothing was saved. ${ASK_FOR_A_NUMBER}` } };
       }
 
-      const prevMeta = (contact.metadata as Record<string, any>) || {};
-      const metaUpdates: Record<string, any> = {};
+      // One save at a time for this caller, each starting from what the last one left. The details are one JSON
+      // value, written whole: saved together, the voice check and the caller's place overwrote each other in 39 of
+      // 40 tries (22 Dec 2026).
+      const { updated, autoWard, autoLga } = await prisma.$transaction(async (tx) => {
+        await tx.$queryRaw`SELECT 1 FROM contacts WHERE id = ${found.id} FOR UPDATE`;
+        const contact = await tx.contact.findUniqueOrThrow({ where: { id: found.id } });
 
-      // Where they are calling from is saved as they said it, never read back (owner, 20 Dec 2026: "Where are
-      // you calling from?", one question). A NEW place replaces the old location whole: the ward and LGA are
-      // worked out again from it (or left empty), never kept from the old place, and the old one is kept in
-      // previousLocation for the call review.
-      const same = (a: unknown, b: unknown) => String(a ?? '').trim().toLowerCase() === String(b ?? '').trim().toLowerCase();
-      const movedTo =
-        !!body.community?.trim() && !!(prevMeta.community || prevMeta.ward || contact.city) && !same(body.community, prevMeta.community);
-      const priorWard = movedTo ? '' : prevMeta.ward || '';
-      const priorLga = movedTo ? '' : contact.city || '';
-      const spokenPlace = (body.community || body.ward || body.homeAddress || '').trim();
-      const autoResolved =
-        spokenPlace && ((!body.lga?.trim() && !priorLga) || (!body.ward?.trim() && !priorWard))
-          ? resolvePlateauLocation(spokenPlace, body.lga?.trim() || priorLga || null)
-          : null;
-      const autoWard = !body.ward?.trim() && !priorWard && autoResolved?.kind === 'unique' ? autoResolved.match.ward : '';
-      const autoLga =
-        !body.lga?.trim() && !priorLga && autoResolved?.kind === 'unique'
-          ? autoResolved.match.lga
-          : !body.lga?.trim() && !priorLga && autoResolved?.kind === 'lga_only'
-            ? autoResolved.lga
-            : '';
-      const autoPostalCode = autoResolved?.kind === 'unique' ? autoResolved.match.postalCode : '';
-      if (movedTo) {
-        metaUpdates.previousLocation = {
-          community: prevMeta.community ?? null,
-          ward: prevMeta.ward ?? null,
-          lga: contact.city ?? null,
-          until: new Date().toISOString(),
-        };
-        metaUpdates.ward = null;
-        metaUpdates.postalCode = null;
-      }
+        const prevMeta = (contact.metadata as Record<string, any>) || {};
+        const metaUpdates: Record<string, any> = {};
 
-      const updateData: any = {};
-      if (rawName && !isPlaceholderContactName(rawName)) {
-        updateData.fullName = rawName;
-        metaUpdates.nameNeedsCheck = nameNeedsCheck;
-        metaUpdates.nameSource = 'agent';
-      }
-      if (movedTo && !body.lga?.trim() && !autoLga) updateData.city = null;
-      if (body.lga?.trim()) {
-        // The State's spelling when the words name an LGA, so the dashboard and
-        // every report count the same place once; the caller's words otherwise.
-        updateData.city = resolveLga(body.lga) ?? body.lga.trim();
-      } else if (autoLga) {
-        updateData.city = autoLga;
-      }
-      if (body.ward?.trim()) {
-        metaUpdates.ward = body.ward.trim();
-      } else if (autoWard) {
-        metaUpdates.ward = autoWard;
-      }
-      if (body.community?.trim()) {
-        metaUpdates.community = body.community.trim();
-      }
-      if (autoPostalCode) {
-        metaUpdates.postalCode = autoPostalCode;
-      }
-      if (!shown) {
-        // The record IS the number they gave, so that is the one to use.
-        metaUpdates.phoneConfirmedForFollowUp = true;
-        metaUpdates.alternativePhone = null;
-      } else if (alternative) {
-        // The caller asked to be reached on another number: that one is used.
-        metaUpdates.alternativePhone = normalizePhoneNumber(alternative) || alternative;
-        metaUpdates.phoneConfirmedForFollowUp = false;
-      } else if (body.phoneConfirmedForFollowUp !== undefined) {
-        metaUpdates.phoneConfirmedForFollowUp = yes(body.phoneConfirmedForFollowUp);
-        if (metaUpdates.phoneConfirmedForFollowUp) metaUpdates.alternativePhone = null;
-      } else if (prevMeta.phoneConfirmedForFollowUp === undefined && !prevMeta.alternativePhone) {
-        // Never asked (owner, 20 Dec 2026): the number they are calling from is the one we call back on.
-        metaUpdates.phoneConfirmedForFollowUp = true;
-      }
-      const composedAddress = [
-        body.homeAddress?.trim(),
-        body.community?.trim() && !body.homeAddress?.toLowerCase().includes(body.community.trim().toLowerCase())
-          ? body.community.trim()
-          : null,
-        body.ward?.trim() && !body.homeAddress?.toLowerCase().includes(body.ward.trim().toLowerCase())
-          ? `Ward: ${body.ward.trim()}`
-          : null,
-      ]
-        .filter(Boolean)
-        .join(', ');
-      if (composedAddress) {
-        updateData.address = composedAddress;
-      }
-      if (body.occupation?.trim()) {
-        metaUpdates.occupation = body.occupation.trim();
-      }
-      if (body.preferredLanguage?.trim()) {
-        updateData.preferredLanguage = body.preferredLanguage.trim();
-      }
-      if (body.notes?.trim()) {
-        metaUpdates.lastInquiryNote = body.notes.trim();
-      }
-      // How to address the caller. What they SAID, or staff set, is kept over what their voice suggested.
-      const gender = genderFrom(body.gender);
-      if (gender) {
-        const fromVoice = body.genderSource === 'voice';
-        if (!(fromVoice && checkedGender(prevMeta))) {
-          metaUpdates.gender = gender;
-          metaUpdates.genderSource = fromVoice ? 'voice' : 'caller';
+        // Where they are calling from is saved as they said it, never read back (owner, 20 Dec 2026: "Where are
+        // you calling from?", one question). A NEW place replaces the old location whole: the ward and LGA are
+        // worked out again from it (or left empty), never kept from the old place, and the old one is kept in
+        // previousLocation for the call review.
+        const same = (a: unknown, b: unknown) => String(a ?? '').trim().toLowerCase() === String(b ?? '').trim().toLowerCase();
+        const movedTo =
+          !!body.community?.trim() && !!(prevMeta.community || prevMeta.ward || contact.city) && !same(body.community, prevMeta.community);
+        const priorWard = movedTo ? '' : prevMeta.ward || '';
+        const priorLga = movedTo ? '' : contact.city || '';
+        const spokenPlace = (body.community || body.ward || body.homeAddress || '').trim();
+        const autoResolved =
+          spokenPlace && ((!body.lga?.trim() && !priorLga) || (!body.ward?.trim() && !priorWard))
+            ? resolvePlateauLocation(spokenPlace, body.lga?.trim() || priorLga || null)
+            : null;
+        const autoWard = !body.ward?.trim() && !priorWard && autoResolved?.kind === 'unique' ? autoResolved.match.ward : '';
+        const autoLga =
+          !body.lga?.trim() && !priorLga && autoResolved?.kind === 'unique'
+            ? autoResolved.match.lga
+            : !body.lga?.trim() && !priorLga && autoResolved?.kind === 'lga_only'
+              ? autoResolved.lga
+              : '';
+        const autoPostalCode = autoResolved?.kind === 'unique' ? autoResolved.match.postalCode : '';
+        if (movedTo) {
+          metaUpdates.previousLocation = {
+            community: prevMeta.community ?? null,
+            ward: prevMeta.ward ?? null,
+            lga: contact.city ?? null,
+            until: new Date().toISOString(),
+          };
+          metaUpdates.ward = null;
+          metaUpdates.postalCode = null;
         }
-      }
-      if (Object.keys(metaUpdates).length > 0) {
-        updateData.metadata = {
-          ...prevMeta,
-          ...metaUpdates,
-          updatedAt: new Date().toISOString(),
-        };
-      }
 
-      const updated = await prisma.contact.update({
-        where: { id: contact.id },
-        data: updateData,
+        const updateData: any = {};
+        if (rawName && !isPlaceholderContactName(rawName)) {
+          updateData.fullName = rawName;
+          metaUpdates.nameNeedsCheck = nameNeedsCheck;
+          metaUpdates.nameSource = 'agent';
+        }
+        if (movedTo && !body.lga?.trim() && !autoLga) updateData.city = null;
+        if (body.lga?.trim()) {
+          // The State's spelling when the words name an LGA, so the dashboard and
+          // every report count the same place once; the caller's words otherwise.
+          updateData.city = resolveLga(body.lga) ?? body.lga.trim();
+        } else if (autoLga) {
+          updateData.city = autoLga;
+        }
+        if (body.ward?.trim()) {
+          metaUpdates.ward = body.ward.trim();
+        } else if (autoWard) {
+          metaUpdates.ward = autoWard;
+        }
+        if (body.community?.trim()) {
+          metaUpdates.community = body.community.trim();
+        }
+        if (autoPostalCode) {
+          metaUpdates.postalCode = autoPostalCode;
+        }
+        if (!shown) {
+          // The record IS the number they gave, so that is the one to use.
+          metaUpdates.phoneConfirmedForFollowUp = true;
+          metaUpdates.alternativePhone = null;
+        } else if (alternative) {
+          // The caller asked to be reached on another number: that one is used.
+          metaUpdates.alternativePhone = normalizePhoneNumber(alternative) || alternative;
+          metaUpdates.phoneConfirmedForFollowUp = false;
+        } else if (body.phoneConfirmedForFollowUp !== undefined) {
+          metaUpdates.phoneConfirmedForFollowUp = yes(body.phoneConfirmedForFollowUp);
+          if (metaUpdates.phoneConfirmedForFollowUp) metaUpdates.alternativePhone = null;
+        } else if (prevMeta.phoneConfirmedForFollowUp === undefined && !prevMeta.alternativePhone) {
+          // Never asked (owner, 20 Dec 2026): the number they are calling from is the one we call back on.
+          metaUpdates.phoneConfirmedForFollowUp = true;
+        }
+        const composedAddress = [
+          body.homeAddress?.trim(),
+          body.community?.trim() && !body.homeAddress?.toLowerCase().includes(body.community.trim().toLowerCase())
+            ? body.community.trim()
+            : null,
+          body.ward?.trim() && !body.homeAddress?.toLowerCase().includes(body.ward.trim().toLowerCase())
+            ? `Ward: ${body.ward.trim()}`
+            : null,
+        ]
+          .filter(Boolean)
+          .join(', ');
+        if (composedAddress) {
+          updateData.address = composedAddress;
+        }
+        if (body.occupation?.trim()) {
+          metaUpdates.occupation = body.occupation.trim();
+        }
+        if (body.preferredLanguage?.trim()) {
+          updateData.preferredLanguage = body.preferredLanguage.trim();
+        }
+        if (body.notes?.trim()) {
+          metaUpdates.lastInquiryNote = body.notes.trim();
+        }
+        // How to address the caller. What they SAID, or staff set, is kept over what their voice suggested.
+        const gender = genderFrom(body.gender);
+        if (gender) {
+          const fromVoice = body.genderSource === 'voice';
+          if (!(fromVoice && checkedGender(prevMeta))) {
+            metaUpdates.gender = gender;
+            metaUpdates.genderSource = fromVoice ? 'voice' : 'caller';
+          }
+        }
+        if (Object.keys(metaUpdates).length > 0) {
+          updateData.metadata = {
+            ...prevMeta,
+            ...metaUpdates,
+            updatedAt: new Date().toISOString(),
+          };
+        }
+
+        return { updated: await tx.contact.update({ where: { id: contact.id }, data: updateData }), autoWard, autoLga };
       });
 
       const savedName = updated.fullName && !isPlaceholderContactName(updated.fullName) ? updated.fullName : null;
