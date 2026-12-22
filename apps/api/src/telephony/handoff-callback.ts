@@ -4,8 +4,8 @@
  * ── The design ──────────────────────────────────────────────────────────────
  *
  * The AI answers every call. When it cannot help — or the caller asks for a
- * person — it does NOT transfer the call. It promises a callback, writes it to
- * the callback queue, and reads the reference back. An officer works that
+ * person — it does NOT transfer the call. It writes a callback request to the
+ * callback queue, says it is noted, and reads the reference back. An officer works that
  * queue from the dashboard's Callbacks page and rings the citizen.
  *
  * That replaces a live transfer to a forwarding number, deliberately. A
@@ -36,7 +36,7 @@ import {
   callbackReference,
   nextServiceTime,
   outboundContactHoursFrom,
-  OPEN_CALLBACK_STATUSES, newReference, withCitizenCallbackLock } from '@ace/database';
+  OPEN_CALLBACK_STATUSES, newReference, NO_TIME_PROMISED, withCitizenCallbackLock } from '@ace/database';
 
 /** Leads the reason of any callback raised by an emergency, so the queue reads it first. */
 export const EMERGENCY_PREFIX = 'EMERGENCY REPORTED — check the caller is safe and that 112 was called. ';
@@ -47,8 +47,6 @@ export type HandoffCallbackResult =
       reference: string;
       /** When an officer can first act on it — the next moment the office is open. */
       dueAt: Date;
-      /** The office is closed right now, so the callback waits for it to open. */
-      outsideHours: boolean;
       /** The citizen already had an open request; it was reused, not duplicated. */
       existing: boolean;
     }
@@ -122,7 +120,6 @@ export async function queueHandoffCallback(params: {
           kind: 'queued',
           reference: callbackReference(open),
           dueAt: open.dueAt,
-          outsideHours: open.dueAt.getTime() > now.getTime() + 60_000,
           existing: true,
         };
       }
@@ -133,7 +130,6 @@ export async function queueHandoffCallback(params: {
       // An emergency is not held for opening time: it is due now and shows as
       // overdue until somebody acts, which is exactly what it should look like.
       const dueAt = params.urgent ? now : nextServiceTime(now, hours);
-      const outsideHours = dueAt.getTime() > now.getTime() + 60_000;
 
       const record = await tx.callbackRequest.create({
         data: {
@@ -145,10 +141,7 @@ export async function queueHandoffCallback(params: {
             (params.urgent ? EMERGENCY_PREFIX : '') +
             `Asked on a phone call to speak to a person. What they said: ` +
             `"${params.lastUtterance.trim().slice(0, 800)}"`,
-          // Stored as what the caller was TOLD, which is what the queue shows
-          // beside the reference. It names no time, because nothing here can
-          // promise one: an officer rings when one is free.
-          promisedText: outsideHours ? 'When the office next opens' : 'As soon as an officer is free',
+          promisedText: NO_TIME_PROMISED,
           dueAt,
         },
         // `reference` too: with `id` alone, callbackReference() fell back to the
@@ -161,7 +154,6 @@ export async function queueHandoffCallback(params: {
         kind: 'queued',
         reference: callbackReference(record),
         dueAt,
-        outsideHours,
         existing: false,
       };
     });
@@ -175,8 +167,8 @@ export async function queueHandoffCallback(params: {
  * What the caller hears — chosen from what actually happened, never from what
  * was intended.
  *
- * It promises a CALL, not a time: an officer rings when one is free, and
- * quoting "within the hour" would be a promise this queue cannot keep. It
+ * The request is NOTED; no call and no time is promised (owner, 22 Dec 2026:
+ * callbacks are booked but not placed until the owner changes the rule). It
  * never says the call is being put through, because it is not.
  */
 export function handoffCallbackPromise(result: HandoffCallbackResult): string {
@@ -185,22 +177,14 @@ export function handoffCallbackPromise(result: HandoffCallbackResult): string {
       // The same reference the orchestrator quotes, SPOKEN digit by digit
       // ("4 8 2 1 3") because this is read aloud on a call.
       const ref = spokenReference(result.reference);
-      if (result.existing) {
-        return (
-          `You already have a callback request with us, reference ${ref}. ` +
-          `An officer will call you back on this number — there is no need to call again.`
-        );
-      }
-      return result.outsideHours
-        ? `I've asked an officer to call you back on this number. Our office is closed at the moment, ` +
-            `so they will call when it next opens. Your reference is ${ref}.`
-        : `I've asked an officer to call you back on this number as soon as one is free. ` +
-            `Your reference is ${ref}.`;
+      return result.existing
+        ? `Your request for a call back is already noted, reference ${ref}. I have not made a second one.`
+        : `I have noted your request for a call back on this number. Your reference is ${ref}.`;
     }
     case 'withheld':
       return (
-        `I'd like to arrange for an officer to call you back, but your number isn't showing, so they ` +
-        `would have no way to reach you. Please call again from a number that is shown, and I'll set it up.`
+        `I'd like to note a request for a call back, but your number isn't showing, so an officer ` +
+        `would have no way to reach you. Please call again from a number that is shown, and I'll note it.`
       );
     case 'failed':
       return (

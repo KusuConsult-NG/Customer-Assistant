@@ -241,7 +241,16 @@ describe('Voice handoff to a human', () => {
     expect(spoken).toHaveLength(1);
     expect(spoken[0]).toContain(ref);
     expect(spoken[0]).not.toMatch(/CB-/);
-    expect(spoken[0]).toMatch(/call you back/i);
+    // Owner, 22 Dec 2026: the request is noted; no call and no time is promised.
+    expect(spoken[0]).toMatch(/noted your request for a call back/i);
+    expect(spoken[0]).not.toMatch(/will call|as soon as|within/i);
+    expect(row!.promisedText).toBe('No time promised');
+
+    // Asked again: the same request, still without a promise.
+    await runHandoff(session, 'I need to speak to someone');
+    expect(spoken[1]).toMatch(/already noted/i);
+    expect(spoken[1]).toContain(ref);
+    expect(spoken[1]).not.toMatch(/will call|as soon as|within/i);
 
     const handoff = broadcastEvents.find((e) => e.event === 'human_handoff');
     // The console shows it as written, the same digits officers search for.
@@ -297,7 +306,7 @@ describe('Voice handoff to a human', () => {
 
     expect(spoken).toHaveLength(1);
     expect(spoken[0].indexOf('112')).toBeGreaterThanOrEqual(0);
-    expect(spoken[0].indexOf('112')).toBeLessThan(spoken[0].search(/call you back/i));
+    expect(spoken[0].indexOf('112')).toBeLessThan(spoken[0].search(/request for a call back/i));
     expect(spoken[0]).not.toMatch(/dispatched|on (their|the) way/i);
 
     const row = await callbackFor(session.fromNumber);
