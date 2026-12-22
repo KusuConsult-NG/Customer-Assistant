@@ -99,6 +99,11 @@ html, body {
   touch-action: manipulation;
 }
 
+/* On a narrow screen a table keeps readable columns and scrolls sideways. */
+.table-responsive > table {
+  min-width: 44rem;
+}
+
 .table-responsive {
   width: 100%;
   overflow-x: auto;

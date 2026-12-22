@@ -444,7 +444,7 @@ export default function TelephonyPage() {
       {/* Demo Outbound Call Widget Box */}
       <div className="rounded-2xl border border-indigo-200 dark:border-indigo-500/30 bg-indigo-50/60 dark:bg-indigo-500/10 p-6 space-y-4 shadow-sm">
         <div className="flex items-center gap-3">
-          <div className="w-10 h-10 rounded-xl bg-brand-600 text-white flex items-center justify-center font-bold shadow-sm">
+          <div className="w-10 h-10 shrink-0 rounded-xl bg-brand-600 text-white flex items-center justify-center font-bold shadow-sm">
             <Phone className="w-5 h-5" />
           </div>
           <div>
@@ -465,7 +465,7 @@ export default function TelephonyPage() {
           <button
             type="submit"
             disabled={callLoading}
-            className="px-6 py-3 rounded-xl bg-brand-600 hover:bg-brand-700 text-white font-semibold text-sm transition-all shadow-md shadow-brand-600/25 flex items-center justify-center gap-2 disabled:opacity-50"
+            className="whitespace-nowrap px-6 py-3 rounded-xl bg-brand-600 hover:bg-brand-700 text-white font-semibold text-sm transition-all shadow-md shadow-brand-600/25 flex items-center justify-center gap-2 disabled:opacity-50"
           >
             <Sparkles className="w-4 h-4" /> {callLoading ? 'Initiating Call...' : 'Trigger Phone Call'}
           </button>
@@ -513,7 +513,7 @@ export default function TelephonyPage() {
           {logsError && (
             <p role="alert" className="px-6 text-sm text-amber-700 dark:text-amber-400">{logsError} The calls below are from the last successful load.</p>
           )}
-          <table className="w-full text-sm text-left">
+          <div className="table-responsive"><table className="w-full text-sm text-left">
             <thead className="bg-slate-100 dark:bg-slate-800/60 border-b border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-300 font-bold">
               <tr>
                 <th className="px-5 py-3.5">Caller / Number</th>
@@ -575,23 +575,25 @@ export default function TelephonyPage() {
                     </span>
                   </td>
                   <td className="px-5 py-4 text-xs text-slate-500 dark:text-slate-400">
-                    {log.startedAt ? new Date(log.startedAt).toLocaleString() : '—'}
+                    {log.startedAt ? new Date(log.startedAt).toLocaleString('en-NG', { day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit', hour12: true }) : '—'}
                   </td>
-                  <td className="px-5 py-4 text-right space-x-2">
+                  <td className="px-5 py-4">
+                    <div className="flex items-start justify-end gap-2">
                     <CallRecordingPlayer callId={log.id} playable={log.recordingPlayable} />
                     <button
                       onClick={() => setSelectedCall(log)}
                       disabled={log.confidential}
                       title={log.confidential ? 'Withheld: part of a confidential report' : undefined}
-                      className="px-3 py-1 rounded-lg bg-blue-50 dark:bg-blue-500/10 text-blue-700 dark:text-blue-400 border border-blue-200 dark:border-blue-500/20 hover:bg-blue-100 dark:bg-blue-500/20 text-xs font-semibold inline-flex items-center gap-1 disabled:opacity-50 disabled:cursor-not-allowed"
+                      className="whitespace-nowrap px-3 py-1 rounded-lg bg-blue-50 dark:bg-blue-500/10 text-blue-700 dark:text-blue-400 border border-blue-200 dark:border-blue-500/20 hover:bg-blue-100 dark:bg-blue-500/20 text-xs font-semibold inline-flex items-center gap-1 disabled:opacity-50 disabled:cursor-not-allowed"
                     >
                       <FileText className="w-3 h-3" /> Transcript
                     </button>
+                  </div>
                   </td>
                 </tr>
               ))}
             </tbody>
-          </table>
+          </table></div>
           <nav aria-label="Call list pages" className="px-6 pb-4 flex items-center justify-between gap-3 text-sm text-slate-600 dark:text-slate-400">
             <button onClick={() => goToCallsPage(callsPage - 1)} disabled={callsPage <= 1} className="rounded-lg border border-slate-300 dark:border-slate-700 px-3 py-1.5 text-slate-700 dark:text-slate-300 disabled:opacity-40">
               Previous
@@ -626,7 +628,7 @@ export default function TelephonyPage() {
                 </p>
                 <Link
                   href="/settings"
-                  className="inline-flex items-center gap-1.5 mt-3 px-3 py-1.5 rounded-xl bg-brand-600 hover:bg-brand-700 text-white text-xs font-bold"
+                  className="whitespace-nowrap inline-flex items-center gap-1.5 mt-3 px-3 py-1.5 rounded-xl bg-brand-600 hover:bg-brand-700 text-white text-xs font-bold"
                 >
                   <ShieldCheck className="w-3.5 h-3.5" /> Open voice settings
                 </Link>
@@ -672,7 +674,7 @@ export default function TelephonyPage() {
 
               <Link
                 href="/settings"
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-300 text-xs font-bold"
+                className="whitespace-nowrap inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-300 text-xs font-bold"
               >
                 <ShieldCheck className="w-3.5 h-3.5" /> Edit at Settings → Voice
               </Link>
@@ -686,7 +688,7 @@ export default function TelephonyPage() {
               </h3>
               <button
                 onClick={fetchCallLogs}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-300 text-xs font-bold"
+                className="whitespace-nowrap inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-300 text-xs font-bold"
               >
                 <RefreshCw className="w-3.5 h-3.5" /> Re-check
               </button>
@@ -772,7 +774,7 @@ export default function TelephonyPage() {
                     <button
                       onClick={adoptDeploymentLine}
                       disabled={adopting}
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-brand-600 hover:bg-brand-700 disabled:opacity-60 text-white text-xs font-bold"
+                      className="whitespace-nowrap inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-brand-600 hover:bg-brand-700 disabled:opacity-60 text-white text-xs font-bold"
                     >
                       <ShieldCheck className="w-3.5 h-3.5" />
                       {adopting ? 'Adopting…' : 'Adopt this line for this agency'}
@@ -821,7 +823,7 @@ export default function TelephonyPage() {
                     <button
                       onClick={pointNumberAtPlatform}
                       disabled={pointing}
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-brand-500 text-brand-700 dark:text-brand-300 hover:bg-brand-50 dark:hover:bg-brand-500/10 disabled:opacity-60 text-xs font-bold"
+                      className="whitespace-nowrap inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-brand-500 text-brand-700 dark:text-brand-300 hover:bg-brand-50 dark:hover:bg-brand-500/10 disabled:opacity-60 text-xs font-bold"
                     >
                       <Radio className="w-3.5 h-3.5" />
                       {pointing ? 'Asking Twilio…' : 'Point the number at this platform'}

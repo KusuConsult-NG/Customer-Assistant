@@ -12,14 +12,13 @@
  *    bars (intents, reasons, services) encode MAGNITUDE, so they stay one hue.
  *  - One axis per chart. Ticket priorities are status colors with icon+label,
  *    never bare color.
- *  - The shell's dark mode is a manual toggle in localStorage('ace_theme') and
- *    no `dark` class ever reaches <html>, so `dark:` variants are inert in this
- *    app. Tokens are resolved in JS from the same source the shell uses; the
- *    layout re-renders children on toggle, which re-reads it.
+ *  - Charts need colours in code, so the theme comes from useTheme(), which reads
+ *    the same `dark` class every `dark:` style follows.
  */
 import Link from 'next/link';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { authFetch, apiFetch, API_URL } from '@/lib/api';
+import { useTheme } from '@/lib/use-theme';
 import {
   BarChart3, Loader2, AlertCircle, Table2, LineChart as LineChartIcon,
   AlertTriangle, ArrowUp, Minus, CheckCircle2,
@@ -93,10 +92,7 @@ const LANGUAGE_NAMES: Record<string, string> = {
 };
 
 export default function AnalyticsPage() {
-  // Same source of truth as the shell; the shell re-renders us when it flips.
-  const theme = typeof window !== 'undefined'
-    ? ((localStorage.getItem('ace_theme') as 'light' | 'dark') ?? 'dark')
-    : 'dark';
+  const theme = useTheme();
   const T = TOKENS[theme];
 
   const [period, setPeriod] = useState<Period>('7d');
@@ -164,7 +160,7 @@ export default function AnalyticsPage() {
         <div className={`flex gap-1 p-1 rounded-xl border ${theme === 'dark' ? 'bg-slate-900 border-slate-800' : 'bg-white border-slate-200'}`}>
           {(['7d', '30d', '90d'] as Period[]).map((p) => (
             <button key={p} onClick={() => setPeriod(p)}
-              className={`px-3.5 py-1.5 rounded-lg text-sm font-medium transition-all ${
+              className={`whitespace-nowrap px-2.5 sm:px-3.5 py-1.5 rounded-lg text-sm font-medium transition-all ${
                 period === p ? 'bg-brand-600 text-white' : `${sub} hover:opacity-80`}`}>
               {p === '7d' ? 'Last 7 days' : p === '30d' ? 'Last 30 days' : 'Last 90 days'}
             </button>

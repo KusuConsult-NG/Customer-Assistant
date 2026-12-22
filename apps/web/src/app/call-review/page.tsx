@@ -201,12 +201,12 @@ export default function CallReviewPage() {
 
       <RoleNotice path="/call-review" />
 
-      <div className="flex gap-2">
+      <div className="flex flex-wrap gap-2">
         {(['unreviewed', 'reviewed', 'all'] as Filter[]).map((f) => (
           <button
             key={f}
             onClick={() => setFilter(f)}
-            className={`rounded-full px-4 py-1.5 text-sm border ${filter === f ? 'bg-emerald-600 text-white border-emerald-600' : 'border-slate-300 dark:border-slate-700'}`}
+            className={`whitespace-nowrap rounded-full px-4 py-1.5 text-sm border ${filter === f ? 'bg-emerald-600 text-white border-emerald-600' : 'border-slate-300 dark:border-slate-700'}`}
           >
             {f === 'unreviewed' ? `To review (${unreviewed})` : f === 'reviewed' ? 'Reviewed' : 'All calls'}
           </button>

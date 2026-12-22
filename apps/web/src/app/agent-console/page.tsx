@@ -407,7 +407,7 @@ export default function AgentConsolePage() {
       */}
       <h1 className="sr-only">Agent Console</h1>
       {/* Left: Conversation List */}
-      <div className="w-80 flex-shrink-0 flex flex-col border border-slate-200 dark:border-slate-800 rounded-2xl bg-white dark:bg-slate-900/80 overflow-hidden">
+      <div className={`w-full md:w-80 flex-shrink-0 flex-col ${liveId || activeId ? 'hidden md:flex' : 'flex'} border border-slate-200 dark:border-slate-800 rounded-2xl bg-white dark:bg-slate-900/80 overflow-hidden`}>
         <div className="p-4 border-b border-slate-200 dark:border-slate-800 space-y-3">
           <div className="flex items-center justify-between">
             <h2 className="font-bold text-slate-900 dark:text-white text-sm flex items-center gap-2">
@@ -568,7 +568,7 @@ export default function AgentConsolePage() {
       </div>
 
       {/* Middle: Chat Window */}
-      <div className="flex-1 flex flex-col border border-slate-200 dark:border-slate-800 rounded-2xl bg-white dark:bg-slate-900/80 overflow-hidden">
+      <div className={`flex-1 min-w-0 flex-col ${liveId || activeId ? 'flex' : 'hidden md:flex'} border border-slate-200 dark:border-slate-800 rounded-2xl bg-white dark:bg-slate-900/80 overflow-hidden`}>
         {liveId ? (
           /*
             A live call, read-only.
@@ -580,8 +580,15 @@ export default function AgentConsolePage() {
             control that silently does nothing.
           */
           <>
-            <div className="h-16 px-5 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between flex-shrink-0">
+            <div className="min-h-16 px-5 py-2 border-b border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2 flex-shrink-0">
               <div className="flex items-center gap-3">
+                <button
+                  className="md:hidden text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white"
+                  onClick={() => { setLiveId(null); setActiveId(null); }}
+                  aria-label="Back to inbox"
+                >
+                  ←
+                </button>
                 <div className="w-9 h-9 rounded-full bg-rose-100 dark:bg-rose-500/20 text-rose-600 dark:text-rose-400 flex items-center justify-center">
                   {activeLive?.channel === 'voice' ? <Phone className="w-4 h-4" /> : <MessageCircle className="w-4 h-4" />}
                 </div>
@@ -679,7 +686,7 @@ export default function AgentConsolePage() {
                     <button
                       onClick={handleTakeover}
                       disabled={takingOver}
-                      className="px-3 py-2 rounded-lg text-xs font-semibold bg-emerald-700 hover:bg-emerald-800 text-white disabled:opacity-50 flex items-center gap-2 transition-colors"
+                      className="whitespace-nowrap px-3 py-2 rounded-lg text-xs font-semibold bg-emerald-700 hover:bg-emerald-800 text-white disabled:opacity-50 flex items-center gap-2 transition-colors"
                     >
                       <Phone className="w-3.5 h-3.5" />
                       {takingOver ? 'Transferring…' : 'Transfer to a person'}
@@ -715,8 +722,15 @@ export default function AgentConsolePage() {
         ) : activeConv ? (
           <>
             {/* Header */}
-            <div className="h-16 px-5 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between flex-shrink-0">
+            <div className="min-h-16 px-5 py-2 border-b border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2 flex-shrink-0">
               <div className="flex items-center gap-3">
+                <button
+                  className="md:hidden text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white"
+                  onClick={() => { setLiveId(null); setActiveId(null); }}
+                  aria-label="Back to inbox"
+                >
+                  ←
+                </button>
                 <div className="w-9 h-9 rounded-full bg-blue-100 dark:bg-blue-500/20 text-blue-700 dark:text-blue-400 flex items-center justify-center text-sm font-bold">
                   {(activeConv.contact?.fullName || activeConv.contactName || '?')[0].toUpperCase()}
                 </div>
@@ -734,7 +748,7 @@ export default function AgentConsolePage() {
               {activeConv.channel !== 'VOICE' && (
                 <button
                   onClick={handleToggleHandoff}
-                  className={`flex items-center gap-2 px-3 py-1.5 rounded-lg text-xs font-semibold border transition-all ${
+                  className={`whitespace-nowrap flex items-center gap-2 px-3 py-1.5 rounded-lg text-xs font-semibold border transition-all ${
                     isHumanActive
                       ? 'bg-emerald-50 dark:bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 border-emerald-200 dark:border-emerald-500/30'
                       : 'bg-slate-50 dark:bg-slate-800/60 text-slate-600 dark:text-slate-400 border-slate-200 dark:border-slate-700 hover:border-slate-200 dark:border-slate-700'

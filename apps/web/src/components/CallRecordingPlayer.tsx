@@ -26,7 +26,7 @@ export function CallRecordingPlayer({ callId, playable }: { callId: string; play
   if (!playable) {
     return (
       <span className="group relative inline-block">
-        <button disabled className="px-3 py-1 rounded-lg bg-slate-100 dark:bg-slate-500/10 text-slate-600 dark:text-slate-400 border border-slate-200 dark:border-slate-500/20 text-xs font-semibold inline-flex items-center gap-1 cursor-not-allowed">
+        <button disabled className="whitespace-nowrap px-3 py-1 rounded-lg bg-slate-100 dark:bg-slate-500/10 text-slate-600 dark:text-slate-400 border border-slate-200 dark:border-slate-500/20 text-xs font-semibold inline-flex items-center gap-1 cursor-not-allowed">
           <Play className="w-3 h-3" /> Play Audio
         </button>
         <span className="absolute bottom-full left-1/2 -translate-x-1/2 mb-2 w-max px-2 py-1 text-[10px] text-white bg-gray-800 rounded opacity-0 group-hover:opacity-100 transition-opacity">No recording available</span>
@@ -59,7 +59,7 @@ export function CallRecordingPlayer({ callId, playable }: { callId: string; play
       <button
         onClick={load}
         disabled={loading}
-        className="px-3 py-1 rounded-lg bg-purple-50 dark:bg-purple-500/10 text-purple-700 dark:text-purple-400 border border-purple-200 dark:border-purple-500/20 hover:bg-purple-100 dark:hover:bg-purple-500/20 text-xs font-semibold inline-flex items-center gap-1 disabled:opacity-60"
+        className="whitespace-nowrap px-3 py-1 rounded-lg bg-purple-50 dark:bg-purple-500/10 text-purple-700 dark:text-purple-400 border border-purple-200 dark:border-purple-500/20 hover:bg-purple-100 dark:hover:bg-purple-500/20 text-xs font-semibold inline-flex items-center gap-1 disabled:opacity-60"
       >
         {loading ? <Loader2 className="w-3 h-3 animate-spin" /> : <Play className="w-3 h-3" />} Play Audio
       </button>

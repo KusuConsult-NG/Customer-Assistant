@@ -136,7 +136,7 @@ export default function BudgetPage() {
             role="tab"
             aria-selected={tab === k}
             onClick={() => setTab(k)}
-            className={`px-4 py-2 text-sm font-semibold border-b-2 -mb-px ${tab === k ? 'border-[#3b6102] text-slate-900 dark:text-white' : 'border-transparent text-slate-500'}`}
+            className={`whitespace-nowrap px-2.5 sm:px-4 py-2 text-sm font-semibold border-b-2 -mb-px ${tab === k ? 'border-[#3b6102] text-slate-900 dark:text-white' : 'border-transparent text-slate-500'}`}
           >
             {l}
           </button>
