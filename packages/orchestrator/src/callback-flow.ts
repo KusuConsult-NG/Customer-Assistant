@@ -8,10 +8,9 @@
  * something else. The nearest thing the platform could do was raise a ticket,
  * which nobody promised anyone a time for.
  *
- * A callback is a COMMITMENT, and the only thing that makes it one is that a
- * time was said out loud. So this collects two things — why, and when — and
- * the time the citizen picks is stored verbatim alongside the deadline it
- * computes to. An officer picking the record up says the same words back.
+ * It collects why, and when suits them. The time is a PREFERENCE, noted for
+ * the officer and never promised (owner, 22 Dec 2026: callbacks are booked but
+ * not placed until the owner changes the rule).
  *
  * ── Why the read-back stays ─────────────────────────────────────────────────
  *
@@ -29,7 +28,7 @@ export const CALLBACK_FLOW_NAME = 'request-callback';
 /**
  * The windows a citizen may choose, in the order they are offered.
  *
- * `minutes` is how long from now the promise falls due. These are deliberately
+ * `minutes` is how long from now the record falls due for staff. These are deliberately
  * coarse — a citizen asked for a precise minute would be given a precision the
  * agency cannot keep, and a missed exact time reads as a broken promise where
  * a missed window reads as a busy office.

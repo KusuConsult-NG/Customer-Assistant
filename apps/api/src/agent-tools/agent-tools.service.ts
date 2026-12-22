@@ -56,7 +56,7 @@ import {
   type AgentOrganization,
   type TeamPersona,
 } from './agent-tool-catalog';
-import { prisma, normalizePhoneNumber, phoneNumberVariants, ensureContactForPhone, isPlaceholderContactName, loadServiceCatalogue, locationsInLga, resolveLocation, resolveLga, upsertEnrollee, findAvailableSlots, serviceHoursFrom, formatLagos, BUSY_BOOKING_STATUSES, callbackReference, bookingReference, newReference, bestFaqMatch, combineFaqAndKnowledge, stitchChunks, nextServiceTime, outboundContactHoursFrom, OPEN_CALLBACK_STATUSES, wantsAnonymity, withCitizenCallbackLock } from '@ace/database';
+import { prisma, normalizePhoneNumber, phoneNumberVariants, ensureContactForPhone, isPlaceholderContactName, loadServiceCatalogue, locationsInLga, resolveLocation, resolveLga, upsertEnrollee, findAvailableSlots, serviceHoursFrom, formatLagos, BUSY_BOOKING_STATUSES, callbackReference, bookingReference, newReference, bestFaqMatch, combineFaqAndKnowledge, stitchChunks, nextServiceTime, outboundContactHoursFrom, OPEN_CALLBACK_STATUSES, wantsAnonymity, NO_TIME_PROMISED, withCitizenCallbackLock } from '@ace/database';
 import { TicketPriority } from '@ace/shared-types';
 import { SchedulingService } from '../scheduling/scheduling.service';
 import { ElevenLabsApi } from './elevenlabs-client';
@@ -212,12 +212,7 @@ export function callbackMinutes(whenMinutes: unknown): number {
   return Math.min(MAX_CALLBACK_MINUTES, Math.max(1, Math.round(n)));
 }
 
-/**
- * What the record says the caller was told. Owner, 22 Dec 2026: callbacks are booked but none is placed until the
- * owner changes the rule, so the line promises no time. It asks what day and time suit them, and staff see the
- * answer in their words (`preferredTime`).
- */
-export const NO_TIME_PROMISED = 'No time promised';
+/** Asked once a callback is booked; the answer is kept in the caller's words (`preferredTime`) for staff. */
 export const ASK_CALLBACK_TIME = 'What day and time would suit you?';
 export const ASK_CALLBACK_TIME_NOTE =
   `The callback is booked. Say the reference, then ask "${ASK_CALLBACK_TIME}" once. When they answer, call request-callback again with the reason (and anything they have added since), ` +

@@ -8,11 +8,8 @@
  * something else. The nearest thing the platform could do was raise a ticket,
  * which carries no time and promises nobody anything.
  *
- * A callback is a commitment, and the only thing that makes it one is that a
- * time was said out loud. These tests are about that promise: that a time is
- * always offered, that the citizen hears it read back before it is recorded,
- * and that what they were told is kept word for word for the officer who
- * eventually rings.
+ * The time is a preference: always asked for, read back before it is recorded,
+ * and never promised (owner, 22 Dec 2026).
  */
 import { advanceFlow, beginFlow, type FlowState } from '../src/flows';
 import {
@@ -122,7 +119,7 @@ describe('the callback form', () => {
     expect(last).toMatch(/about:/i);
     expect(last).toMatch(/my water supply has been off for three days/);
     expect(last).toMatch(/when:/i);
-    expect(last).toMatch(/within the hour/i);
+    expect(last).toMatch(/as early as possible/i);
   });
 
   it('only executes once the citizen confirms', () => {
@@ -140,7 +137,7 @@ describe('the callback form', () => {
     // than one shown nothing, because it looks like an answer.
     const slot = F.slots.find((s) => s.name === 'when')!;
     const { state } = play(GOOD);
-    expect(slot.display?.(state.collected)).toMatch(/within the hour/i);
+    expect(slot.display?.(state.collected)).toMatch(/as early as possible/i);
   });
 });
 
@@ -156,6 +153,22 @@ describe('the promise is made in the citizen\'s own language', () => {
     const { last } = play([...IDENTITY, 'ruwa ya kare', '2'], lang as Language);
     expect(last.length).toBeGreaterThan(0);
     expect(last).not.toMatch(/\{\w+\}/); // no unfilled placeholder
+  });
+});
+
+describe('no time is promised (owner, 22 Dec 2026)', () => {
+  it.each(SUPPORTED_LANGUAGES)('the confirmation notes the time they prefer, in %s', (lang) => {
+    const said = t(lang as Language, 'callback_confirmed', { ref: '52719', number: '+234800', when: 'WHEN' });
+    for (const part of ['52719', '+234800', ': WHEN.']) expect(said).toContain(part);
+    expect(said).not.toMatch(/\{\w+\}/);
+    const open = t(lang as Language, 'callback_already_open', { ref: '52719' });
+    expect(open).toContain('52719');
+    expect(open).not.toMatch(/\{\w+\}/);
+  });
+
+  it('never says someone will call, or within the hour', () => {
+    const all = ['callback_confirmed', 'callback_already_open', 'callback_window_hour', 'callback_when_ask'].map((k) => t('en', k as any)).join(' ');
+    expect(all).not.toMatch(/will call|within the hour/i);
   });
 });
 

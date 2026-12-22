@@ -4,7 +4,7 @@ import {
   HandoffReason,
   ChannelType,
 } from '@ace/shared-types';
-import { createSelfieRequest, prisma, selfieUploadUrl, withWhatsAppCredentials, normalizePhoneNumber, phoneNumberVariants, createTicketWithUniqueNumber, upsertEnrollee, Prisma, isOverlapViolation as isSlotTakenError, withDeadlockRetry, findAvailableSlots, serviceHoursFrom, callbackReference, bookingReference, newReference, nextServiceTime, outboundContactHoursFrom, ensureContactForPhone, loadServiceCatalogue, seedCatalogue, canRegister, formatLagos, BUSY_BOOKING_STATUSES, recordAgencyAuditBestEffort, isPlaceholderContactName, classifyComplaint, wantsAnonymity, looksLikeComplaint, PLATEAU_LGAS, recordKnowledgeGap, bestFaqMatch, combineFaqAndKnowledge, stitchChunks, withCitizenCallbackLock } from '@ace/database';
+import { createSelfieRequest, prisma, selfieUploadUrl, withWhatsAppCredentials, normalizePhoneNumber, phoneNumberVariants, createTicketWithUniqueNumber, upsertEnrollee, Prisma, isOverlapViolation as isSlotTakenError, withDeadlockRetry, findAvailableSlots, serviceHoursFrom, callbackReference, bookingReference, newReference, nextServiceTime, outboundContactHoursFrom, ensureContactForPhone, loadServiceCatalogue, seedCatalogue, canRegister, formatLagos, BUSY_BOOKING_STATUSES, recordAgencyAuditBestEffort, isPlaceholderContactName, classifyComplaint, wantsAnonymity, looksLikeComplaint, PLATEAU_LGAS, recordKnowledgeGap, bestFaqMatch, combineFaqAndKnowledge, stitchChunks, NO_TIME_PROMISED, withCitizenCallbackLock } from '@ace/database';
 import {
   detectLanguage, asLanguage, t, LANGUAGE_NAMES, SPEAKABLE_LANGUAGES,
   explicitLanguageRequest, wantsLanguageMenu, parseLanguageChoice, LANGUAGE_MENU_MARKER,
@@ -3095,7 +3095,6 @@ export class ConversationOrchestrator {
       return {
         replyText: t(lang, 'callback_already_open', {
           ref: callbackReference(existing),
-          when: existing.promisedText,
         }),
         intentDetected: 'REQUEST_CALLBACK',
         confidenceScore: 0.95,
@@ -3127,9 +3126,8 @@ export class ConversationOrchestrator {
    *
    * `dueAt` is pulled forward into the agency's serving hours rather than set
    * to "now + N" blindly: a citizen who asks at 17:50 for a call "within the
-   * hour" would otherwise be promised 18:50, when the office is shut, and the
-   * promise would be broken before it was made. `promisedText` keeps what they
-   * were actually told, so the officer who rings says the same thing.
+   * hour" would otherwise fall due at 18:50, when the office is shut. The time
+   * they asked for is kept in `preferredTime`; none is promised.
    */
   private async completeCallback(
     context: ConversationContext,
@@ -3161,7 +3159,6 @@ export class ConversationOrchestrator {
     // serving hours were set to 0-24.
     const hours = await outboundContactHoursFrom(prisma, context.organizationId);
     const dueAt = nextServiceTime(new Date(Date.now() + window.minutes * 60_000), hours);
-    const promisedText = t(lang, window.key as any);
 
     // ── The details go on the CUSTOMER RECORD, not only the callback ──────
     //
@@ -3212,7 +3209,7 @@ export class ConversationOrchestrator {
       });
       if (open) {
         return {
-          replyText: t(lang, 'callback_already_open', { ref: callbackReference(open), when: open.promisedText }),
+          replyText: t(lang, 'callback_already_open', { ref: callbackReference(open) }),
           intentDetected: 'REQUEST_CALLBACK',
           confidenceScore: 0.95,
           shouldHandoff: false,
@@ -3235,7 +3232,9 @@ export class ConversationOrchestrator {
             .filter(Boolean)
             .join(' — ')
             .slice(0, 1000),
-          promisedText,
+          promisedText: NO_TIME_PROMISED,
+          // In English: staff read it, and the phone line says it back to them.
+          preferredTime: t('en', window.key as any).toLowerCase(),
           dueAt,
           conversationId: context.conversationId ?? null,
         },
@@ -3245,7 +3244,7 @@ export class ConversationOrchestrator {
         replyText: t(lang, 'callback_confirmed', {
           ref: callbackReference(record),
           number: normalizePhoneNumber(phone),
-          when: promisedText.toLowerCase(),
+          when: t(lang, window.key as any).toLowerCase(),
         }),
         intentDetected: 'REQUEST_CALLBACK',
         confidenceScore: 0.95,
