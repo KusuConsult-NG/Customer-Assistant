@@ -28,6 +28,7 @@ import {
   PLATEAU_MALE_NAMES,
   TEAM_PERSONAS,
   isPlateauStateOrg,
+  nameAndPlaceQuestion,
   openingForUnknownCaller,
   renderWelcome,
   resolvePersona,
@@ -113,6 +114,7 @@ export function assistantStaticLines(org: AgentOrganization): string[] {
     ...new Set([
       ...shared,
       WELCOME_DEFAULT,
+      ...[nameAndPlaceQuestion(org.welcomeMessage)].filter((q): q is string => !!q),
       LANGUAGE_QUESTION,
       // A returning caller's opening (17 Dec 2026): its fixed sentences; the one with their name is made live.
       returningGreeting(org),
@@ -121,6 +123,7 @@ export function assistantStaticLines(org: AgentOrganization): string[] {
       ...clipSentences(farewellFor('pcm')),
       ...ALL_FILLERS,
       'Sorry about that.',
+      ...CAN_HEAR_LINES,
       CHECK_IN_LINES.en,
       CHECK_IN_LINES.pcm,
       REPEAT_LINES.en,
@@ -154,6 +157,17 @@ export function hausaStaticLines(recorded = hausaWelcomeRecording() !== null): s
     ].map((l) => pronounced(l, undefined, 'ha'))),
   ];
 }
+
+/**
+ * What the model says to a caller asking whether they are heard, as it said it on live calls. The voice takes
+ * 0.6 to 2.8 s to make a sentence, and this caller already doubts the line; from disk it starts at once.
+ */
+export const CAN_HEAR_LINES = ['', ', ma', ', sir'].flatMap((t) => [
+  `Yes, I can hear you clearly${t}.`,
+  `I can hear you clearly${t}.`,
+  `Please go ahead${t}.`,
+  `Please go ahead${t}. I'm listening.`,
+]).flatMap((l) => clipSentences(l));
 
 /**
  * The call script's own words (agent-tool-catalog SYSTEM_PROMPT), quoted

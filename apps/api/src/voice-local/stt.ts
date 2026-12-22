@@ -10,9 +10,10 @@ export interface SttEvents {
   /**
    * A finalised piece; `endOfTurn` when Deepgram judged the caller stopped.
    * `silenceMs`: how much silence after the last word Deepgram had heard when
-   * it judged so (its own audio clock), when it says.
+   * it judged so (its own audio clock), when it says. `confidence`: how sure
+   * recognition was of the words (0–1), when it says.
    */
-  onFinal(text: string, endOfTurn: boolean, silenceMs?: number, fromFinalize?: boolean): void;
+  onFinal(text: string, endOfTurn: boolean, silenceMs?: number, fromFinalize?: boolean, confidence?: number): void;
   /** Deepgram's word-gap detector: the caller has stopped, whatever endpointing said. */
   onUtteranceEnd(silenceMs?: number): void;
   onError(err: Error): void;
@@ -126,7 +127,9 @@ export function dispatchDeepgram(msg: any, events: SttEvents): void {
       const silence = msg.speech_final && words.length
         ? silenceAfterLastWord(Number(msg.start) + Number(msg.duration), words[words.length - 1]?.end)
         : undefined;
-      events.onFinal(text.trim(), msg.speech_final === true, silence, msg.from_finalize === true);
+      const sure = Number(alt?.confidence);
+      if (text.trim() && alt?.confidence != null && Number.isFinite(sure)) events.onFinal(text.trim(), msg.speech_final === true, silence, msg.from_finalize === true, sure);
+      else events.onFinal(text.trim(), msg.speech_final === true, silence, msg.from_finalize === true);
     }
   } else if (text.trim()) {
     events.onInterim(text.trim());

@@ -1,6 +1,6 @@
 import { Injectable, BadRequestException } from '@nestjs/common';
 import { BrowserCallingService } from './browser-calling.service';
-import { prisma, withTelephonyCredentials, ensureContactForPhone, phoneNumberVariants } from '@ace/database';
+import { prisma, withTelephonyCredentials, ensureContactForPhone, isPlaceholderContactName, phoneNumberVariants } from '@ace/database';
 import { callWithholding, isCallWithheld, redactCall, type Viewer } from '../common/case-visibility';
 import { recordingPlayable } from '../common/call-recording';
 import { WebhookDispatcherService } from '../webhooks/webhook-dispatcher.service';
@@ -937,7 +937,15 @@ export class TelephonyService {
     const withheld = viewer ? await callWithholding({ ...viewer, organizationId }) : null;
     const data = rows.map((r) => {
       const row = { ...r, recordingPlayable: recordingPlayable(r, !!agent?.agentId) };
-      return withheld && isCallWithheld(withheld, r.id) ? redactCall(row) : row;
+      if (withheld && isCallWithheld(withheld, r.id)) return redactCall(row);
+      const m = (r.contact?.metadata as Record<string, unknown> | null) ?? {};
+      return {
+        ...row,
+        callerName: r.contact && !isPlaceholderContactName(r.contact.fullName) ? r.contact.fullName : null,
+        callerPlace: String(m.community ?? '').trim() || r.contact?.city || null,
+        // Saved as heard and doubtful: a staff member checks it on Call Review.
+        nameNeedsCheck: m.nameNeedsCheck === true,
+      };
     });
     return { data, total, page, limit, totalPages: Math.ceil(total / limit) };
   }

@@ -2,11 +2,14 @@ import {
   agentPromptFor,
   firstMessageFor,
   isPlateauStateOrg,
+  nameAndPlaceQuestion,
   openingForUnknownCaller,
   renderWelcome,
   type AgentOrganization,
   type TeamPersona,
 } from '../agent-tools/agent-tool-catalog';
+import { FIELD_LABELS, WELCOME_DEFAULT } from '../agent-tools/caller-profile';
+import { PER_CALL_HEADING } from './llm';
 import { sayWithSaveOn } from './voice-tools';
 
 /**
@@ -209,12 +212,10 @@ export function callSystemPrompt(
         ? `\nThis returning caller's saved preferred language is Nigerian Pidgin. Reply ONLY in Nigerian Pidgin from the start of this call unless they ask to switch languages.`
         : '';
   return (
+    // The same for every caller of the same kind, then what is this call's own: the shared part is written to the
+    // provider's cache once (llm.ts PER_CALL_HEADING), so nothing about the caller or the clock may come before it.
     template +
-    `\n\n## This call\n\nThe {{placeholders}} above stand for these values on this call. Always say the value; never say a placeholder or its braces aloud.\n` +
-    used.map((k) => `- {{${k}}} = ${vars[k] ? JSON.stringify(vars[k]) : '(none)'}`).join('\n') +
-    `\n\nIt is now ${now.toLocaleString('en-GB', { timeZone: org.timezone || 'Africa/Lagos', dateStyle: 'full', timeStyle: 'short' })} at the agency.` +
-    ` Caller status: ${vars.sip_callerstatus || 'unknown'}.` +
-    savedNote +
+    `\n\n## On this line\n` +
     `\n${CALLER_GENDER_RULE}` +
     `\nYou are speaking on a telephone line. Sound like a warm, natural Nigerian colleague in a free-flowing conversation — NEVER like a robot or newsreader. Keep each turn short: usually one or two sentences and ONE question, then stop and let the caller answer. Longer turns only for the PHASE 6 summary, a reference number, and details the caller asked for (three items at a time, then ask whether to continue). Never use lists, headings, or symbols.` +
     `\nNEVER say filler phrases like "let me check", "wait a second", "one moment", or "hold on" — this overrides any such expression suggested by the agency's text above. Call any tool silently and answer directly. When calling search-knowledge, output NO spoken preamble before the tool call — never say "Thank you for your question" or any introductory sentence before searching; wait for the search result and speak the answer directly. Never repeat "How may I assist you today?" or repeat a location confirmation question you already asked.` +
@@ -224,13 +225,22 @@ export function callSystemPrompt(
       : `\nWhen you save a detail with update-caller-profile, write your spoken reply (your thanks and your next question) in the SAME response as the save, never a save on its own: the caller then hears you at once.`) +
     `\nSave each detail with update-caller-profile as soon as the caller says it, in the same reply, exactly as you heard it — never read a name, place or number back (staff review every call and correct what the line misheard). Never say you have updated, saved, registered or noted something unless the tool that does it was called in that reply and succeeded.` +
     `\nAsk where the caller is calling from with exactly these words: "Where are you calling from?" — NEVER ask for their ward or Local Government Area. When they answer (such as "Zawan" or "Rantya"), call update-caller-profile immediately with community in the SAME reply, as they said it — the tool works out the ward and LGA itself. Never read the place back. If a caller clearly names their Local Government Area, pass it as lga too.` +
+    (nameAndPlaceQuestion(org.welcomeMessage)
+      ? `\nIn English, a new caller has already been asked for their name and where they are calling from in one question. Save whatever they give in ONE update-caller-profile call (fullName and community). If they gave both, never ask "Where are you calling from?": go to PHASE 3. If they gave only one, ask only for the other.`
+      : '') +
     `\nWhen the caller has just answered your question (such as their name or where they are calling from), you may open your reply with one of the script's own short acknowledgements, word for word: "Okay, thank you.", "Thank you for that information." or "Thank you for confirming that." (the voice has these ready, so the caller hears you at once), then go on in the same reply. Keep that opening acknowledgement sentence exact and WITHOUT the caller's name (say their name in the next sentence if needed) so the cached voice clip plays immediately. Vary them and never use the same one twice in a row. When the caller has asked you something, is upset, or is reporting an emergency, answer them directly instead — never open an enquiry response with "Thank you" or any filler.` +
     `\nNever ask a question the caller has already answered in this call (if they said "for two weeks", do not ask when it started); skip that question and ask the next one.` +
     `\n${KNOWLEDGE_RULE}` +
     `\nPhone audio can mishear Nigerian names or places (for example hearing "Plateau State" as "Black Estate"). If a phrase sounds garbled or unfamiliar to Plateau State, NEVER repeat it back as fact and NEVER put it in quotation marks to say you have no information about it (never say 'I do not have information on "Pampa"' or 'about "Victor"') — instead, politely ask the caller to repeat or spell what they said.` +
     `\nIf you did not understand what the caller said, say so and ask them to repeat it. Never guess what they meant, and never suggest a topic, office or person they did not mention (1 Dec 2026: a caller's ward, misheard as two unclear words, was answered with a question about an office the caller never mentioned).` +
     `\nWhen a caller spells a word letter by letter, use exactly their spelling.` +
-    `\nKeep replies short in Hausa and Pidgin exactly as in English: one or two sentences and one question. Asked what you are, answer in at most two short sentences.`
+    `\nKeep replies short in Hausa and Pidgin exactly as in English: one or two sentences and one question. Asked what you are, answer in at most two short sentences.` +
+    PER_CALL_HEADING +
+    `\nThe {{placeholders}} above stand for these values on this call. Always say the value; never say a placeholder or its braces aloud.\n` +
+    used.map((k) => `- {{${k}}} = ${vars[k] ? JSON.stringify(vars[k]) : '(none)'}`).join('\n') +
+    `\n\nIt is now ${now.toLocaleString('en-GB', { timeZone: org.timezone || 'Africa/Lagos', dateStyle: 'full', timeStyle: 'short' })} at the agency.` +
+    ` Caller status: ${vars.sip_callerstatus || 'unknown'}.` +
+    savedNote
   );
 }
 
@@ -254,7 +264,15 @@ export function callOpening(
     : opts.askLanguage
       ? withLanguageQuestion(opening).opening
       : opening;
-  return fillVariables(adjusted, vars);
+  return fillVariables(adjusted, asNewCallerIsAsked(org, vars));
+}
+
+/** A caller the line does not know is asked the agency's own name-and-place question, when its greeting ends with one. */
+function asNewCallerIsAsked(org: AgentOrganization, vars: CallVariables): CallVariables {
+  const own = nameAndPlaceQuestion(org.welcomeMessage);
+  // "full name" alone: their place is on file (caller-profile callerVariablesFor), so only the name is asked.
+  const placeOnFile = vars.sip_callermissing === FIELD_LABELS.fullName;
+  return own && !placeOnFile && (!vars.sip_welcome || vars.sip_welcome === WELCOME_DEFAULT) ? { ...vars, sip_welcome: own } : vars;
 }
 
 /** Strip the closing question (`{{sip_welcome}}` or final `?` sentence) so a saved-language welcome can follow directly. */
@@ -301,5 +319,5 @@ export function withLanguageQuestion(opening: string): { opening: string; welcom
 /** What the opening would have ended with: said after the caller chooses English. */
 export function callWelcome(org: AgentOrganization, persona: TeamPersona, vars: CallVariables, now: Date, override?: string): string {
   const own = withLanguageQuestion(openingTemplate(org, persona, now, override)).welcome;
-  return fillVariables(own ?? '{{sip_welcome}}', vars).trim() || 'How may I help you today?';
+  return fillVariables(own ?? '{{sip_welcome}}', asNewCallerIsAsked(org, vars)).trim() || 'How may I help you today?';
 }

@@ -1,4 +1,5 @@
 import { FRAME_BYTES, FRAME_MS } from './audiosocket';
+import { BARGE_IN_RMS, CALLER_VOICE_RMS, NoiseFloor, noiseLimitsMode } from './noise';
 import { CallRecorder, forPlayback, rms, silence, StreamingPlaybackEdges, toFrames } from './pcm';
 import { holdLinesInOrder, holdNeeded, replyIsComing, ALL_FILLERS, ALL_HAUSA_FILLERS, ALL_PIDGIN_FILLERS, agentAskedSomething, BEFORE_YOU_GO_LINES, CHECK_IN_LINES, FOLLOW_UP_LINES, nextMoreLine, LOOKUP_TOOLS, REPEAT_LINES, isCallerEnquiry, isDistress, lookupPool, pickFiller, thanksPool, withoutEchoedAck } from './fillers';
 import { SentenceSplitter, TITLE_ABBREVIATIONS, type ChatMessage, type LlmEvent, type LlmUsage, type OnUsage, type ToolCall } from './llm';
@@ -435,8 +436,8 @@ export function replyDeadlineMs(): number {
   return Number.isFinite(n) && n >= 0 && n <= 8_000 ? Math.round(n) : REPLY_DEADLINE_MS;
 }
 const MAX_TOOL_ROUNDS = 6;
-/** Caller audio louder than this, with words recognised, while we talk = barge-in. */
-const BARGE_IN_RMS = 900;
+/** The fixed limits, and the ones raised above a call's background noise: noise.ts. */
+export { BARGE_IN_RMS, CALLER_VOICE_RMS };
 /** Caller loudness counts for a barge-in this long after it was heard: recognition's words arrive after the sound. */
 export const BARGE_IN_LOUD_WINDOW_MS = 1_000;
 /**
@@ -446,15 +447,51 @@ export const BARGE_IN_LOUD_WINDOW_MS = 1_000;
  */
 export const STOP_WORD = /^(stop|wait|no|sorry|hello|excuse me|hold on|one second|one minute)[.!?,]*$/i;
 
+/** LOCAL_VOICE_READY_REPLIES=off gives every turn to the model again. */
+function readyRepliesOn(): boolean {
+  return !/^(0|off|false|no)$/i.test(process.env.LOCAL_VOICE_READY_REPLIES?.trim() ?? '');
+}
+
+/**
+ * The reply to a turn that has only one right answer, given without the model (owner, 22 Dec 2026: spend less on
+ * OpenAI). It plays from disk at once and saves a request of about 13,000 tokens. The whole turn must be one of
+ * these; with anything more in it, null, and the model answers.
+ */
+export function readyReply(said: string, agentWords: string): { kind: 'place_confirmed' | 'can_hear'; text: string } | null {
+  const plain = (t: string) => t.toLowerCase().replace(/[^\p{L}\p{N}']+/gu, ' ').trim();
+  const words = plain(said);
+  const lastSentence = clipSentences(agentWords).pop() ?? '';
+  const place = /^are you still calling from (.+)\?$/i.exec(lastSentence)?.[1];
+  if (place) {
+    const rest = words.replace(/^(?:(?:yes|yeah|yep|yup|correct|that's right|that is right)(?: |$))+/, '');
+    const tail = rest.replace(/ ?\b(?:please|sir|ma|thank you)$/, '').trim();
+    const still = /^(?:still|(?:i am|i'm)(?: still)?(?: (?:there|here))?)?$/.test(tail);
+    const named = /^(?:(?:i am|i'm) )?(?:still )?(?:calling )?(?:in|from|at) (.+)$/.exec(tail)?.[1];
+    if (rest !== words && (still || named === plain(place))) {
+      return { kind: 'place_confirmed', text: 'Thank you for confirming that. Now, how may the Plateau State Government assist you today?' };
+    }
+  }
+  if (/^(?:hello )*(?:(?:can you|do you|are you) hear(?:ing)? me(?: now| clearly| well)?|are you (?:still )?there)$/.test(words)) {
+    return { kind: 'can_hear', text: `Yes, I can hear you clearly. ${lastSentence.endsWith('?') ? lastSentence : 'Please go ahead.'}` };
+  }
+  return null;
+}
+
+/**
+ * All they said is that they are there ("Okay.", "Hello?"). While a reply is being made and none of it has been
+ * heard, it changes nothing: the reply answers it. Thrown away and made again, the caller waited about 11 s
+ * (22 Dec 2026, call 4bd9ebbc). "Yes" and "No" are answers, and "wait" a request, so they are not here.
+ */
+export function onlyListening(text: string): boolean {
+  return /^(?:(?:okay|ok|alright|all right|hello|mm+|hmm+|mm-?hmm|uh-?huh)[\s.,!?]*){1,3}$/i.test(text.trim());
+}
+
 /** Whether what recognition has heard so far, while the agent speaks, is the caller taking the turn. */
 export function isBargeIn(text: string, loudForMs: number | null): boolean {
   if (loudForMs === null || loudForMs > BARGE_IN_LOUD_WINDOW_MS) return false;
   const t = text.trim();
   return t.split(/\s+/).filter(Boolean).length >= 2 || STOP_WORD.test(t);
 }
-
-/** A caller frame louder than this is someone speaking; a phone line's own noise stays well below it. */
-export const CALLER_VOICE_RMS = 300;
 
 /**
  * What reached the call from the caller's side, for the call-ended log line.
@@ -496,6 +533,18 @@ export class VoiceSession {
   private callerVoiceFrames = 0;
   /** Frames loud enough to be speech since the last caller turn was taken (words without voice are not a turn). */
   private voiceFramesSinceTurn = 0;
+  /** The background on this call, and the limits raised above it (noise.ts). In `shadow` they are only logged. */
+  private readonly noise = new NoiseFloor();
+  private readonly noiseMode = noiseLimitsMode();
+  /**
+   * The levels behind voiceFramesSinceTurn. Judged against the background when the turn ends: in a call's
+   * first second it is not known yet, and noise counted then would stand for the caller's voice.
+   */
+  private levelsSinceTurn: number[] = [];
+  /** As lastLoudAt, with the raised limit. */
+  private lastOverNoiseAt = 0;
+  /** How sure recognition was of this turn's least certain words (0–1). */
+  private turnConfidence: number | null = null;
   /** When the last turn was committed, and how much voice it had: late words follow a voiced turn (isLateWords). */
   private lastCommitAt = 0;
   private lastCommitVoiced = 0;
@@ -678,7 +727,7 @@ export class VoiceSession {
   private sttEvents(): SttEvents {
     return {
       onInterim: (text) => this.onInterim(text),
-      onFinal: (text, end, silenceMs, fromFinalize) => this.onFinal(text, end, silenceMs, fromFinalize),
+      onFinal: (text, end, silenceMs, fromFinalize, confidence) => this.onFinal(text, end, silenceMs, fromFinalize, confidence),
       onUtteranceEnd: (silenceMs) => this.turnEnded({ by: 'utterance_end', silenceMs }),
       onError: (err) => this.fail(`speech recognition: ${err.message}`),
     };
@@ -842,23 +891,28 @@ export class VoiceSession {
     this.recorder.add('caller', this.callerIndex, frame);
     const level = rms(frame);
     this.callerFrames++;
-    if (level > CALLER_VOICE_RMS) {
+    if (this.noiseMode !== 'off') this.noise.add(level);
+    const raised = this.noise.limits();
+    const limits = this.noiseMode === 'on' ? raised : { voice: CALLER_VOICE_RMS, loud: BARGE_IN_RMS };
+    if (this.noiseMode !== 'off' && level > CALLER_VOICE_RMS) this.levelsSinceTurn.push(level);
+    if (level > raised.loud) this.lastOverNoiseAt = this.now();
+    if (level > limits.voice) {
       this.callerVoiceFrames++;
       this.voiceFramesSinceTurn++;
     }
     if (level > this.callerPeak) this.callerPeak = level;
     this.recentLevel = this.recentLevel * 0.7 + level * 0.3;
-    if (level > BARGE_IN_RMS) {
+    if (level > limits.loud) {
       const t = this.now();
       if (!this.lastLoudAt || t - this.lastLoudAt > 300) this.loudSince = t;
       this.lastLoudAt = t;
     }
-    this.listenForGender(frame, level);
+    this.listenForGender(frame, level, limits.voice);
     if (this.deps.smartTurn) {
       if (this.recentCaller.length >= SMART_TURN_FRAMES) this.recentCaller.shift();
       this.recentCaller.push(Buffer.from(frame));
     }
-    if (level > CALLER_VOICE_RMS) {
+    if (level > limits.voice) {
       this.lastVoiceAt = this.now();
       // They went on: whatever was asked of recognition, the turn is not over.
       this.finalizeAsked = 0;
@@ -877,9 +931,9 @@ export class VoiceSession {
    * next reply, and the caller's record keeps it for the next call. Once per
    * call; the caller's own words ("I am a woman") still win, through the model.
    */
-  private listenForGender(frame: Buffer, level: number): void {
+  private listenForGender(frame: Buffer, level: number, voiceLimit: number): void {
     if (this.genderDecided) return;
-    if (level <= CALLER_VOICE_RMS || this.playQueue.length > 0) {
+    if (level <= voiceLimit || this.playQueue.length > 0) {
       this.voiceGender.gap();
       return;
     }
@@ -916,6 +970,11 @@ export class VoiceSession {
 
   // ── Listening ─────────────────────────────────────────────────────────────
 
+  /** A reply to the caller's last turn is being made, and none of it has been heard yet. */
+  private replyUnheard(): boolean {
+    return this.responding && !this.turnFirstAudio && this.turnUserMessage >= 0 && !this.hangupRequested && !this.continuing;
+  }
+
   private onInterim(text: string): void {
     if (text) {
       this.lastInterim = text;
@@ -926,12 +985,14 @@ export class VoiceSession {
     }
     this.lastCallerSpeech = this.now();
     this.lastActivity = this.now();
+    // It may be the start of more ("Okay, I am calling about…"): the next words decide.
+    if (this.replyUnheard() && onlyListening(text)) return;
     // The caller carries on after a pause, before any of the reply has been
     // heard: they had not finished ("I'm calling you from … Rantya"). The
     // reply to the first half is dropped and the whole answer is taken as one
     // turn. Answered in halves, the first half got the question asked again,
     // and the second ("Okay, go ahead") was taken as a yes to it.
-    if (this.responding && !this.turnFirstAudio && this.turnUserMessage >= 0 && !this.hangupRequested && !this.continuing) {
+    if (this.replyUnheard()) {
       // Reverted 30 Nov 2026 (#193): judging "a repeat" first let the filler and the answer play over a caller
       // still talking, and dropped answers that restated earlier words. The caller speaking stops the agent at once.
       this.continuing = true;
@@ -965,12 +1026,13 @@ export class VoiceSession {
     }
   }
 
-  private onFinal(text: string, endOfTurn: boolean, silenceMs?: number, fromFinalize?: boolean): void {
+  private onFinal(text: string, endOfTurn: boolean, silenceMs?: number, fromFinalize?: boolean, confidence?: number): void {
     if (text && this.calm && isDistress(text)) this.calm = false;
     if (text) {
       this.lastInterim = '';
       this.finals++;
       this.heard.push(text);
+      if (confidence != null) this.turnConfidence = Math.min(this.turnConfidence ?? 1, confidence);
       // The end-of-turn result comes AFTER recognition's own silence wait, so
       // it is not when the caller stopped; segments within the turn are. A
       // finalised one (Smart Turn) comes after the line's own wait: the caller
@@ -1175,14 +1237,33 @@ export class VoiceSession {
     if (!said || this.outcome) return;
     // Words, but no voice behind them: the line's audio arrived and none of it since the last turn was
     // loud enough to be speech. Recognition wrote them from noise or silence; they are not the caller's.
-    const voiced = this.voiceFramesSinceTurn;
+    const voiceLimit = this.noise.limits().voice;
+    const overNoise = this.levelsSinceTurn.filter((l) => l > voiceLimit).length;
+    this.levelsSinceTurn = [];
+    const voiced = this.noiseMode === 'on' ? overNoise : this.voiceFramesSinceTurn;
     this.voiceFramesSinceTurn = 0;
+    const confidence = this.turnConfidence;
+    this.turnConfidence = null;
     // Recognition can finalise the last words of a turn after the turn has ended: their voice was
     // counted in that turn, not this one. 19 Dec 2026, call 73e4d654: "Okay, my name is Samuel" ended
     // the turn and "Wilson" came 4.6 s later with 60 ms of voice; dropped, the agent asked for the
     // surname the caller had already given. Words that close behind a voiced turn are the caller's.
     const lateWords = voiced < MIN_VOICE_FRAMES && isLateWords(this.now() - this.lastCommitAt, this.lastCommitVoiced);
     if (lateWords) this.deps.log('voice_local_late_words', { words: said.split(/\s+/).length, after_ms: this.now() - this.lastCommitAt });
+    // Counts and levels only, never the caller's words (turn-latency.py reads these).
+    if (this.noiseMode !== 'off') {
+      this.deps.log('voice_local_noise_check', {
+        mode: this.noiseMode,
+        background: Math.round(this.noise.level),
+        voice_limit: Math.round(voiceLimit),
+        words: said.split(/\s+/).length,
+        voiced_ms: voiced * FRAME_MS,
+        over_noise_ms: overNoise * FRAME_MS,
+        // Dropped by the raised limits as words with no voice behind them.
+        would_drop: requireVoiceForWords() && !lateWords && this.callerFrames >= MIN_AUDIO_FRAMES_TO_JUDGE && overNoise < MIN_VOICE_FRAMES,
+        confidence: confidence === null ? null : Math.round(confidence * 100) / 100,
+      });
+    }
     if (requireVoiceForWords() && !lateWords && this.callerFrames >= MIN_AUDIO_FRAMES_TO_JUDGE && voiced < MIN_VOICE_FRAMES) {
       this.heard = [];
       this.turnAudio = [];
@@ -1246,6 +1327,14 @@ export class VoiceSession {
       this.pendingTurn = true;
       return;
     }
+    if (this.replyUnheard() && !this.pendingTurn && onlyListening(said)) {
+      this.turnAudio = [];
+      const m = this.messages[this.turnUserMessage] as { role: 'user'; content: string };
+      m.content = `${m.content} ${said}`;
+      if (this.turnUserTranscript >= 0) this.transcript[this.turnUserTranscript].message += ` ${said}`;
+      this.deps.log('voice_local_reply_kept', { words: said.split(/\s+/).length });
+      return;
+    }
     if (this.responding) {
       // They spoke while we were still answering. Their words go into the
       // history AFTER whatever we had already said, once the interrupted turn
@@ -1267,6 +1356,13 @@ export class VoiceSession {
     this.turnAudio = [];
     this.transcript.push({ role: 'user', message: said, atSecs: this.secs() });
     if (this.maybeHandleMidCallLanguageSwitch(said)) return;
+    const ready = this.activeLanguage === 'en' && readyRepliesOn() ? readyReply(said, this.lastAgentWords()) : null;
+    if (ready) {
+      this.messages.push({ role: 'user', content: said });
+      this.deps.log('voice_local_ready_reply', { kind: ready.kind });
+      void this.speakFixed(ready.text);
+      return;
+    }
     this.messages.push({ role: 'user', content: said });
     this.turnUserMessage = this.messages.length - 1;
     this.turnUserTranscript = this.transcript.length - 1;
@@ -1687,6 +1783,13 @@ export class VoiceSession {
       after_voice_ms: this.loudSince ? this.now() - this.loudSince : null,
       words: heard.split(/\s+/).filter(Boolean).length,
       was_playing: playing,
+      ...(this.noiseMode === 'off'
+        ? {}
+        : {
+            background: Math.round(this.noise.level),
+            // The raised limits would not have stopped the agent here.
+            would_hold: !this.lastOverNoiseAt || this.now() - this.lastOverNoiseAt > BARGE_IN_LOUD_WINDOW_MS,
+          }),
     });
   }
 
@@ -1731,6 +1834,12 @@ export class VoiceSession {
   private nameStillNeeded(): boolean {
     const declined = /\b(rather not|don'?t want to (?:give|say)|no name|prefer not|i no (?:wan|go) (?:give|talk))\b/i.test(callerWordsInCall(this.messages));
     return !this.setup.nameOnFile && !this.nameSaved && !declined;
+  }
+
+  /** What the agent last said to the caller. */
+  private lastAgentWords(): string {
+    const last = [...this.messages].reverse().find((m) => m.role === 'assistant' && typeof m.content === 'string' && m.content.trim());
+    return last ? String(last.content) : this.setup.opening;
   }
 
   /** A fixed line in the call's language, recorded in the history and the call record; `thenEnd` ends the call after it. */
@@ -2939,7 +3048,9 @@ const PURPOSE_STOP = new Set(
   ('about regarding concerning asking calling enquiring inquiring requesting reporting looking trying want wanted would like know find ' +
     'question enquiry inquiry request complaint report call that this what which with from your their there here today please thank thanks ' +
     'plateau state government centre center contact citizen tambaya game kana kina kuna kake kike kuke neman just clarify mean something else sorry ' +
-    'bukatar sani wannan jihar filato gwamnatin dey wetin abeg make know').split(' '),
+    'bukatar sani wannan jihar filato gwamnatin dey wetin abeg make know ' +
+    // No topic at all: "a particular service, or an issue you're having" (22 Dec 2026).
+    "particular specific service services issue issues problem problems matter matters something anything mind you're having have facing experiencing").split(' '),
 );
 const PURPOSE_TOPIC =
   /^(office|offices|official|officials|person|people|commissioner|commissioners|ministry|ministries|agency|department|governor|deputy|chairman|secretary|director|project|projects|programme|programmes|program|scheme|schemes|kwamishin\w*|ma'aikata\w*|ofishi\w*|gwamna\w*)$/;

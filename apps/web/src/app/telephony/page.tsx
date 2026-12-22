@@ -73,6 +73,10 @@ interface CallLog {
   recordingPlayable?: boolean;
   /** Set by the API: this call is a confidential report's record, withheld from this viewer. */
   confidential?: boolean;
+  /** The caller's name on record, never our placeholder; null when they gave none. */
+  callerName?: string | null;
+  callerPlace?: string | null;
+  nameNeedsCheck?: boolean;
   transcript?: string;
   sentiment?: 'POSITIVE' | 'NEUTRAL' | 'NEGATIVE';
   /** When the call began. CallLog has no createdAt: reading one showed "—" for every call. */
@@ -530,9 +534,21 @@ export default function TelephonyPage() {
                       </p>
                     ) : (
                       // The CITIZEN's end: on an outbound call that is the number dialled, not our own line.
-                      <p className="font-mono text-slate-900 dark:text-slate-100 font-bold">
-                        {(log.direction === 'OUTBOUND' ? log.toNumber : log.fromNumber) || 'Unknown'}
-                      </p>
+                      <div className="space-y-0.5">
+                        <p className="font-mono text-slate-900 dark:text-slate-100 font-bold">
+                          {(log.direction === 'OUTBOUND' ? log.toNumber : log.fromNumber) || 'Unknown'}
+                        </p>
+                        <p className="text-xs text-slate-600 dark:text-slate-300">
+                          {log.callerName || 'No name given'}
+                          {log.callerPlace ? ` · ${log.callerPlace}` : ''}
+                          {log.callerName && log.nameNeedsCheck && (
+                            <>
+                              {' · '}
+                              <Link href="/call-review" className="font-semibold text-amber-700 dark:text-amber-400 underline">Check name</Link>
+                            </>
+                          )}
+                        </p>
+                      </div>
                     )}
                   </td>
                   <td className="px-5 py-4">

@@ -36,6 +36,9 @@ describe('A: a name is saved as heard, never held back for a read-back', () => {
 });
 
 describe('C: greetings and questions about the assistant are not searched', () => {
+  // These words are answered without the model now (readyReply); the guards on what the model says still have to hold.
+  beforeAll(() => void (process.env.LOCAL_VOICE_READY_REPLIES = 'off'));
+  afterAll(() => void delete process.env.LOCAL_VOICE_READY_REPLIES);
   it.each([
     'Hello, can you hear me?',
     'hello?',

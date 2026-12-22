@@ -42,6 +42,9 @@ describe('a reply left with only an acknowledgement', () => {
 });
 
 describe('on a call', () => {
+  // These words are answered without the model now (readyReply); the guards on what the model says still have to hold.
+  beforeAll(() => void (process.env.LOCAL_VOICE_READY_REPLIES = 'off'));
+  afterAll(() => void delete process.env.LOCAL_VOICE_READY_REPLIES);
   async function call(rounds: string[]) {
     const requests: ChatMessage[][] = [];
     let stt: any = null;

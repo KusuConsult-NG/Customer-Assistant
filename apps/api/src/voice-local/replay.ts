@@ -78,6 +78,11 @@ export function loadCases(file = CASES_FILE): ReplayCase[] {
 
 /** The caller's side (left channel) of a stereo 16-bit recording, as 8 kHz mono slin. */
 export function callerChannel(wav: Buffer): Buffer {
+  return recordingChannel(wav, 0);
+}
+
+/** One side of a recording: 0 the caller, 1 the agent. A recording without that side is an error. */
+export function recordingChannel(wav: Buffer, side: 0 | 1): Buffer {
   let p = 12;
   let fmt: { ch: number; rate: number; bits: number } | null = null;
   while (p + 8 <= wav.length) {
@@ -86,10 +91,11 @@ export function callerChannel(wav: Buffer): Buffer {
     if (id === 'fmt ') fmt = { ch: wav.readUInt16LE(p + 10), rate: wav.readUInt32LE(p + 12), bits: wav.readUInt16LE(p + 22) };
     if (id === 'data') {
       if (!fmt || fmt.bits !== 16 || fmt.rate !== 8000) throw new Error(`recording is not 8 kHz 16-bit: ${JSON.stringify(fmt)}`);
+      if (side >= fmt.ch) throw new Error(`recording has ${fmt.ch} channel(s)`);
       const data = wav.subarray(p + 8, Math.min(wav.length, p + 8 + len));
       const n = Math.floor(data.length / (2 * fmt.ch));
       const out = Buffer.alloc(n * 2);
-      for (let i = 0; i < n; i++) out.writeInt16LE(data.readInt16LE(i * fmt.ch * 2), i * 2);
+      for (let i = 0; i < n; i++) out.writeInt16LE(data.readInt16LE((i * fmt.ch + side) * 2), i * 2);
       return out;
     }
     p += 8 + len + (len & 1);
