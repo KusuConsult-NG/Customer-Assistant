@@ -920,7 +920,8 @@ export class TelephonyService {
     const [rows, total, agent] = await Promise.all([
       prisma.callLog.findMany({
         where: { organizationId },
-        orderBy: { startedAt: 'desc' },
+        // The id settles calls that started together, so none is repeated or missed between pages.
+        orderBy: [{ startedAt: 'desc' }, { id: 'desc' }],
         take: limit,
         skip,
         include: { contact: true },
