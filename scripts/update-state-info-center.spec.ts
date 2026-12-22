@@ -1,7 +1,6 @@
 /**
- * 22 Dec 2026, production: run to load the 2026 budget, this script also put
- * its own old greeting back over the one the owner had chosen that day, so new
- * callers would no longer be asked where they are calling from.
+ * Until 22 Dec 2026 every run of this script wrote its own greeting over the
+ * saved one, so a refresh of the records would have undone the owner's edit.
  */
 const { organizationUpdate, STATE_WELCOME_MESSAGE, STATE_PERSONA_PROMPT } = require('./update-state-info-center.js');
 

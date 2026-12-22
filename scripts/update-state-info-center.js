@@ -225,7 +225,7 @@ const STATE_WELCOME_MESSAGE = `<governor>{greeting}, and welcome to the Plateau 
 
 /**
  * What this script writes on the agency. The greeting only when there is none: it is the owner's to edit in
- * Settings, and a refresh of the records once put an old one back over it (22 Dec 2026).
+ * Settings, and until 22 Dec 2026 every refresh of the records wrote this file's own over it.
  */
 function organizationUpdate(org) {
   return {
