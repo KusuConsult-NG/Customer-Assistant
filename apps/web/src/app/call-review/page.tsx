@@ -51,6 +51,9 @@ interface CallDetail extends CallRow {
 
 type Filter = 'unreviewed' | 'reviewed' | 'all';
 
+/** Calls fetched at a time; the server allows up to 100. */
+const PAGE_SIZE = 50;
+
 const ACTIONS: Record<string, string> = {
   'call_review.transcript_corrected': 'Transcript corrected',
   'call_review.caller_corrected': 'Caller details corrected',
@@ -77,6 +80,11 @@ export default function CallReviewPage() {
   const [filter, setFilter] = useState<Filter>('unreviewed');
   const [rows, setRows] = useState<CallRow[]>([]);
   const [unreviewed, setUnreviewed] = useState(0);
+  // Pages already loaded and how many calls the filter holds: the list starts with the newest
+  // 50 and "Load older calls" adds the next 50, so every call back to the first can be reached.
+  const [page, setPage] = useState(1);
+  const [total, setTotal] = useState(0);
+  const [loadingMore, setLoadingMore] = useState(false);
   const [listError, setListError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [selected, setSelected] = useState<CallDetail | null>(null);
@@ -91,8 +99,10 @@ export default function CallReviewPage() {
   const load = useCallback(async () => {
     setLoading(true);
     try {
-      const res = await call(`/api/call-review/calls?filter=${filter}&limit=50`);
+      const res = await call(`/api/call-review/calls?filter=${filter}&limit=${PAGE_SIZE}&page=1`);
       setRows(res.data ?? []);
+      setPage(1);
+      setTotal(res.total ?? 0);
       setUnreviewed(res.unreviewed ?? 0);
       setListError(null);
     } catch (e: any) {
@@ -105,6 +115,28 @@ export default function CallReviewPage() {
   useEffect(() => {
     load();
   }, [load]);
+
+  /** The next 50 older calls, added under those already shown. */
+  const loadOlder = async () => {
+    setLoadingMore(true);
+    try {
+      const next = page + 1;
+      const res = await call(`/api/call-review/calls?filter=${filter}&limit=${PAGE_SIZE}&page=${next}`);
+      // A call reviewed meanwhile shifts the "to review" pages by one: skip any call already listed.
+      setRows((shown) => {
+        const seen = new Set(shown.map((r) => r.id));
+        return [...shown, ...(res.data ?? []).filter((r: CallRow) => !seen.has(r.id))];
+      });
+      setPage(next);
+      setTotal(res.total ?? 0);
+      setUnreviewed(res.unreviewed ?? 0);
+      setListError(null);
+    } catch (e: any) {
+      setListError(`The older calls could not be loaded: ${e.message}`);
+    } finally {
+      setLoadingMore(false);
+    }
+  };
 
   const show = (d: CallDetail) => {
     setSelected(d);
@@ -207,6 +239,16 @@ export default function CallReviewPage() {
               {r.summary && <p className="text-xs text-slate-600 dark:text-slate-400 mt-1 line-clamp-2">{r.summary}</p>}
             </button>
           ))}
+          {rows.length > 0 && (
+            <div className="p-4 flex items-center justify-between gap-3 text-sm text-slate-500">
+              <span>Showing {rows.length} of {total} {total === 1 ? 'call' : 'calls'}, newest first</span>
+              {rows.length < total && (
+                <button onClick={loadOlder} disabled={loadingMore} className="rounded-lg border px-3 py-1.5 text-slate-700 dark:text-slate-300">
+                  {loadingMore ? 'Loading…' : 'Load older calls'}
+                </button>
+              )}
+            </div>
+          )}
         </div>
 
         <div className="space-y-5">
