@@ -199,6 +199,34 @@ test.describe('Playing call recordings', () => {
     await expect(row).toContainText(s.anonPhone);
     await expect(row.getByRole('button', { name: /Transcript/ })).toBeEnabled();
   });
+  test('the call list says who called, and which names staff still have to check', async ({ page }) => {
+    // Only numbers were shown, so callers whose details were saved looked unprofiled (owner, 22 Dec 2026).
+    // eslint-disable-next-line @typescript-eslint/no-var-requires
+    const { prisma } = require('@ace/database');
+    const s = await seed();
+    const { organizationId } = await prisma.callLog.findUnique({ where: { id: s.playableCallId } });
+    const caller = async (n: string, fullName: string, metadata: object) => {
+      const phoneNumber = `+23470${n}${String(Date.now()).slice(-6)}`;
+      const c = await prisma.contact.create({ data: { organizationId, phoneNumber, fullName, metadata } });
+      await prisma.callLog.create({ data: { organizationId, contactId: c.id, callSid: `CAname-${phoneNumber}`, fromNumber: phoneNumber, toNumber: '+2348000000001', status: 'COMPLETED' } });
+      return page.locator('tr', { hasText: phoneNumber });
+    };
+    const doubtful = await caller('11', 'Jos South', { nameNeedsCheck: true, community: 'Rantya' });
+    const unnamed = await caller('22', 'Caller (1234)', {});
+    await signIn(page, s.token);
+    await page.goto('/telephony');
+    await expect(doubtful).toContainText('Jos South', { timeout: 20000 });
+    await expect(doubtful).toContainText('Rantya');
+    await expect(doubtful.getByRole('link', { name: /check/i })).toHaveAttribute('href', '/call-review');
+    await expect(unnamed).toContainText('No name given');
+    await expect(page.locator('tr', { hasText: 'Ngozi Pam' }).first()).not.toContainText(/check/i);
+
+    // Someone who may not see a confidential report's caller sees no name either.
+    await signIn(page, s.agentToken);
+    await page.goto('/telephony');
+    await expect(page.getByText('Confidential report').first()).toBeVisible({ timeout: 20000 });
+    await expect(page.getByText('Whistle Blower')).toHaveCount(0);
+  });
   test('Next and Previous reach every call back to the first', async ({ page }) => {
     // The list was the newest 50 calls with no way to the rest (owner, 22 Dec 2026).
     // eslint-disable-next-line @typescript-eslint/no-var-requires

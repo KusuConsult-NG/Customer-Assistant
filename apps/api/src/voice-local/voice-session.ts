@@ -447,6 +447,15 @@ export const BARGE_IN_LOUD_WINDOW_MS = 1_000;
  */
 export const STOP_WORD = /^(stop|wait|no|sorry|hello|excuse me|hold on|one second|one minute)[.!?,]*$/i;
 
+/**
+ * All they said is that they are there ("Okay.", "Hello?"). While a reply is being made and none of it has been
+ * heard, it changes nothing: the reply answers it. Thrown away and made again, the caller waited about 11 s
+ * (22 Dec 2026, call 4bd9ebbc). "Yes" and "No" are answers, and "wait" a request, so they are not here.
+ */
+export function onlyListening(text: string): boolean {
+  return /^(?:(?:okay|ok|alright|all right|hello|mm+|hmm+|mm-?hmm|uh-?huh)[\s.,!?]*){1,3}$/i.test(text.trim());
+}
+
 /** Whether what recognition has heard so far, while the agent speaks, is the caller taking the turn. */
 export function isBargeIn(text: string, loudForMs: number | null): boolean {
   if (loudForMs === null || loudForMs > BARGE_IN_LOUD_WINDOW_MS) return false;
@@ -931,6 +940,11 @@ export class VoiceSession {
 
   // ── Listening ─────────────────────────────────────────────────────────────
 
+  /** A reply to the caller's last turn is being made, and none of it has been heard yet. */
+  private replyUnheard(): boolean {
+    return this.responding && !this.turnFirstAudio && this.turnUserMessage >= 0 && !this.hangupRequested && !this.continuing;
+  }
+
   private onInterim(text: string): void {
     if (text) {
       this.lastInterim = text;
@@ -941,12 +955,14 @@ export class VoiceSession {
     }
     this.lastCallerSpeech = this.now();
     this.lastActivity = this.now();
+    // It may be the start of more ("Okay, I am calling about…"): the next words decide.
+    if (this.replyUnheard() && onlyListening(text)) return;
     // The caller carries on after a pause, before any of the reply has been
     // heard: they had not finished ("I'm calling you from … Rantya"). The
     // reply to the first half is dropped and the whole answer is taken as one
     // turn. Answered in halves, the first half got the question asked again,
     // and the second ("Okay, go ahead") was taken as a yes to it.
-    if (this.responding && !this.turnFirstAudio && this.turnUserMessage >= 0 && !this.hangupRequested && !this.continuing) {
+    if (this.replyUnheard()) {
       // Reverted 30 Nov 2026 (#193): judging "a repeat" first let the filler and the answer play over a caller
       // still talking, and dropped answers that restated earlier words. The caller speaking stops the agent at once.
       this.continuing = true;
@@ -1279,6 +1295,14 @@ export class VoiceSession {
       this.queuedUser.push(said);
       this.queuedUserTranscript = this.transcript.length - 1;
       this.pendingTurn = true;
+      return;
+    }
+    if (this.replyUnheard() && !this.pendingTurn && onlyListening(said)) {
+      this.turnAudio = [];
+      const m = this.messages[this.turnUserMessage] as { role: 'user'; content: string };
+      m.content = `${m.content} ${said}`;
+      if (this.turnUserTranscript >= 0) this.transcript[this.turnUserTranscript].message += ` ${said}`;
+      this.deps.log('voice_local_reply_kept', { words: said.split(/\s+/).length });
       return;
     }
     if (this.responding) {
@@ -2981,7 +3005,9 @@ const PURPOSE_STOP = new Set(
   ('about regarding concerning asking calling enquiring inquiring requesting reporting looking trying want wanted would like know find ' +
     'question enquiry inquiry request complaint report call that this what which with from your their there here today please thank thanks ' +
     'plateau state government centre center contact citizen tambaya game kana kina kuna kake kike kuke neman just clarify mean something else sorry ' +
-    'bukatar sani wannan jihar filato gwamnatin dey wetin abeg make know').split(' '),
+    'bukatar sani wannan jihar filato gwamnatin dey wetin abeg make know ' +
+    // No topic at all: "a particular service, or an issue you're having" (22 Dec 2026).
+    "particular specific service services issue issues problem problems matter matters something anything mind you're having have facing experiencing").split(' '),
 );
 const PURPOSE_TOPIC =
   /^(office|offices|official|officials|person|people|commissioner|commissioners|ministry|ministries|agency|department|governor|deputy|chairman|secretary|director|project|projects|programme|programmes|program|scheme|schemes|kwamishin\w*|ma'aikata\w*|ofishi\w*|gwamna\w*)$/;
