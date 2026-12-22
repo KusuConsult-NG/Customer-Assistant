@@ -1,7 +1,7 @@
 "use client";
 
 import Link from 'next/link';
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { api, API_URL, apiFetch } from '@/lib/api';
 import { CallRecordingPlayer } from '@/components/CallRecordingPlayer';
 import { RoleNotice } from '@/components/RoleNotice';
@@ -97,6 +97,9 @@ const PROVIDER_LABELS: Record<string, string> = {
   WHATSAPP_CLOUD: 'WhatsApp call (no carrier)',
 };
 
+/** Calls shown on one page of the call list. */
+const CALLS_PER_PAGE = 50;
+
 export default function TelephonyPage() {
   // Read for display only — see the note by the carrier panel.
   const [provider, setProvider] = useState('');
@@ -119,6 +122,11 @@ export default function TelephonyPage() {
 
   // Call Logs state
   const [callLogs, setCallLogs] = useState<CallLog[]>([]);
+  // The page of calls on screen and how many calls there are in all. The list used to be the newest 50
+  // with no way to the rest. The ref is what Refresh reloads, so it stays on the page being read.
+  const [callsPage, setCallsPage] = useState(1);
+  const [callsTotal, setCallsTotal] = useState(0);
+  const callsPageRef = useRef(1);
   const [logsLoading, setLogsLoading] = useState(true);
   // Why the call list could not be read. A failed load is NOT an empty list:
   // "No calls yet" while the API was restarting told an officer the line had
@@ -137,31 +145,58 @@ export default function TelephonyPage() {
 
   const isAdmin = role === 'OWNER' || role === 'ADMIN';
 
+  /** Load one page of calls. On a failure the calls and page already shown stay, and the failure is said. */
+  const loadCalls = useCallback(async (to: number) => {
+    const read = (page: number) =>
+      apiFetch(`${API_URL}/api/telephony/calls?page=${page}&limit=${CALLS_PER_PAGE}`, {
+        headers: { Authorization: `Bearer ${localStorage.getItem('ace_token')}` },
+      });
+    try {
+      let page = Math.max(1, to);
+      let res = await read(page);
+      let raw = res.ok ? await res.json() : null;
+      // Calls removed since (an erasure request) can leave the page past the end: show the last one.
+      const last = Math.max(1, Math.ceil((raw?.total ?? 0) / CALLS_PER_PAGE));
+      if (raw && !Array.isArray(raw) && page > last) {
+        page = last;
+        res = await read(page);
+        raw = res.ok ? await res.json() : null;
+      }
+      if (!raw) {
+        setLogsError(`The call history could not be loaded (the server answered ${res.status}). Try again in a moment.`);
+        return;
+      }
+      const list: CallLog[] = Array.isArray(raw) ? raw : (raw.data || []);
+      setCallLogs(list);
+      setCallsTotal(raw.total ?? list.length);
+      setCallsPage(page);
+      callsPageRef.current = page;
+      setLogsError(null);
+    } catch {
+      setLogsError('The call history could not be loaded: the server could not be reached. It may be restarting after an update — try again in a minute.');
+    }
+  }, []);
+
+  const goToCallsPage = async (to: number) => {
+    setLogsLoading(true);
+    await loadCalls(to);
+    setLogsLoading(false);
+  };
+
+  const callsPages = Math.max(1, Math.ceil(callsTotal / CALLS_PER_PAGE));
+
   const fetchCallLogs = useCallback(async () => {
     setLogsLoading(true);
     try {
       const token = localStorage.getItem('ace_token');
       const headers = { Authorization: `Bearer ${token}` };
-      const [logsRes, orgRes, readyRes, providerRes] = await Promise.allSettled([
-        apiFetch(`${API_URL}/api/telephony/calls`, { headers }),
+      const [, orgRes, readyRes, providerRes] = await Promise.allSettled([
+        loadCalls(callsPageRef.current),
         apiFetch(`${API_URL}/api/organizations/me`, { headers }),
         apiFetch(`${API_URL}/api/telephony/voice-readiness`, { headers }),
         apiFetch(`${API_URL}/api/diagnostics/providers`, { headers }),
       ]);
 
-      if (logsRes.status === 'fulfilled' && logsRes.value.ok) {
-        const raw = await logsRes.value.json();
-        const list = Array.isArray(raw) ? raw : (raw?.data || []);
-        setCallLogs(list);
-        setLogsError(null);
-      } else {
-        // Keep whatever was last shown; say the list could not be read.
-        setLogsError(
-          logsRes.status === 'fulfilled'
-            ? `The call history could not be loaded (the server answered ${logsRes.value.status}). Try again in a moment.`
-            : 'The call history could not be loaded: the server could not be reached. It may be restarting after an update — try again in a minute.',
-        );
-      }
       if (orgRes.status === 'fulfilled' && orgRes.value.ok) {
         const orgData = await orgRes.value.json();
         const configs: CarrierLine[] = Array.isArray(orgData?.telephonyConfigs)
@@ -199,7 +234,7 @@ export default function TelephonyPage() {
     } finally {
       setLogsLoading(false);
     }
-  }, []);
+  }, [loadCalls]);
 
   /**
    * The server's own sentence is shown, success or failure.
@@ -541,6 +576,17 @@ export default function TelephonyPage() {
               ))}
             </tbody>
           </table>
+          <nav aria-label="Call list pages" className="px-6 pb-4 flex items-center justify-between gap-3 text-sm text-slate-600 dark:text-slate-400">
+            <button onClick={() => goToCallsPage(callsPage - 1)} disabled={callsPage <= 1} className="rounded-lg border border-slate-300 dark:border-slate-700 px-3 py-1.5 text-slate-700 dark:text-slate-300 disabled:opacity-40">
+              Previous
+            </button>
+            <span className="whitespace-nowrap">
+              Page {callsPage} of {callsPages} · {callsTotal} {callsTotal === 1 ? 'call' : 'calls'}
+            </span>
+            <button onClick={() => goToCallsPage(callsPage + 1)} disabled={callsPage >= callsPages} className="rounded-lg border border-slate-300 dark:border-slate-700 px-3 py-1.5 text-slate-700 dark:text-slate-300 disabled:opacity-40">
+              Next
+            </button>
+          </nav>
           </>
         )}
       </div>
