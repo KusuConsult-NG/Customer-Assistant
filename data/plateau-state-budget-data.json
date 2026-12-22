@@ -2,7 +2,7 @@
   "state": "Plateau State",
   "governor": "Barr. Caleb Manasseh Mutfwang",
   "supervisingMinistry": "Ministry of Budget and Economic Planning (MoBEP)",
-  "commissioner": "Hon. Chrysanthus Dawam",
+  "commissioner": "Hon. Ishaku Maren Yobo",
   "currency": "NGN (₦)",
   "fiscalYears": [
     {
@@ -231,7 +231,7 @@
       "totalBudgetFormatted": "₦817,509,689,432.00 (₦817.51 billion)",
       "proposedBudget": 914863422871,
       "proposedBudgetFormatted": "₦914,863,422,871.00 (₦914.86 billion)",
-      "yearOnYearGrowth": "+74.50% over 2025 approved budget",
+      "yearOnYearGrowth": "about +34.2% over the revised 2025 budget of ₦609.17 billion (after the ₦109.7 billion supplementary budget of September 2025)",
       "recurrentExpenditure": {
         "amount": 316420000000,
         "amountFormatted": "₦316,420,000,000.00 (₦316.42 billion)",
@@ -268,6 +268,29 @@
           "allocationFormatted": "₦23.68 billion",
           "percentageOfBudget": 2.9
         }
+      ]
+    },
+    {
+      "year": 2027,
+      "title": "2027 Appropriation Bill",
+      "status": "Passed by the House of Assembly; the Governor's signature is not confirmed",
+      "proposedBudget": 708635230928,
+      "proposedBudgetFormatted": "₦708,635,230,928.00 (₦708.64 billion)",
+      "proposedOn": "2026-12-01",
+      "passedBudget": 756671391910,
+      "passedBudgetFormatted": "₦756,671,391,910.00 (₦756.67 billion)",
+      "passedReportedOn": "2026-12-18",
+      "proposalBreakdown": {
+        "capitalExpenditure": "₦380.04 billion (53.63%)",
+        "recurrentExpenditure": "₦328.59 billion (46.37%)",
+        "federalAllocation": "₦346.73 billion",
+        "capitalDevelopmentFund": "₦201.99 billion",
+        "internallyGeneratedRevenue": "₦91.63 billion",
+        "grantsAndAids": "₦68.28 billion"
+      },
+      "sources": [
+        "https://www.thisdaylive.com/2026/12/02/mutfwang-presents-n708-6bn-2027-appropriation-bill-allocates-n380bn-to-capital-projects/",
+        "https://blueprint.ng/plateau-assembly-passes-n756-67bn-2027-appropriation-bill/"
       ]
     }
   ],
