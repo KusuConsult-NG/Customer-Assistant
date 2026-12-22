@@ -108,7 +108,7 @@ function Note({ kind, children }: { kind: 'info' | 'warn' | 'ok' | 'bad'; childr
   return (
     <div className={`flex gap-2.5 p-4 rounded-xl border ${tone}`}>
       <Icon className="w-4 h-4 flex-shrink-0 mt-0.5" />
-      <div className="text-xs leading-relaxed break-words space-y-1">{children}</div>
+      <div className="min-w-0 text-xs leading-relaxed break-words space-y-1">{children}</div>
     </div>
   );
 }

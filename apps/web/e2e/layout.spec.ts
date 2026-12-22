@@ -36,6 +36,12 @@ const CALLBACKS = (['PENDING', 'DUE', 'FAILED', 'COMPLETED', 'IN_PROGRESS'] as c
   contact: { id: 'c', fullName: 'Test Caller Oluwaseunfunmi-Alexandrovich', phoneNumber: '+2348000000000' },
 }));
 
+// ElevenLabs' refusal, as the API passes it on: one unbroken run of JSON. It ran
+// off a phone's screen, and only where ElevenLabs could be reached to refuse.
+const REFUSED =
+  'ElevenLabs rejected the agent status (HTTP 401): ' +
+  '{"detail":{"type":"authentication_error","code":"invalid_api_key","message":"Invalid_API_key","status":"invalid_api_key","request_id":"0123456789abcdef0123456789abcdef"}}';
+
 let session: any;
 test.beforeAll(async () => {
   const res = await fetch(`${API_URL}/api/auth/login`, {
@@ -56,6 +62,7 @@ async function open(page: Page) {
     [session.accessToken, session.user] as const
   );
   await page.route('**/api/callbacks', (r) => r.fulfill({ json: CALLBACKS }));
+  await page.route('**/api/agent-provisioning/**', (r) => r.fulfill({ status: 400, json: { message: REFUSED } }));
 }
 
 /** Runs in the page. Returns what does not fit, in words. */
