@@ -2071,8 +2071,9 @@ export class VoiceSession {
           this.messages.push({ role: 'user', content: UNISSUED_REFERENCE_NOTE });
           continue;
         }
-        if (heldPurpose.length && !told() && !purposeCorrected && !calls.length && !abort.signal.aborted) {
-          // Never heard: what the caller wants, which they never said. Once per reply, the model asks instead.
+        if (heldPurpose.length && saidNothingOfSubstance(told()) && !purposeCorrected && !calls.length && !abort.signal.aborted) {
+          // Never heard: what the caller wants, which they never said. Once per reply, the model asks instead. Also when
+          // only a thank-you was left: the caller would be thanked and then hear silence (22 Dec 2026).
           purposeCorrected = true;
           this.messages.push({ role: 'user', content: PRESUMED_PURPOSE_NOTE });
           continue;
@@ -2942,8 +2943,15 @@ const PURPOSE_STOP = new Set(
 );
 const PURPOSE_TOPIC =
   /^(office|offices|official|officials|person|people|commissioner|commissioners|ministry|ministries|agency|department|governor|deputy|chairman|secretary|director|project|projects|programme|programmes|program|scheme|schemes|kwamishin\w*|ma'aikata\w*|ofishi\w*|gwamna\w*)$/;
+/**
+ * An open question about it claims nothing: "tell me what you're calling about", "wetin you dey call about", "abin
+ * da kake kira game da shi" (22 Dec 2026: held as a claim, a returning caller heard "Thank you for confirming that."
+ * and silence in 24 of 100 real-model calls). Taken out before the sentence is judged.
+ */
+const OPEN_PURPOSE =
+  /\b(?:what|why|how)(?:\s+(?:is\s+it|it\s+is|exactly))*\s+(?:that\s+)?you(?:['’]re|\s+are)?\s+(?:asking|calling|enquiring|inquiring|requesting|looking|trying|want|wanted|would\s+like)\b(?:\s+(?:about|for|to(?:\s+(?:know|ask|find\s+out|report|enquire|inquire|find))?))?|\b(?:wetin|why)(?:\s+make)?\s+you\s+(?:dey|don|wan)\s+\w+|\b(?:abin\s+da|me|dalilin\s+da(?:\s+ya\s+sa)?)\s+(?:kana|kina|kuna|kake|kike|kuke)\s+(?:tambaya|son\s+sani|neman|kira(?:\s+game)?|bukatar)\b/gi;
 export function presumedPurpose(sentence: string, callerWords: string): string[] | null {
-  const t = sentence.trim();
+  const t = sentence.trim().replace(OPEN_PURPOSE, ' ').trim();
   if (!t || !PURPOSE.test(t)) return null;
   const heard = new Set(callerWords.toLowerCase().split(/[^\p{L}\p{N}']+/u).filter(Boolean));
   const content = t
@@ -3671,7 +3679,7 @@ export function isGarbledFragment(text: string): boolean {
 }
 
 /** A reply that said nothing of substance: empty, or only thanks or an acknowledgement ("Thank you for your question."). */
-const ACK_ONLY = /^(?:(?:thank you|thanks)(?: very much)?(?: for (?:your|the) (?:question|response|answer|call|patience))?|okay|ok|alright|all right|i see|i understand|noted|to|toh|na gode|i hear you)[.!,]?$/i;
+const ACK_ONLY = /^(?:(?:thank you|thanks)(?: very much)?(?: for (?:(?:your|the) (?:question|response|answer|call|patience)|confirming(?: that)?|that information|letting me know))?|okay(?:, thank you)?|ok|alright|all right|i see|i understand|noted|to|toh|na gode|i hear you)[.!,]?$/i;
 export function saidNothingOfSubstance(reply: string): boolean {
   const sentences = reply.split(/(?<=[.!?])\s+/).map((x) => x.trim()).filter(Boolean);
   return sentences.every((x) => ACK_ONLY.test(x));
