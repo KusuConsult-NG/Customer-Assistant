@@ -178,6 +178,8 @@ export class AgentToolsController {
       phoneNumber: string;
       reason: string;
       whenMinutes?: number;
+      preferredTime?: string;
+      reschedule?: boolean | string;
       fullName?: string;
       callbackNumber?: string;
       numberConfirmed?: boolean | string;

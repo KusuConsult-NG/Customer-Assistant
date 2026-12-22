@@ -394,7 +394,7 @@ const TEMPLATES: Record<Language, Record<TemplateKey, string>> = {
     callback_when_unclear:
       'I did not catch which one. Please reply with the number:\n\n{options}',
     callback_window_hour:
-      'Within the hour',
+      'As early as possible',
     callback_window_today:
       'Later today',
     callback_window_tomorrow:
@@ -402,9 +402,9 @@ const TEMPLATES: Record<Language, Record<TemplateKey, string>> = {
     callback_summary:
       'Let me read that back:\n\n• Name: {name}\n• Address: {address}\n• About: {reason}\n• When: {when}\n\nShall I book the callback? Reply *yes*, or tell me what to change.',
     callback_confirmed:
-      'Done — reference {ref}. Someone will call you on {number} {when}. If you need us sooner, you can reply here any time.',
+      'I have noted your request for a call back on {number}, reference {ref}. The time you prefer is noted too: {when}. You can reply here any time.',
     callback_already_open:
-      'You already have a callback booked — reference {ref}, {when}. I have not booked a second one. Reply here if you need it sooner.',
+      'Your request for a call back is already noted, reference {ref}. I have not booked a second one. You can reply here any time.',
     which_one_ask:
       'You have more than one coming up. Which would you like to {verb}?\n\n{list}\n\nReply with the number.',
     which_one_unclear:
@@ -535,7 +535,7 @@ const TEMPLATES: Record<Language, Record<TemplateKey, string>> = {
     callback_when_unclear:
       'I no catch which one. Abeg reply with the number:\n\n{options}',
     callback_window_hour:
-      'Before one hour pass',
+      'As quick as possible',
     callback_window_today:
       'Later today',
     callback_window_tomorrow:
@@ -543,9 +543,9 @@ const TEMPLATES: Record<Language, Record<TemplateKey, string>> = {
     callback_summary:
       'Make I read am back:\n\n• Name: {name}\n• Address: {address}\n• About: {reason}\n• When: {when}\n\nMake I book the callback? Reply *yes*, abi tell me wetin I go change.',
     callback_confirmed:
-      'E don set — reference {ref}. Person go call you for {number} {when}. If you need us before then, you fit reply here any time.',
+      'I don note say you want callback for {number}, reference {ref}. I don note the time wey you prefer too: {when}. You fit reply here any time.',
     callback_already_open:
-      'You don already get callback wey dem book — reference {ref}, {when}. I no book another one. Reply here if you need am quick.',
+      'I don already note your callback request, reference {ref}. I no book another one. You fit reply here any time.',
     which_one_ask:
       'You get pass one wey dey come. Which one you wan {verb}?\n\n{list}\n\nReply with the number.',
     which_one_unclear:
@@ -674,7 +674,7 @@ const TEMPLATES: Record<Language, Record<TemplateKey, string>> = {
     callback_when_unclear:
       'Ban gane wanne ba. Ka amsa da lamba:\n\n{options}',
     callback_window_hour:
-      'Cikin awa daya',
+      'Da wuri-wuri',
     callback_window_today:
       'Daga baya yau',
     callback_window_tomorrow:
@@ -682,9 +682,9 @@ const TEMPLATES: Record<Language, Record<TemplateKey, string>> = {
     callback_summary:
       'Bari in sake karanta maka:\n\n• Suna: {name}\n• Adireshi: {address}\n• A kan: {reason}\n• Lokaci: {when}\n\nIn yi rijistar kiran? Ka amsa *yes*, ko ka gaya mini abin da zan canza.',
     callback_confirmed:
-      'An gama — lambar tabbatarwa {ref}. Wani zai kira ka a {number} {when}. Idan kana bukatar mu kafin nan, ka iya amsa a nan kowane lokaci.',
+      'Na rubuta bukatarka ta a kira ka a {number}, lambar tabbatarwa {ref}. Na kuma rubuta lokacin da ka fi so: {when}. Ka iya amsa a nan kowane lokaci.',
     callback_already_open:
-      'Ka riga ka na da kiran da aka shirya — lambar tabbatarwa {ref}, {when}. Ban yi na biyu ba. Ka amsa a nan idan kana bukatar sa da wuri.',
+      'An riga an rubuta bukatarka ta a kira ka, lambar tabbatarwa {ref}. Ban yi na biyu ba. Ka iya amsa a nan kowane lokaci.',
     which_one_ask:
       'Kana da fiye da daya mai zuwa. Wanne kake son {verb}?\n\n{list}\n\nKa amsa da lamba.',
     which_one_unclear:
@@ -813,7 +813,7 @@ const TEMPLATES: Record<Language, Record<TemplateKey, string>> = {
     callback_when_unclear:
       'Aghọtaghị m nke ọ bụ. Biko zaa site na nọmba:\n\n{options}',
     callback_window_hour:
-      'N\'ime otu awa',
+      'Ngwa ngwa o kwere mee',
     callback_window_today:
       'Taa, ma emesịa',
     callback_window_tomorrow:
@@ -821,9 +821,9 @@ const TEMPLATES: Record<Language, Record<TemplateKey, string>> = {
     callback_summary:
       'Ka m gụghachi ya:\n\n• Aha: {name}\n• Adreesị: {address}\n• Maka: {reason}\n• Mgbe: {when}\n\nKa m debanye oku ahụ? Zaa *yes*, ma ọ bụ gwa m ihe m ga-agbanwe.',
     callback_confirmed:
-      'Emechaala — nnyocha {ref}. Mmadụ ga-akpọ gị na {number} {when}. Ọ bụrụ na ịchọrọ anyị ngwa ngwa, ị nwere ike ịzaghachi ebe a oge ọ bụla.',
+      'Edeela m arịrịọ gị ka a kpọọ gị na {number}, nnyocha {ref}. Edekwara m oge ka mma gị: {when}. Ị nwere ike ịzaghachi ebe a oge ọ bụla.',
     callback_already_open:
-      'Ị nwerela oku edebanyere — nnyocha {ref}, {when}. Edebanyeghị m nke abụọ. Zaghachi ebe a ma ọ bụrụ na ịchọrọ ya ngwa ngwa.',
+      'Edeelarị arịrịọ gị ka a kpọọ gị, nnyocha {ref}. Edebanyeghị m nke abụọ. Ị nwere ike ịzaghachi ebe a oge ọ bụla.',
     which_one_ask:
       'Ị nwere ihe karịrị otu na-abịa. Kedu nke ị chọrọ {verb}?\n\n{list}\n\nZaa site na nọmba.',
     which_one_unclear:
@@ -952,7 +952,7 @@ const TEMPLATES: Record<Language, Record<TemplateKey, string>> = {
     callback_when_unclear:
       'Mi ò gbọ́ èwo ni. Jọ̀wọ́ dáhùn pẹ̀lú nọ́ḿbà:\n\n{options}',
     callback_window_hour:
-      'Láàárín wákàtí kan',
+      'Ní kíákíá bí ó bá ṣeé ṣe',
     callback_window_today:
       'Nígbà tó bá yá lónìí',
     callback_window_tomorrow:
@@ -960,9 +960,9 @@ const TEMPLATES: Record<Language, Record<TemplateKey, string>> = {
     callback_summary:
       'Jẹ́ kí n kà á padà:\n\n• Orúkọ: {name}\n• Àdírẹ́sì: {address}\n• Nípa: {reason}\n• Ìgbà: {when}\n\nKí n ṣètò ìpè náà? Dáhùn *yes*, tàbí sọ ohun tí n óò yí padà.',
     callback_confirmed:
-      'Ó ti ṣe tán — ìtọ́kasí {ref}. Ẹnìkan yóò pè ọ́ ní {number} {when}. Tí o bá nílò wa kíákíá, o lè dáhùn níbí nígbàkigbà.',
+      'Mo ti ṣàkọsílẹ̀ ìbéèrè rẹ fún ìpè sí {number}, ìtọ́kasí {ref}. Mo tún ti ṣàkọsílẹ̀ ìgbà tí o fẹ́: {when}. O lè dáhùn níbí nígbàkigbà.',
     callback_already_open:
-      'O ti ní ìpè tí a ti ṣètò — ìtọ́kasí {ref}, {when}. N kò ṣètò ìkejì. Dáhùn níbí tí o bá nílò rẹ̀ kíákíá.',
+      'A ti ṣàkọsílẹ̀ ìbéèrè rẹ fún ìpè tẹ́lẹ̀, ìtọ́kasí {ref}. N kò ṣètò ìkejì. O lè dáhùn níbí nígbàkigbà.',
     which_one_ask:
       'O ní ju ọ̀kan lọ tí ń bọ̀. Èwo ni o fẹ́ {verb}?\n\n{list}\n\nDáhùn pẹ̀lú nọ́ḿbà.',
     which_one_unclear:

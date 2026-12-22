@@ -11,6 +11,12 @@
 import { randomInt } from 'crypto';
 import { DEFAULT_SERVICE_HOURS, isWithinServiceHours, type ServiceHours } from './availability';
 
+/**
+ * What the record says the citizen was told. Owner, 22 Dec 2026: callbacks are booked but none is placed until the
+ * owner changes the rule, so no time is promised, on the phone or on WhatsApp. The time they asked for is `preferredTime`.
+ */
+export const NO_TIME_PROMISED = 'No time promised';
+
 /** Statuses that mean "somebody still owes this citizen a call". */
 export const OPEN_CALLBACK_STATUSES = ['PENDING', 'DUE', 'IN_PROGRESS'] as const;
 

@@ -224,7 +224,7 @@ describe('gpt-6.x speaks through the Responses API', () => {
     // Every profile field stays optional; only the words to speak once it is saved are asked for (say, 20 Dec 2026).
     expect(profile.parameters.required).toEqual(['say']);
     expect(Object.keys(profile.parameters.properties)).toContain('phoneConfirmedForFollowUp');
-    // A callback time is asked of nobody by the script; missing, it is booked within the hour (never "0", one minute).
+    // The callback is booked before its time is asked for; missing, it falls due in an hour (never "0", one minute).
     const callback = body.tools.find((t: any) => t.name === 'request-callback');
     expect(callback.parameters.required).toEqual(['reason']);
     expect(callbackMinutes(undefined)).toBe(60);
