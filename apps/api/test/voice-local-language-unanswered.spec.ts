@@ -39,15 +39,15 @@ async function call(early: string[], late: string[], greeting = 'This call is re
   return { s, said, requests, skip: (ms: number) => (clock += ms), agent: () => s.transcript.filter((t) => t.role === 'agent').slice(1).map((t) => t.message) };
 }
 
-it.each(['You.', 'The one.', 'Yes.', 'Come and eat.'])('a stray "%s" is asked the language again, not their name', async (w) => {
+it.each(['You.', 'The one.', 'Yes.', 'Come and eat.', 'I will see you at the market tomorrow.', 'I want to report a bad road.'])('a stray "%s" is asked the language again, not their name', async (w) => {
   const r = await call([], [w]);
   expect(r.said).toEqual([LANGUAGE_QUESTION]);
   expect(r.requests).toHaveLength(0);
   await r.s.finish('completed');
 });
-it('is asked again only once', async () => {
-  const r = await call([], ['The one.', 'The other one.']);
-  expect(r.said).toEqual([LANGUAGE_QUESTION, 'Which road is it?']);
+it('is asked twice more, then helped in the language they are speaking, never trapped', async () => {
+  const r = await call([], ['The one.', 'I will see you at the market.', 'I want to report a bad road.']);
+  expect(r.said).toEqual([LANGUAGE_QUESTION, LANGUAGE_QUESTION, 'Which road is it?']);
   await r.s.finish('completed');
 });
 it('voices during the greeting are not an answer: the line waits for the language', async () => {
@@ -63,9 +63,15 @@ it('a reason given during the greeting is not lost: the model has it for its fir
   expect(JSON.stringify(r.requests[0])).toMatch(/bad road in Bukuru/);
   await r.s.finish('completed');
 });
-it.each([[['Please help, there is a fire in my house!'], []], [[], ['Fire! Help!']], [[], ['I want to report a bad road.']]])('distress, or a real request, is answered at once: %j %j', async (early, late) => {
+it.each([[['Please help, there is a fire in my house!'], []], [[], ['Fire! Help!']]])('distress is answered at once: %j %j', async (early, late) => {
   const r = await call(early as string[], late as string[]);
   expect(r.requests).toHaveLength(1);
+  await r.s.finish('completed');
+});
+it('a request made instead of a choice is not lost either', async () => {
+  const r = await call([], ['I want to report a bad road in Bukuru.', 'English.', 'Yes, I am.'], undefined, 'Welcome back. Are you still calling from Jos?');
+  expect(r.said).toEqual([LANGUAGE_QUESTION, 'Welcome back. Are you still calling from Jos?', 'Which road is it?']);
+  expect(JSON.stringify(r.requests[0])).toMatch(/bad road in Bukuru/);
   await r.s.finish('completed');
 });
 it('and a returning caller is not asked for it again', async () => {
