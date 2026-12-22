@@ -564,6 +564,8 @@ export class VoiceSession {
   private activeLanguage: CallLanguage = 'en';
   /** The opening asked the caller's language and their answer has not been heard yet. */
   private awaitingLanguage = false;
+  /** The caller said something over the greeting: the model has it, so they are not asked "how may I help?" from disk. */
+  private saidBeforeLanguage = false;
   private activeSttLanguage: SttLanguage = 'en';
   private playQueue: Buffer[] = [];
   private playedFrames = 0;
@@ -1357,7 +1359,7 @@ export class VoiceSession {
     this.transcript.push({ role: 'user', message: said, atSecs: this.secs() });
     if (this.maybeHandleMidCallLanguageSwitch(said)) return;
     const ready = this.activeLanguage === 'en' && readyRepliesOn() ? readyReply(said, this.lastAgentWords()) : null;
-    if (ready) {
+    if (ready && !(ready.kind === 'place_confirmed' && this.saidBeforeLanguage)) {
       this.messages.push({ role: 'user', content: said });
       this.deps.log('voice_local_ready_reply', { kind: ready.kind });
       void this.speakFixed(ready.text);
@@ -1487,7 +1489,7 @@ export class VoiceSession {
     };
     this.deps.log('voice_local_language_answer', { chose: lang ?? 'none', words: said.split(/\s+/).length });
     if (!lang) {
-      if (!this.languageReasked && isGreetingReply(said)) {
+      if (!this.languageReasked && (isGreetingReply(said) || strayWords(said))) {
         this.awaitingLanguage = true;
         this.languageReasked = true;
         this.messages.push({ role: 'user', content: said });
@@ -1578,6 +1580,13 @@ export class VoiceSession {
       return;
     }
     this.messages.push({ role: 'user', content: `(Said while the greeting was still playing, before you asked your question:) ${text}` });
+    // The language question has only just started. Answered now, voices near the phone during the greeting had the
+    // agent ask for a name while the caller was still choosing (22 Dec 2026). Only distress does not wait.
+    if (this.awaitingLanguage && !isDistress(text)) {
+      this.saidBeforeLanguage = true;
+      this.deps.log('voice_local_greeting_speech_kept', { words: text.split(/\s+/).length });
+      return;
+    }
     this.turnUserMessage = this.messages.length - 1;
     this.turnUserTranscript = -1;
     this.beginTurnClock();
@@ -1809,7 +1818,8 @@ export class VoiceSession {
       // silent caller, the model told one what they were calling for). Twice
       // "are you still there?", then goodbye.
       const lang = this.activeLanguage;
-      const line = this.nudges < 3 ? CHECK_IN_LINES[lang] : farewellFor(lang);
+      // No language chosen yet: the question itself is asked again first, never the next one.
+      const line = this.nudges === 1 && this.awaitingLanguage ? LANGUAGE_QUESTION : this.nudges < 3 ? CHECK_IN_LINES[lang] : farewellFor(lang);
       this.deps.log('voice_local_silence_check', { check: this.nudges, language: lang });
       void this.speakFixed(line, this.nudges >= 3);
     }
@@ -2841,6 +2851,15 @@ export function isGreetingReply(text: string): boolean {
   if (!words.length || words.length > 4) return false;
   const ok = new Set(['good', 'morning', 'afternoon', 'evening', 'day', 'hello', 'hi', 'hey', 'yes', 'yeah', 'okay', 'ok', 'alright', 'thank', 'thanks', 'you', 'sir', 'madam', 'ma', 'please', 'go', 'ahead', 'hmm', 'mm', 'uh', 'um', 'ah', 'oh', 'and', 'to', 'too', 'same', 'welcome', 'nanpan', 'excellency']);
   return words.every((w) => ok.has(w));
+}
+
+/**
+ * A few words that ask for nothing and name no language, heard where the language was asked ("The one."): other
+ * people talking, or a choice misheard. Asked again once; distress and questions are answered.
+ */
+export function strayWords(said: string): boolean {
+  const words = said.trim().split(/\s+/).filter(Boolean).length;
+  return words > 0 && words <= 3 && !isDistress(said) && !/\?\s*$/.test(said) && !isCallerEnquiry(said);
 }
 
 /** Tools that change a record. A claim that something was saved is true only after one of these succeeded. */
