@@ -2,11 +2,13 @@ import {
   agentPromptFor,
   firstMessageFor,
   isPlateauStateOrg,
+  nameAndPlaceQuestion,
   openingForUnknownCaller,
   renderWelcome,
   type AgentOrganization,
   type TeamPersona,
 } from '../agent-tools/agent-tool-catalog';
+import { FIELD_LABELS, WELCOME_DEFAULT } from '../agent-tools/caller-profile';
 import { sayWithSaveOn } from './voice-tools';
 
 /**
@@ -224,6 +226,9 @@ export function callSystemPrompt(
       : `\nWhen you save a detail with update-caller-profile, write your spoken reply (your thanks and your next question) in the SAME response as the save, never a save on its own: the caller then hears you at once.`) +
     `\nSave each detail with update-caller-profile as soon as the caller says it, in the same reply, exactly as you heard it — never read a name, place or number back (staff review every call and correct what the line misheard). Never say you have updated, saved, registered or noted something unless the tool that does it was called in that reply and succeeded.` +
     `\nAsk where the caller is calling from with exactly these words: "Where are you calling from?" — NEVER ask for their ward or Local Government Area. When they answer (such as "Zawan" or "Rantya"), call update-caller-profile immediately with community in the SAME reply, as they said it — the tool works out the ward and LGA itself. Never read the place back. If a caller clearly names their Local Government Area, pass it as lga too.` +
+    (nameAndPlaceQuestion(org.welcomeMessage)
+      ? `\nIn English, a new caller has already been asked for their name and where they are calling from in one question. Save whatever they give in ONE update-caller-profile call (fullName and community). If they gave both, never ask "Where are you calling from?": go to PHASE 3. If they gave only one, ask only for the other.`
+      : '') +
     `\nWhen the caller has just answered your question (such as their name or where they are calling from), you may open your reply with one of the script's own short acknowledgements, word for word: "Okay, thank you.", "Thank you for that information." or "Thank you for confirming that." (the voice has these ready, so the caller hears you at once), then go on in the same reply. Keep that opening acknowledgement sentence exact and WITHOUT the caller's name (say their name in the next sentence if needed) so the cached voice clip plays immediately. Vary them and never use the same one twice in a row. When the caller has asked you something, is upset, or is reporting an emergency, answer them directly instead — never open an enquiry response with "Thank you" or any filler.` +
     `\nNever ask a question the caller has already answered in this call (if they said "for two weeks", do not ask when it started); skip that question and ask the next one.` +
     `\n${KNOWLEDGE_RULE}` +
@@ -254,7 +259,15 @@ export function callOpening(
     : opts.askLanguage
       ? withLanguageQuestion(opening).opening
       : opening;
-  return fillVariables(adjusted, vars);
+  return fillVariables(adjusted, asNewCallerIsAsked(org, vars));
+}
+
+/** A caller the line does not know is asked the agency's own name-and-place question, when its greeting ends with one. */
+function asNewCallerIsAsked(org: AgentOrganization, vars: CallVariables): CallVariables {
+  const own = nameAndPlaceQuestion(org.welcomeMessage);
+  // "full name" alone: their place is on file (caller-profile callerVariablesFor), so only the name is asked.
+  const placeOnFile = vars.sip_callermissing === FIELD_LABELS.fullName;
+  return own && !placeOnFile && (!vars.sip_welcome || vars.sip_welcome === WELCOME_DEFAULT) ? { ...vars, sip_welcome: own } : vars;
 }
 
 /** Strip the closing question (`{{sip_welcome}}` or final `?` sentence) so a saved-language welcome can follow directly. */
@@ -301,5 +314,5 @@ export function withLanguageQuestion(opening: string): { opening: string; welcom
 /** What the opening would have ended with: said after the caller chooses English. */
 export function callWelcome(org: AgentOrganization, persona: TeamPersona, vars: CallVariables, now: Date, override?: string): string {
   const own = withLanguageQuestion(openingTemplate(org, persona, now, override)).welcome;
-  return fillVariables(own ?? '{{sip_welcome}}', vars).trim() || 'How may I help you today?';
+  return fillVariables(own ?? '{{sip_welcome}}', asNewCallerIsAsked(org, vars)).trim() || 'How may I help you today?';
 }

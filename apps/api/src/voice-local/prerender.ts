@@ -28,6 +28,7 @@ import {
   PLATEAU_MALE_NAMES,
   TEAM_PERSONAS,
   isPlateauStateOrg,
+  nameAndPlaceQuestion,
   openingForUnknownCaller,
   renderWelcome,
   resolvePersona,
@@ -113,6 +114,7 @@ export function assistantStaticLines(org: AgentOrganization): string[] {
     ...new Set([
       ...shared,
       WELCOME_DEFAULT,
+      ...[nameAndPlaceQuestion(org.welcomeMessage)].filter((q): q is string => !!q),
       LANGUAGE_QUESTION,
       // A returning caller's opening (17 Dec 2026): its fixed sentences; the one with their name is made live.
       returningGreeting(org),

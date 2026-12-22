@@ -1254,7 +1254,13 @@ export function renderWelcome(org: AgentOrganization, now?: Date, persona?: Team
  */
 /** The WHOLE last sentence, when it asks for the caller's name ("To get started, may I kindly know your full name?"). */
 const CLOSING_NAME_QUESTION =
-  /(^|[.!?>]\s*)([^.!?<>]*\b(?:(?:may|could|can) i (?:please |kindly )?(?:have|know|get) your (?:full )?name(?:,? please)?|what is your (?:full )?name)\?)\s*$/i;
+  /(^|[.!?>]\s*)([^.!?<>]*\b(?:(?:may|could|can) i (?:please |kindly )?(?:have|know|get) your (?:full )?name(?:,? please)?(?:,? and (?:the place |which place |where )[^.!?<>]*)?|what is your (?:full )?name)\?)\s*$/i;
+
+/** The agency's own closing question when it asks a new caller's name AND where they are calling from (owner, 22 Dec 2026); else null. */
+export function nameAndPlaceQuestion(text: string | null | undefined): string | null {
+  const q = CLOSING_NAME_QUESTION.exec(text ?? '')?.[2]?.trim();
+  return q && /\band (?:the place|which place|where)\b/i.test(q) ? q : null;
+}
 
 export function openingForUnknownCaller(text: string): string {
   // `{{sip_welcome}}`: "How may I help you today?" unless the bridge
