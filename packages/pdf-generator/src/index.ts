@@ -37,6 +37,11 @@ export interface EnrolleeCardData {
   issuedAt: string;
   expiresAt: string;
   organizationName?: string;
+  /**
+   * The registration's own status, as stored (`metadata.enrollmentStatus`).
+   * Absent, the card shows none: it read "ACTIVE" for people nobody had approved.
+   */
+  status?: string;
 }
 
 /**
@@ -54,6 +59,26 @@ const BRAND = {
   deep: '#3b6102',   // brand-700
 } as const;
 
+/**
+ * Every field below comes from a record, and many from a citizen's own message.
+ * The dashboard renders this HTML as a page, so text must stay text.
+ */
+const esc = (value: unknown): string =>
+  String(value ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+
+/** Only our own path, a web address or an inline picture may be loaded. */
+const isPhotoUrl = (url: string | undefined): url is string =>
+  !!url && /^(?:\/(?!\/)|https?:\/\/|data:image\/)/i.test(url);
+
+/** ENROLLED_ACTIVE → ACTIVE, PENDING_REVIEW → PENDING REVIEW. */
+const statusLabel = (status: string | undefined): string =>
+  (status ?? '').trim().toUpperCase().replace(/^ENROLLED_/, '').replace(/_+/g, ' ');
+
 export class PdfGeneratorService {
   /**
    * Generates a styled HTML/PDF Document string suitable for converting into PDF
@@ -66,8 +91,8 @@ export class PdfGeneratorService {
       .map(
         (item) => `
         <tr style="border-bottom: 1px solid #e5e7eb;">
-          <td style="padding: 10px; font-size: 12px; color: #374151;">${item.description}</td>
-          <td style="padding: 10px; font-size: 12px; color: #374151; text-align: center;">${item.quantity}</td>
+          <td style="padding: 10px; font-size: 12px; color: #374151;">${esc(item.description)}</td>
+          <td style="padding: 10px; font-size: 12px; color: #374151; text-align: center;">${esc(item.quantity)}</td>
           <td style="padding: 10px; font-size: 12px; color: #374151; text-align: right;">${currencySymbol}${item.unitPrice.toLocaleString()}</td>
           <td style="padding: 10px; font-size: 12px; font-weight: bold; color: #111827; text-align: right;">${currencySymbol}${item.totalPrice.toLocaleString()}</td>
         </tr>`
@@ -79,7 +104,7 @@ export class PdfGeneratorService {
     <html>
     <head>
       <meta charset="utf-8" />
-      <title>Quotation ${data.quotationNumber}</title>
+      <title>Quotation ${esc(data.quotationNumber)}</title>
       <style>
         body { font-family: 'Helvetica Neue', Arial, sans-serif; background: #f9fafb; margin: 0; padding: 20px; }
         .container { max-width: 600px; margin: 0 auto; background: #ffffff; padding: 30px; border-radius: 12px; box-shadow: 0 4px 20px rgba(0,0,0,0.05); }
@@ -94,13 +119,13 @@ export class PdfGeneratorService {
     <body>
       <div class="container">
         <div class="header">
-          <div class="title">${data.organizationName}</div>
-          <div style="font-size: 12px; font-weight: bold; color: #374151;">QUOTATION #${data.quotationNumber}</div>
+          <div class="title">${esc(data.organizationName)}</div>
+          <div style="font-size: 12px; font-weight: bold; color: #374151;">QUOTATION #${esc(data.quotationNumber)}</div>
         </div>
         <div class="details">
-          <strong>Prepared For:</strong> ${data.customerName} (${data.customerPhone})<br />
+          <strong>Prepared For:</strong> ${esc(data.customerName)} (${esc(data.customerPhone)})<br />
           <strong>Date:</strong> ${new Date().toLocaleDateString('en-NG')}<br />
-          <strong>Valid Until:</strong> ${data.validUntil}
+          <strong>Valid Until:</strong> ${esc(data.validUntil)}
         </div>
         <table>
           <thead>
@@ -141,13 +166,14 @@ export class PdfGeneratorService {
     // No fallback to a scheme. A card is presented as proof of who registered
     // the holder; the wrong agency's name on it is worse than none.
     const orgName = data.organizationName || '';
+    const status = statusLabel(data.status);
 
     const html = `
     <!DOCTYPE html>
     <html>
     <head>
       <meta charset="utf-8" />
-      <title>Digital ID - ${data.policyId}</title>
+      <title>Digital ID - ${esc(data.policyId)}</title>
       <meta name="viewport" content="width=device-width, initial-scale=1" />
       <style>
         * { box-sizing: border-box; margin: 0; padding: 0; }
@@ -179,26 +205,26 @@ export class PdfGeneratorService {
         <div class="card-glow"></div>
         <div class="card-header">
           <div>
-            <div class="agency-title">${orgName}</div>
+            <div class="agency-title">${esc(orgName)}</div>
           </div>
-          <div class="badge">ACTIVE</div>
+          ${status ? `<div class="badge">${esc(status)}</div>` : ''}
         </div>
 
         <div class="card-body">
           <div class="photo-frame">
-            ${data.photoUrl ? `<img src="${data.photoUrl}" alt="Enrollee Photo" />` : `<span class="photo-placeholder">👤</span>`}
+            ${isPhotoUrl(data.photoUrl) ? `<img src="${esc(data.photoUrl)}" alt="Enrollee Photo" />` : `<span class="photo-placeholder">👤</span>`}
           </div>
           <div class="enrollee-meta">
             <div>
-              <div class="name">${data.fullName}</div>
-              <div class="policy-id">ID: ${data.policyId}</div>
+              <div class="name">${esc(data.fullName)}</div>
+              <div class="policy-id">ID: ${esc(data.policyId)}</div>
             </div>
             <div>
               ${
                 data.planType || data.ageOrDob
                   ? `<div class="info-row">
                 <span class="info-label">${data.planType ? 'Service' : 'Age'}</span>
-                ${data.planType ?? ''} ${data.ageOrDob ? `${data.planType ? '• Age: ' : ''}${data.ageOrDob}` : ''}
+                ${esc(data.planType)} ${data.ageOrDob ? `${data.planType ? '• Age: ' : ''}${esc(data.ageOrDob)}` : ''}
               </div>`
                   : ''
               }
@@ -206,7 +232,7 @@ export class PdfGeneratorService {
                 data.residentialAddress || data.lga || data.nin
                   ? `<div class="info-row">
                 <span class="info-label">Address & LGA</span>
-                ${data.residentialAddress ? `${data.residentialAddress}, ` : ''}${data.lga ?? ''} ${data.nin ? `• NIN: ${data.nin.slice(0, 4)}***` : ''}
+                ${data.residentialAddress ? `${esc(data.residentialAddress)}, ` : ''}${esc(data.lga)} ${data.nin ? `• NIN: ${esc(String(data.nin).slice(0, 4))}***` : ''}
               </div>`
                   : ''
               }
@@ -220,7 +246,7 @@ export class PdfGeneratorService {
         <div style="background: rgba(116, 186, 3, 0.08); border: 1px dashed rgba(116, 186, 3, 0.3); border-radius: 14px; padding: 10px 14px; margin-bottom: 16px; font-size: 11px;">
           <div style="font-size: 9px; text-transform: uppercase; color: ${BRAND.mark}; font-weight: 700; margin-bottom: 4px;">Registered Dependants (${data.dependents.length})</div>
           <div style="color: #e2e8f0; font-size: 10px; line-height: 1.4;">
-            ${data.dependents.map((d) => `• <strong>${d.fullName}</strong> (${d.relationship})`).join('<br/>')}
+            ${data.dependents.map((d) => `• <strong>${esc(d.fullName)}</strong> (${esc(d.relationship)})`).join('<br/>')}
           </div>
         </div>
         `
@@ -231,19 +257,19 @@ export class PdfGeneratorService {
           data.preferredHospital
             ? `<div class="facility-box">
           <div class="facility-title">Assigned Location</div>
-          <div class="facility-name">${data.preferredHospital}</div>
+          <div class="facility-name">${esc(data.preferredHospital)}</div>
         </div>`
             : ''
         }
 
         <div class="card-footer">
-          <div>Issued: ${data.issuedAt}</div>
+          <div>Issued: ${esc(data.issuedAt)}</div>
           ${
             // No default number. This read "24/7 Helpline: 0700-700-1111" on
             // every card, for every agency — a number nothing in the platform
             // owns, printed on the artefact a citizen reaches for when they
             // need help. An agency that has published one shows it.
-            data.helpline ? `<div>Helpline: <span class="helpline">${data.helpline}</span></div>` : ''
+            data.helpline ? `<div>Helpline: <span class="helpline">${esc(data.helpline)}</span></div>` : ''
           }
         </div>
       </div>
@@ -262,7 +288,7 @@ export class PdfGeneratorService {
       data.planType ? `Service: ${data.planType}` : null,
       data.preferredHospital ? `Assigned Location: ${data.preferredHospital}` : null,
       data.lga ? `LGA: ${data.lga}` : null,
-      'Status: ACTIVE',
+      status ? `Status: ${status}` : null,
     ]
       .filter(Boolean)
       .join('\n');

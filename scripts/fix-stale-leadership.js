@@ -4,8 +4,13 @@
  * Applies all known stale leadership corrections to data/plateau-mdas-knowledge-base.json
  * Based on verified 2024–2025 Plateau State government appointments.
  *
- * Run: node scripts/fix-stale-leadership.js
+ * RETIRED 23 Dec 2026: the records have been corrected since, and a run would
+ * put 9 old heads back.
  */
+require('./lib/retired').retired(
+  'fix-stale-leadership.js',
+  'Its corrections are from 2025, and the records have been corrected since: a run would put old leaders back.'
+);
 
 const fs = require('fs');
 const path = require('path');

@@ -2,7 +2,7 @@
 Also known as: College of Arts, Science and Technology, Kurgwi (CAST), CAST Kurgwi
 
 ## Current Leadership
-- **Provost**: The current head's name is not confirmed in our records. Please confirm with the office before relying on any name.
+- **Provost**: Dr. Kitdanka Goteng (as of June 2026)
 
 ## Past Leadership & Administrative History
 - **Former Provost**: Dr. Stephen Hirse (Pre-2023)
@@ -23,7 +23,7 @@ Provide qualitative tertiary education, Interim Joint Matriculation Board (IJMB)
 
 ## How to Reach It
 - **Office Location**: College of Arts, Science and Technology, Kurgwi, Qua'an Pan LGA, Plateau State
-- **Phone**: +2348037042854
+- **Phone**: +2348036075955
 - **Email**: info@castkurgwi.edu.ng
 - **Website**: https://castkurgwi.edu.ng
 

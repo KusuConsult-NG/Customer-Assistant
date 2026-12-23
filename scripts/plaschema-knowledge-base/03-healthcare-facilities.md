@@ -16,7 +16,7 @@ PLASCHEMA maintains a network of **400+ accredited healthcare providers** across
 
 1. Visit the **PLASCHEMA Provider Directory**: https://plaschema.pl.gov.ng/providers
 2. Filter by **LGA** (e.g., Jos North, Pankshin, Shendam) and **Category** (Hospital, Pharmacy, Laboratory, etc.)
-3. Or call **0700-700-1111** (24/7 toll-free) to ask a desk officer to locate a facility near you
+3. Or call **0700-752-8328** (24/7 toll-free) to ask a desk officer to locate a facility near you
 
 ---
 
@@ -95,7 +95,7 @@ All 17 LGAs of Plateau State have accredited PLASCHEMA providers:
 
 If a facility refuses to treat you, demands illegal out-of-pocket payments, or does not have essential drugs:
 
-1. Call **0700-700-1111** immediately (toll-free, 24/7)
+1. Call **0700-752-8328** immediately (toll-free, 24/7)
 2. Report: facility name, LGA, date, and nature of the problem
 3. Email: **info@plaschema.pl.gov.ng** or **support@plaschema.pl.gov.ng**
 4. Escalate to the **Director of Health Services, Standards and Quality Control** at PLASCHEMA headquarters if unresolved
@@ -105,7 +105,7 @@ If a facility refuses to treat you, demands illegal out-of-pocket payments, or d
 ## Becoming an Accredited Provider
 
 Healthcare facilities wishing to join the PLASCHEMA network should:
-1. Contact PLASCHEMA headquarters (0700-700-1111 or info@plaschema.pl.gov.ng)
+1. Contact PLASCHEMA headquarters (0700-752-8328 or info@plaschema.pl.gov.ng)
 2. Submit accreditation application with required documentation
 3. Facility inspection and quality assessment will be conducted
 4. Approval and listing in the provider directory upon successful evaluation

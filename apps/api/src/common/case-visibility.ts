@@ -60,6 +60,16 @@ export function mayIdentifyReporter(v: Viewer, c: Pick<CaseFlags, 'isAnonymous'>
   return !(c.isAnonymous && (isLiaison(v) || !isPrivileged(v)));
 }
 
+/**
+ * A case's text without the line naming the number it was reported from.
+ * Anonymous reports filed before 23 Dec 2026 carry that line in their description.
+ */
+export function withoutReporterLine(description: string): string;
+export function withoutReporterLine(description: string | null | undefined): string | null | undefined;
+export function withoutReporterLine(description: string | null | undefined) {
+  return description?.replace(/^Reported by phone:.*$\n?/gm, '').trimEnd();
+}
+
 /** Whether this viewer may read or hear the record of a call attached to this case. */
 export function mayHearCall(v: Viewer, c: CaseFlags): boolean {
   if (isLiaison(v)) return false;
@@ -132,6 +142,7 @@ export function redactCall<T extends Record<string, any>>(row: T): T & { confide
   return {
     ...row,
     transcript: null,
+    transcriptCorrected: null,
     summary: null,
     sentiment: null,
     recordingUrl: null,

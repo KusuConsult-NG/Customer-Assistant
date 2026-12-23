@@ -38,7 +38,7 @@ Preserve cultural heritage, develop state tourism destinations, regulate and cla
 
 ## How to Reach It
 - **Office Location**: Ministry of Tourism, Culture and Hospitality, First Floor, Joseph Gomwalk Secretariat, Jos, Plateau State
-- **Phone**: +2348037042854
+- **Phone**: No phone number is published for this office. The Citizen Contact Centre can take the request and pass it on.
 - **Email**: plateautourism1@gmail.com
 - **Website**: https://plateaustate.gov.ng
 

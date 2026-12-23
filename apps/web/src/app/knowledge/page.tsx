@@ -305,8 +305,9 @@ export default function KnowledgePage() {
       setPasteTitle('');
       setPasteContent('');
       await fetchDocs();
-    } catch (err) {
-      console.error(err);
+    } catch (err: any) {
+      // The form stays open, so what was pasted is not lost.
+      toast.error(`The text was not added: ${err?.message || 'the server gave no reason'}`);
     } finally {
       setPasting(false);
     }

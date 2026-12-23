@@ -1,6 +1,6 @@
-import { BadRequestException, Injectable, NotFoundException, ServiceUnavailableException } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException, ServiceUnavailableException } from '@nestjs/common';
 import { metaGraphVersion, metaGraphUrl, interpretMetaRefusal } from '../common/meta-graph';
-import { prisma, withWhatsAppCredentials, sealTelephonyCredentials, sealWhatsAppCredentials, decryptSecret, assertUsableServiceHours, assertUsableAgencyName, assertUsableOutboundHours, recordAudit, resolveAuditActors } from '@ace/database';
+import { prisma, withWhatsAppCredentials, sealTelephonyCredentials, sealWhatsAppCredentials, decryptSecret, assertUsableServiceHours, assertUsableAgencyName, assertUsableOutboundHours, recordAudit, resolveAuditActors, phoneNumberVariants } from '@ace/database';
 import { SUPPORTED_LANGUAGES, type Language } from '@ace/orchestrator';
 import * as crypto from 'crypto';
 import * as bcrypt from 'bcryptjs';
@@ -529,6 +529,8 @@ export class OrganizationsService {
       );
     }
 
+    if (userData.role === 'OWNER') await this.onlyAnOwner(actor, organizationId);
+
     const rawToken = crypto.randomBytes(32).toString('hex');
     const hashedToken = crypto.createHash('sha256').update(rawToken).digest('hex');
     // Unusable password — user must set a real password via the invite link.
@@ -606,7 +608,12 @@ export class OrganizationsService {
     });
 
     return {
-      ...user,
+      // Named fields: the row itself carries the password hash and the token.
+      id: user.id,
+      email: user.email,
+      fullName: user.fullName,
+      role: user.role,
+      isActive: user.isActive,
       /** Whether the invitation actually went out. */
       emailDelivered,
       /** Why it did not, when it did not. Safe to show an administrator. */
@@ -628,7 +635,11 @@ export class OrganizationsService {
     });
     if (!user) throw new NotFoundException('User not found');
 
-    const removed = await prisma.user.delete({ where: { id: userId, organizationId } });
+    if (user.role === 'OWNER') {
+      await this.onlyAnOwner(actor, organizationId);
+      await this.keepsAnOwner(organizationId, userId);
+    }
+    await prisma.user.delete({ where: { id: userId, organizationId } });
 
     // Recorded AFTER the delete and with the row's own details, because once
     // the user is gone there is nothing left to resolve the id against — an
@@ -640,7 +651,7 @@ export class OrganizationsService {
       previousValue: { email: user.email, fullName: user.fullName, role: user.role },
     });
 
-    return removed;
+    return user;
   }
 
   async updateWhatsAppConfig(
@@ -1861,6 +1872,15 @@ export class OrganizationsService {
       }
     }
 
+    // Two agencies holding one number means neither is found when it rings
+    // (organizationForDialledNumber answers null rather than guess), so the
+    // second claim would take the first agency's line down.
+    const claimed = await prisma.telephonyConfig.findFirst({
+      where: { phoneNumber: { in: phoneNumberVariants(data.phoneNumber) }, organizationId: { not: organizationId } },
+      select: { id: true },
+    });
+    if (claimed) throw new ConflictException('That phone number already belongs to another agency on this platform.');
+
     // The line this save is allowed to overwrite. See TELEPHONY_ROW_ORDER: an
     // agency can have several, and the previous unordered findFirst meant a
     // save could rewrite a different line from the one on screen.
@@ -1967,9 +1987,24 @@ export class OrganizationsService {
     });
   }
 
+  /** An administrator may not raise anybody to owner, nor touch one. */
+  private async onlyAnOwner(actor: Actor, organizationId: string) {
+    const by = await prisma.user.findUnique({ where: { id: actor.userId }, select: { role: true, organizationId: true, isPlatformAdmin: true } });
+    if (by?.isPlatformAdmin || (by?.organizationId === organizationId && by.role === 'OWNER')) return;
+    throw new ForbiddenException('Only an owner of this agency can do that to an owner’s account, or make somebody an owner.');
+  }
+
+  /** The agency must keep one owner who can sign in. */
+  private async keepsAnOwner(organizationId: string, without: string) {
+    const others = await prisma.user.count({ where: { organizationId, role: 'OWNER', isActive: true, id: { not: without } } });
+    if (!others) throw new BadRequestException('This is the agency’s only active owner. Make somebody else an owner first.');
+  }
+
   async updateTeamMemberRole(organizationId: string, userId: string, newRole: any, actor: Actor) {
     const user = await prisma.user.findFirst({ where: { id: userId, organizationId } });
     if (!user) throw new NotFoundException('User not found');
+    if (user.role === 'OWNER' || newRole === 'OWNER') await this.onlyAnOwner(actor, organizationId);
+    if (user.role === 'OWNER' && newRole !== 'OWNER') await this.keepsAnOwner(organizationId, userId);
     const updated = await prisma.user.update({
       where: { id: userId },
       data: { role: newRole },
@@ -2015,6 +2050,10 @@ export class OrganizationsService {
   async updateTeamMemberStatus(organizationId: string, userId: string, isActive: boolean, actor: Actor) {
     const user = await prisma.user.findFirst({ where: { id: userId, organizationId } });
     if (!user) throw new NotFoundException('User not found');
+    if (user.role === 'OWNER') {
+      await this.onlyAnOwner(actor, organizationId);
+      if (!isActive) await this.keepsAnOwner(organizationId, userId);
+    }
     const updated = await prisma.user.update({
       where: { id: userId },
       data: { isActive },
@@ -2181,9 +2220,9 @@ export class OrganizationsService {
         return {
           id: e.id,
           action: e.action,
-          // `agency.*` is something this agency did; anything else was done to
-          // it. Stated rather than left for the reader to infer from a prefix.
-          origin: e.action.startsWith('agency.') ? 'agency' : 'platform',
+          // `platform.*` was done TO this agency; anything else it did itself.
+          // Stated rather than left for the reader to infer from a prefix.
+          origin: e.action.startsWith('platform.') ? 'platform' : 'agency',
           actor: resolved.label,
           actorIsOwnStaff: resolved.isOwnStaff,
           targetType: e.targetType,

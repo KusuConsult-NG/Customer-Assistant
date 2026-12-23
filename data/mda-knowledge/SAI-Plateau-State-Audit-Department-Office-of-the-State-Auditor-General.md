@@ -30,7 +30,7 @@ Conduct independent financial, compliance, and performance audits of all state m
 
 ## How to Reach It
 - **Office Location**: Joseph Gomwalk Secretariat, Jos, Plateau State
-- **Phone**: +2348036916250
+- **Phone**: +2348036916250, +2347086571082
 - **Email**: adankalaassra@gmail.com
 - **Website**: https://plateaustate.gov.ng
 

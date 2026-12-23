@@ -693,7 +693,7 @@ export class TelephonyService {
         fromNumber,
         toNumber,
         direction: 'OUTBOUND',
-      });
+      }).catch(() => {});
 
       return { ...record, id: callLog.id, callSid: record.callId };
     }

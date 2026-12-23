@@ -170,11 +170,17 @@ export class LocalVoiceService implements OnModuleInit, OnModuleDestroy {
     this.listen();
   }
 
-  onModuleDestroy(): void {
-    for (const s of this.live) void s.finish('fallback');
+  /** The API is being stopped (main.ts asks to be told): calls in progress go to the backup line, and are saved first. */
+  async onModuleDestroy(): Promise<void> {
     this.server?.close();
     this.server = null;
+    await Promise.all([...this.live].map((s) => s.finish('fallback')));
+    // Docker allows 30 s in all (stop_grace_period).
+    const late = new Promise<void>((r) => setTimeout(r, 20_000).unref());
+    await Promise.race([Promise.allSettled([...this.saving]), late]);
   }
+  /** Calls that have ended and are being saved. */
+  private readonly saving = new Set<Promise<void>>();
 
   // 127.0.0.1 on a plain server; 0.0.0.0 INSIDE a container, whose port is
   // then published on the host's 127.0.0.1 only (deploy/single-server).
@@ -476,6 +482,9 @@ export class LocalVoiceService implements OnModuleInit, OnModuleDestroy {
     const hausaVoice = hausaEngine ? this.spoken(hausaEngine) : null;
     const governorVoice = await this.governorVoice(reg.organizationId);
 
+    // They hung up while their record was looked up: an opening would be spoken to nobody.
+    if (socket.destroyed) throw new Error('the caller hung up before the call was set up');
+
     const callerNumber = reg.callerNumber;
     const conversationId = `local-${reg.uuid}`;
     const session = new VoiceSession(
@@ -502,7 +511,8 @@ export class LocalVoiceService implements OnModuleInit, OnModuleDestroy {
       {
         systemPrompt: outgoing ? `${systemPrompt}\n\n${outgoing.rule}` : systemPrompt,
         opening,
-        personal: [vars.sip_callername, ...(reg.outgoing?.words?.personal ?? [])].filter(Boolean) as string[],
+        // The words the script gives when there is no name to say are not a name.
+        personal: [/^(?:not )?on file\b/.test(vars.sip_callername ?? '') ? '' : vars.sip_callername, ...(reg.outgoing?.words?.personal ?? [])].filter(Boolean) as string[],
         nameOnFile: !!outgoing || vars.sip_callerstatus === 'returning' || vars.sip_callerstatus === 'partial',
         askLanguage,
         callerGender,
@@ -512,7 +522,8 @@ export class LocalVoiceService implements OnModuleInit, OnModuleDestroy {
       },
     );
     this.live.add(session);
-    void session.done.then(() => this.after(reg, session));
+    const saved: Promise<void> = session.done.then(() => this.after(reg, session)).finally(() => this.saving.delete(saved));
+    this.saving.add(saved);
     onSession?.(session);
     await session.start();
     return session;
@@ -563,7 +574,7 @@ export class LocalVoiceService implements OnModuleInit, OnModuleDestroy {
     if (this.clipCheck === undefined) this.clipCheck = clipCheckFromEnv();
     return new CachedSpeech(engine, this.cache, this.clipCheck, (text, verdict) =>
       this.log.warn(
-        `voice_local_clip_not_kept ${'extras' in verdict ? `said=${JSON.stringify(verdict.extras)}` : `unchecked=${JSON.stringify(verdict.error)}`} text=${JSON.stringify(text)}`,
+        `voice_local_clip_not_kept ${'extras' in verdict ? `said=${JSON.stringify(verdict.extras)}` : `unchecked=${JSON.stringify(verdict.error)}`} chars=${text.length}`,
       ),
     );
   }

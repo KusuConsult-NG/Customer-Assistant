@@ -732,7 +732,8 @@ describe('voice-local TTS providers & PCM downsampling', () => {
           runTool: async () => ({ ok: true }),
           log: (event, detail) => logs.push({ event, detail }),
         },
-        { systemPrompt: 'test', opening: '', personal: [] },
+        // A sentence of the script's own: only those are kept on disk (23 Dec 2026).
+        { systemPrompt: 'Say: "Jos South water project is ongoing."', opening: '', personal: [] },
       );
 
       await session.start();

@@ -100,6 +100,13 @@ describe('the authentication lifecycle', () => {
       expect((await whoAmI(res.body.accessToken)).status).toBe(200);
     });
 
+    it('keeps a liaison a liaison: their office comes back with the new pair', async () => {
+      const user = await makeUser({ mdaName: 'Ministry of Test Works' });
+      const first = await signIn(user.email);
+      const res = await request(app.getHttpServer()).post('/api/auth/refresh').send({ refreshToken: first.refreshToken });
+      expect(res.body.user.mdaName).toBe('Ministry of Test Works');
+    });
+
     it('refuses the same refresh token a second time', async () => {
       const user = await makeUser();
       const first = await signIn(user.email);

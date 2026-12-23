@@ -147,7 +147,7 @@ To complete your enrollment, please upload your selfie photo here:
 
 This link is valid for 48 hours. Once uploaded, your coverage will be activated within 2 working days.
 
-Questions? Call our Helpline: 0700-700-1111
+Questions? Call our Helpline: 0700-752-8328
 ```
 
 **Footer**: `PLASCHEMA · Plateau State Contributory Healthcare Management Agency`

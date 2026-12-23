@@ -40,7 +40,7 @@ Formulate youth empowerment policies, organize vocational training for unemploye
 
 ## How to Reach It
 - **Office Location**: Joseph Gomwalk State Secretariat, Jos, Plateau State
-- **Phone**: +2348037042854
+- **Phone**: +2347039733474, +2348143726643
 - **Email**: youthandsports@plateaustate.gov.ng
 - **Website**: https://plateaustate.gov.ng
 

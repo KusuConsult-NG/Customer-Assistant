@@ -38,7 +38,7 @@ Protecting and restoring the natural environment, spearheading climate change ad
 
 ## How to Reach It
 - **Office Location**: JD Gomwalk State Secretariat, Jos, Plateau State
-- **Phone**: +2348036916250
+- **Phone**: No phone number is published for this office. The Citizen Contact Centre can take the request and pass it on.
 - **Email**: contact.meccmd@plateaustate.gov.ng
 - **Website**: https://plateaustate.gov.ng
 

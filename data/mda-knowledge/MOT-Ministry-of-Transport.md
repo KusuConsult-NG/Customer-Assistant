@@ -35,7 +35,7 @@ Formulate state transport policies, enforce road safety and vehicle roadworthine
 
 ## How to Reach It
 - **Office Location**: Joseph Gomwalk State Secretariat, Jos, Plateau State
-- **Phone**: +2348037042854
+- **Phone**: +2348101018911
 - **Email**: transport@plateaustate.gov.ng
 - **Website**: https://plateaustate.gov.ng
 

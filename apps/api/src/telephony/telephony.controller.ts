@@ -102,6 +102,7 @@ export class TelephonyController {
    * controller. A VIEWER answering a call is a role boundary crossed by a
    * telephone.
    */
+  @UseGuards(JwtAuthGuard, RolesGuard)
   @Roles('OWNER', 'ADMIN', 'AGENT')
   @Post('browser/token')
   async browserToken(@Req() req: { user: AuthUser }) {

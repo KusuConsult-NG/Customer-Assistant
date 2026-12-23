@@ -30,7 +30,7 @@ Organize, conduct, and supervise democratic elections for Local Government Counc
 
 ## How to Reach It
 - **Office Location**: No. 7 John Mark Samchi Road, Jos, Plateau State
-- **Phone**: +2348037042854
+- **Phone**: No phone number is published for this office. The Citizen Contact Centre can take the request and pass it on.
 - **Email**: info@plasiec.org.ng
 - **Website**: https://plasiec.org.ng
 

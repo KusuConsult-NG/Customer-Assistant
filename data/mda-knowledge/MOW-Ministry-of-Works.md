@@ -38,7 +38,7 @@ Design, construct, and rehabilitate state highways, urban roads, and bridges; su
 
 ## How to Reach It
 - **Office Location**: Joseph Gomwalk State Secretariat, Jos, Plateau State
-- **Phone**: +2348037042854
+- **Phone**: No phone number is published for this office. The Citizen Contact Centre can take the request and pass it on.
 - **Email**: works@plateaustate.gov.ng
 - **Website**: https://plateaustate.gov.ng
 

@@ -362,6 +362,23 @@ export class BudgetService {
     return updated;
   }
 
+  /** Take a published project off what citizens are told, keeping the record and why. */
+  async withdrawProject(organizationId: string, id: string, actor: Actor, reason: string) {
+    const p = await prisma.governmentProject.findFirst({ where: { id, organizationId } });
+    if (!p) throw new NotFoundException('Project not found.');
+    if (!reason?.trim()) throw new BadRequestException('A reason is required to withdraw a project.');
+    if (p.publicationStatus === 'WITHDRAWN') throw new ConflictException('This project is already withdrawn.');
+    const updated = await prisma.governmentProject.update({ where: { id }, data: { publicationStatus: 'WITHDRAWN' } });
+    await recordAgencyAudit(actor, organizationId, {
+      action: 'project.withdrawn',
+      targetType: 'GovernmentProject',
+      targetId: id,
+      previousValue: { status: p.publicationStatus },
+      newValue: { name: p.name, status: 'WITHDRAWN', reason: reason.trim() },
+    });
+    return updated;
+  }
+
   async markObservationReferred(organizationId: string, id: string) {
     const o = await prisma.projectObservation.findFirst({ where: { id, organizationId } });
     if (!o) throw new NotFoundException('Observation not found.');

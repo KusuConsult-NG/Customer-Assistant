@@ -20,9 +20,11 @@
  *
  * The oldest row wins. It is the one most likely to be referenced by other
  * systems, exports and links, and it is the one whose id anybody who has looked
- * at this customer before already has. Its `fullName` and `email` are kept
- * unless they are empty and a duplicate has one — a placeholder like
- * "WhatsApp Contact (···5678)" loses to a real name.
+ * at this customer before already has. Its details are kept, and what it lacks
+ * is filled in from the duplicate; a name staff checked on Call Review wins over
+ * one nobody did, and a real name over a placeholder like "WhatsApp Contact
+ * (···5678)". What is not used is kept on the record too (`mergedRecords`): see
+ * lib/merge-contact-details.js.
  *
  * ── What moves ─────────────────────────────────────────────────────────────
  *
@@ -56,6 +58,8 @@ try {
 
 const { PrismaClient } = require('@prisma/client');
 const { contactRelationModels } = require(path.join(__dirname, 'lib', 'contact-relations.js'));
+const { mergedDetails } = require(path.join(__dirname, 'lib', 'merge-contact-details.js'));
+
 async function main() {
   const apply = process.argv.includes('--apply');
   const prisma = new PrismaClient();
@@ -153,18 +157,11 @@ async function main() {
             });
           }
 
-          // A real name beats a generated placeholder — using the SAME
-          // detector the platform writes them with, so the two cannot disagree
-          // about which names are ours.
-          const looksGenerated = (name) => isPlaceholderContactName(name);
-          const data = {};
-          if (looksGenerated(survivor.fullName) && !looksGenerated(loser.fullName)) {
-            data.fullName = loser.fullName;
-          }
-          if (!survivor.email && loser.email) data.email = loser.email;
-          if (Object.keys(data).length > 0) {
-            await tx.contact.update({ where: { id: survivor.id }, data });
-          }
+          // Both read again here: another duplicate may have been merged in
+          // just now, or staff may have corrected one since the report.
+          const kept = await tx.contact.findUniqueOrThrow({ where: { id: survivor.id } });
+          const going = await tx.contact.findUniqueOrThrow({ where: { id: loser.id } });
+          await tx.contact.update({ where: { id: survivor.id }, data: mergedDetails(kept, going, isPlaceholderContactName) });
 
           await tx.contact.delete({ where: { id: loser.id } });
         });

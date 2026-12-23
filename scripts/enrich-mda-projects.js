@@ -16,7 +16,7 @@ const PROJECTS_MAP = {
     "ASTC Agricultural Mechanization & Tractor Fleet Revival: Acquisition and refurbishment of heavy-duty tractors, harvesters, and planters under the Agricultural Services and Training Centre (ASTC) Vom/Kassa to provide subsidized tractor leasing across the 3 senatorial zones."
   ],
   MoBEP: [
-    "2024 'Budget of New Beginnings' (₦314.86 Billion) & 2025 'Budget of Sustainability and Economic Transformation' (₦468.49 Billion): Transitioning Plateau State to a 60.9% capital-expenditure-driven budget focused on infrastructure, agriculture, digital economy, and human capital.",
+    "2024 'Budget of New Beginnings' (₦314.86 Billion) & 2025 'Budget of Consolidation and Sustainability' (₦499.45 Billion as approved): focused on infrastructure, agriculture, digital economy, and human capital.",
     "State Fiscal Transparency, Accountability and Sustainability (SFTAS) & SABER Reforms: Implementation of World Bank-supported State Action on Business Enabling Reforms (SABER) and Citizens' Participatory Budget townhalls across all 3 senatorial districts.",
     "Medium-Term Sector Strategy (MTSS 2024–2027) & Automated Budget Monitoring Portal: Digital tracking of capital project releases, contractor milestones, and donor counterpart funds."
   ],

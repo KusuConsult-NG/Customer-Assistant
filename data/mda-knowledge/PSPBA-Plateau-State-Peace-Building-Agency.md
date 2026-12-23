@@ -31,7 +31,7 @@ Design and implement peacebuilding policies; mediate inter-ethnic and inter-reli
 
 ## How to Reach It
 - **Office Location**: Old Government House, Rayfield, Jos, Plateau State
-- **Phone**: +2348037042854
+- **Phone**: No phone number is published for this office. The Citizen Contact Centre can take the request and pass it on.
 - **Email**: info@plateaupeacebuilding.org
 - **Website**: https://plateaupeacebuilding.org
 

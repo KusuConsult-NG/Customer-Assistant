@@ -143,11 +143,11 @@ export class AnalyticsInsightsService {
       Array<{ date: string; customer: bigint; ai: bigint; calls: bigint; bookings: bigint }>
     >`
       WITH days AS (
-        SELECT generate_series(date_trunc('day', ${since}::timestamptz),
-                               date_trunc('day', now()), '1 day') AS day
+        SELECT generate_series(date_trunc('day', ${since}::timestamptz AT TIME ZONE 'Africa/Lagos'),
+                               date_trunc('day', now() AT TIME ZONE 'Africa/Lagos'), '1 day') AS day
       ),
       msg AS (
-        SELECT date_trunc('day', m."sentAt") AS day,
+        SELECT date_trunc('day', m."sentAt" AT TIME ZONE 'UTC' AT TIME ZONE 'Africa/Lagos') AS day,
                count(*) FILTER (WHERE m."sender" = 'CUSTOMER') AS customer,
                count(*) FILTER (WHERE m."sender" = 'AI')       AS ai
         FROM "messages" m
@@ -156,13 +156,13 @@ export class AnalyticsInsightsService {
         GROUP BY 1
       ),
       cl AS (
-        SELECT date_trunc('day', "startedAt") AS day, count(*) AS calls
+        SELECT date_trunc('day', "startedAt" AT TIME ZONE 'UTC' AT TIME ZONE 'Africa/Lagos') AS day, count(*) AS calls
         FROM "call_logs"
         WHERE "organizationId" = ${organizationId} AND "startedAt" >= ${since}
         GROUP BY 1
       ),
       bk AS (
-        SELECT date_trunc('day', "createdAt") AS day, count(*) AS bookings
+        SELECT date_trunc('day', "createdAt" AT TIME ZONE 'UTC' AT TIME ZONE 'Africa/Lagos') AS day, count(*) AS bookings
         FROM "bookings"
         WHERE "organizationId" = ${organizationId} AND "createdAt" >= ${since}
         GROUP BY 1
@@ -231,7 +231,7 @@ export class AnalyticsInsightsService {
     const rows = await prisma.$queryRaw<Array<{ hour: number; messages: bigint; calls: bigint }>>`
       WITH hours AS (SELECT generate_series(0, 23) AS hour),
       msg AS (
-        SELECT EXTRACT(hour FROM m."sentAt" AT TIME ZONE 'Africa/Lagos')::int AS hour,
+        SELECT EXTRACT(hour FROM m."sentAt" AT TIME ZONE 'UTC' AT TIME ZONE 'Africa/Lagos')::int AS hour,
                count(*) AS messages
         FROM "messages" m
         JOIN "conversations" c ON c."id" = m."conversationId"
@@ -240,7 +240,7 @@ export class AnalyticsInsightsService {
         GROUP BY 1
       ),
       cl AS (
-        SELECT EXTRACT(hour FROM "startedAt" AT TIME ZONE 'Africa/Lagos')::int AS hour,
+        SELECT EXTRACT(hour FROM "startedAt" AT TIME ZONE 'UTC' AT TIME ZONE 'Africa/Lagos')::int AS hour,
                count(*) AS calls
         FROM "call_logs"
         WHERE "organizationId" = ${organizationId} AND "startedAt" >= ${since}
@@ -274,17 +274,17 @@ export class AnalyticsInsightsService {
       }),
       prisma.$queryRaw<Array<{ date: string; count: bigint }>>`
         WITH days AS (
-          SELECT generate_series(date_trunc('day', now()),
-                                 date_trunc('day', now()) + interval '6 days', '1 day') AS day
+          SELECT generate_series(date_trunc('day', now() AT TIME ZONE 'Africa/Lagos'),
+                                 date_trunc('day', now() AT TIME ZONE 'Africa/Lagos') + interval '6 days', '1 day') AS day
         )
         SELECT to_char(days.day, 'YYYY-MM-DD') AS date, COALESCE(b.count, 0) AS count
         FROM days
         LEFT JOIN (
-          SELECT date_trunc('day', "startTime") AS day, count(*) AS count
+          SELECT date_trunc('day', "startTime" AT TIME ZONE 'UTC' AT TIME ZONE 'Africa/Lagos') AS day, count(*) AS count
           FROM "bookings"
           WHERE "organizationId" = ${organizationId}
-            AND "startTime" >= date_trunc('day', now())
-            AND "startTime" <  date_trunc('day', now()) + interval '7 days'
+            AND "startTime" AT TIME ZONE 'UTC' AT TIME ZONE 'Africa/Lagos' >= date_trunc('day', now() AT TIME ZONE 'Africa/Lagos')
+            AND "startTime" AT TIME ZONE 'UTC' AT TIME ZONE 'Africa/Lagos' <  date_trunc('day', now() AT TIME ZONE 'Africa/Lagos') + interval '7 days'
             AND "status" IN ('CONFIRMED', 'RESCHEDULED')
           GROUP BY 1
         ) b ON b.day = days.day

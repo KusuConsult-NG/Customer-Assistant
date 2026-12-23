@@ -25,7 +25,9 @@
  *
  * A form a customer cannot escape is worse than no form:
  *
- *   - "cancel", "stop", "forget it" abandons at any point, in any language.
+ *   - "cancel", "stop", "forget it" abandons at any point, in any language —
+ *     when that is what the message SAYS, not when the word is somewhere in an
+ *     answer ("behind the bus stop", "they stop my salary").
  *   - asking for a human ALWAYS wins, mid-flow or not — that check runs before
  *     this engine is consulted at all.
  *   - a flow goes stale. Somebody who answered two questions and put their
@@ -126,6 +128,12 @@ export interface FlowDefinition {
    * or gone rather than a wrong slot they can pick again.
    */
   summarise?: (collected: Record<string, string>, lang: Language) => string;
+  /**
+   * This flow's own action is cancelling. There "yes, cancel it" is consent and
+   * "cancel my appointment" is the request itself, so neither may be answered
+   * with "I've stopped that" — the citizen would believe it was cancelled.
+   */
+  cancels?: boolean;
 }
 
 export interface FlowState {
@@ -160,7 +168,25 @@ const ABANDON = [
   'ka daina', 'a bar shi',                      // Hausa
   'kw[uụ]s[iị]', 'hap[uụ]',                     // Igbo
   'dur[oó]', 'fi s[ií]l[eẹ]',                   // Yoruba
-].map(word);
+];
+
+/** What may surround an abandon phrase without making it part of an answer. */
+const ABANDON_FILLER = [
+  'i', "i'?d", 'we', 'you', 'me', 'want', 'wan', 'would', 'like', 'to', 'can', 'let', "let'?s", 'just', 'now', 'all',
+  'it', 'this', 'that', 'everything', 'the', 'my', 'please', 'pls', 'abeg', 'biko', 'don allah', 'j[oọ]w[oọ]', 'am',
+  'no', 'ok', 'okay', 'oh', 'o', 'sorry', 'thanks', 'thank you', 'sir', 'ma', 'madam', 'for', 'asking', 'questions?',
+  'form', 'request', 'process', 'registration', 'booking', 'appointment', 'reservation', 'call ?back',
+];
+
+const eachWord = (list: string[]) =>
+  new RegExp(`(?<![\\p{L}\\p{N}])(?:${list.join('|')})(?![\\p{L}\\p{N}])`, 'giu');
+const ABANDON_ANY = eachWord(ABANDON);
+const ABANDON_FILLER_ANY = eachWord(ABANDON_FILLER);
+/** "stop, I will come to the office": the phrase stands alone, set off by a comma. */
+const ABANDON_ALONE = new RegExp(
+  `^\\W*(?:(?:no|please|pls|abeg|ok|okay|sorry)[\\s,]+)*(?:${ABANDON.join('|')})\\s*[,.;!]|[,.;!]\\s*(?:please\\s+)?(?:${ABANDON.join('|')})[\\s.!]*$`,
+  'iu'
+);
 
 const AFFIRM = [
   /^\s*(yes|yeah|yep|correct|confirm|ok(ay)?|sure|proceed|go ahead|y)\s*[.!]?\s*$/i,
@@ -169,6 +195,19 @@ const AFFIRM = [
   /^\s*(ee|eeh|[oọ] d[iị] mma)\s*[.!]?\s*$/i,              // Igbo
   /^\s*(b[eẹ][eẹ]ni|[oó] da)\s*[.!]?\s*$/i,                // Yoruba
 ];
+
+/** "yes please", "yes sir", "that is correct": a yes and nothing but politeness. */
+const THAT_IS_RIGHT = "(?:that|it|this|everything|all)(?:'?s| is) (?:correct|right|fine|okay|ok)";
+const POLITE_YES = new RegExp(
+  `^\\W*(?:yes|yeah|yep|yup|correct|confirm|i confirm|ok|okay|sure|proceed|go ahead|${THAT_IS_RIGHT})` +
+    `(?:[\\s,.!]+(?:yes|please|pls|abeg|sir|ma|madam|o|correct|confirm|i confirm|proceed|go ahead|thanks|thank you|it is|${THAT_IS_RIGHT}))*[^\\p{L}\\p{N}?]*$`,
+  'iu'
+);
+
+/** The same, where the thing being agreed to is a cancellation. */
+const YES_CANCEL =
+  /^\W*(?:yes|yeah|yep|yup|ok|okay|sure|correct|confirm|go ahead)[\s,.!]+(?:(?:please|pls|abeg|sir|ma|madam|you can|and|i want to|go ahead)[\s,.!]+)*cancel(?:[\s,.!]+(?:it|that|this|the|my|one|appointment|booking|reservation|please|sir|ma|madam|now|thanks|thank you))*[\s.!]*$/i;
+const DO_NOT_CANCEL = /\b(?:do not|don['’]?t|never) cancel\b/i;
 
 const NEGATE = [
   /^\s*(no|nope|nah|wrong|incorrect|n)\s*[.!]?\s*$/i,
@@ -182,8 +221,15 @@ const DECLINE = [
   'ba ni da', 'enwegh[iị] m', 'n k[oò] n[ií]', 'i no get',
 ].map(word);
 
-export const wantsToAbandon = (text: string) => ABANDON.some((r) => r.test(text ?? ''));
-export const isAffirmation = (text: string) => AFFIRM.some((r) => r.test(text ?? ''));
+/** The message IS an abandon phrase, give or take a "please" or "this form". */
+export const wantsToAbandon = (text: string): boolean => {
+  const value = (text ?? '').replace(/[’]/g, "'");
+  if (ABANDON_ALONE.test(value)) return true;
+  const rest = value.replace(ABANDON_ANY, ' ');
+  return rest !== value && !/[\p{L}\p{N}]/u.test(rest.replace(ABANDON_FILLER_ANY, ' '));
+};
+export const isAffirmation = (text: string) =>
+  AFFIRM.some((r) => r.test(text ?? '')) || POLITE_YES.test((text ?? '').replace(/[’]/g, "'"));
 export const isNegation = (text: string) => NEGATE.some((r) => r.test(text ?? ''));
 export const isDecline = (text: string) => DECLINE.some((r) => r.test(text ?? ''));
 
@@ -336,6 +382,19 @@ const CORRECTION_MARKERS = [
 const CORRECTION_NOISE =
   /\b(no|actually|sorry|i meant|i said|change it to|change to|change|instead|rather|wrong|it'?s|its|is|it should be|should be|my|the)\b/gi;
 
+/**
+ * A message that is OPENLY a correction, not an answer that happens to contain
+ * "not" or "no". "My name is not on the pension list" is why they want a call;
+ * it used to rename the citizen "not on pension list".
+ */
+const EXPLICIT_CORRECTION = [
+  /^\W*(?:(?:oh|ok|okay|wait|please|abeg|yes)[\s,]+)*(?:sorry|actually|correction|i meant|i said)\b/i,
+  /^\W*(?:no|nope|a'?a|mba|r[aá]ra)(?:\s*[,.;:!-]|\s+(?:my|the|it|it'?s)\b)/iu,
+  /^\W*(?:please\s+)?change\s+(?:my|the)\s+[\w ]{2,30}?(?:\s+to\b|\W*$)/i,
+  /\b(?:is|was)\s+wrong\W*$|^\W*wrong\b/i,
+];
+const isExplicitCorrection = (text: string) => EXPLICIT_CORRECTION.some((r) => r.test(text));
+
 function stripNoise(text: string): string {
   return text
     .replace(CORRECTION_NOISE, ' ')
@@ -404,7 +463,8 @@ export function findNamedCorrection(
 
   const candidate = stripNoise(best.rest);
   if (!candidate) return { slot: best.slot, value: null };
-  const parsed = best.slot.accept(candidate, collected, lang);
+  // "change my name TO Amina": the "to" belongs to the request, not the name.
+  const parsed = best.slot.accept(candidate.replace(/^to\s+/i, ''), collected, lang);
   if ('value' in parsed && parsed.value !== collected[best.slot.name]) {
     return { slot: best.slot, value: parsed.value };
   }
@@ -484,7 +544,11 @@ export function advanceFlow(
 ): FlowStep {
   const message = (text ?? '').trim();
 
-  if (wantsToAbandon(message)) {
+  const consents = Boolean(state.confirming) && (isAffirmation(message) || Boolean(flow.cancels && YES_CANCEL.test(message)));
+  const leaves = flow.cancels
+    ? DO_NOT_CANCEL.test(message) || (wantsToAbandon(message) && !/\b(appointment|booking|reservation)\b/i.test(message))
+    : wantsToAbandon(message);
+  if (!consents && leaves) {
     return { kind: 'abandon', reply: t(lang, 'flow_abandoned') };
   }
 
@@ -493,7 +557,7 @@ export function advanceFlow(
 
   // ── Waiting on the read-back ─────────────────────────────────────────────
   if (state.confirming) {
-    if (isAffirmation(message)) {
+    if (consents) {
       return { kind: 'execute', state: { ...state, collected, updatedAt: now } };
     }
     // "No" at the read-back means something in it is wrong. If the message
@@ -544,7 +608,7 @@ export function advanceFlow(
     : null;
 
   const named = findNamedCorrection(flow, collected, message, lang);
-  if (named && named.slot.name !== state.awaiting) {
+  if (named && named.slot.name !== state.awaiting && (!slot || isExplicitCorrection(message))) {
     if (named.value === null) delete collected[named.slot.name];
     else collected[named.slot.name] = named.value;
   } else if (slot) {

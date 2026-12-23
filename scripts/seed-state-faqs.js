@@ -26,14 +26,19 @@
  *
  * Generated FAQs carry category "State directory". A rerun UPDATES them in
  * place (matched by question) and never touches the agency's own FAQs. It
- * deletes nothing: an FAQ for an agency that disappears from the record stays
- * until an officer removes it, because deleting what a citizen is being told
- * is not something a seed script should do on its own.
+ * deletes nothing. One this script wrote, whose question the records no longer
+ * give (a head who is no longer confirmed, a position that was reworded), would
+ * go on naming the old person: it is switched off, and kept under the category
+ * "State directory (withdrawn)". If the records give that question again, it is
+ * switched on with the new answer.
  */
 const fs = require('fs');
 const path = require('path');
 
+const { NO_PHONE } = require('./apply-verified-leadership');
+
 const CATEGORY = 'State directory';
+const WITHDRAWN_CATEGORY = 'State directory (withdrawn)';
 const ROOT = path.join(__dirname, '..');
 
 function clean(text) {
@@ -106,7 +111,7 @@ function agencyFaqs(a) {
   if (clean(c.office) || phones.length || clean(c.email)) {
     const parts = [];
     if (clean(c.office)) parts.push(`Office: ${sentence(c.office)}`);
-    if (phones.length) parts.push(`Phone: ${phones.join(', ')}.`);
+    parts.push(phones.length ? `Phone: ${phones.join(', ')}.` : NO_PHONE);
     if (clean(c.email)) parts.push(`Email: ${clean(c.email)}.`);
     if (clean(c.website)) parts.push(`Website: ${clean(c.website)}.`);
     out.push({
@@ -159,7 +164,7 @@ function projectsFaqs() {
     `7. 105+ PHCs, Cottage Hospitals & Free PLASCHEMA Healthcare: Revitalized 105+ Primary Healthcare Centres across the 17 LGAs, upgraded Tudun Wada and Wase facilities into Cottage Hospitals, and enrolled 100,000+ vulnerable citizens and retirees on free PLASCHEMA health insurance.\n` +
     `8. Agriculture & Resettlement Farming: Distributed 200+ truckloads (120,000+ bags) of subsidized fertilizers; cultivated 6,000+ hectares of conflict-affected farmlands in Bokkos, Mangu, Barkin Ladi, Riyom, and Bassa with new tractors and Agro-Rangers; reclaimed Wase agricultural zones; revived ASTC and potato tissue-culture/cold storage; partnered with AfDB on SAPZ; and created the Ministry of Livestock Development (2025).\n` +
     `9. Education, Water, Solar & ICT: Commissioned the new 1-Storey Administrative Block and refurbished Joshua Dariye Hall at Plateau State Polytechnic (June 2025); created the Senior Secondary Education Board; built 400+ PSUBEB classrooms; upgraded PLASU Bokkos; increased student bursaries and Law School grants; commissioned the rehabilitated Yelwa Water Treatment Plant for Bukuru and Gyel alongside Lamingo and Yakubu Gowon Dam overhauls; deployed the 50kW solar mini-grid in Qua'an Pan LGA; and expanded broadband fibre to 2,500 km with Solutron.\n` +
-    `10. Workers' Welfare, Security, IGR & Budgets: Cleared inherited salary arrears, implemented the ₦70,000 minimum wage, resumed pensions/gratuities, kitted 600+ Operation Rainbow operatives, conducted peaceful elections across all 17 LGAs (October 9, 2024), grew IGR to ₦38.36B+ via PSIRS digital CBS, and signed the 2024 (₦314.86B), 2025 (₦468.49B), and 2026 (₦817.51B approved / ₦914.86B proposed, "Budget of Consolidation and Sustainability II") budgets.`;
+    `10. Workers' Welfare, Security, IGR & Budgets: Cleared inherited salary arrears, implemented the ₦70,000 minimum wage, resumed pensions/gratuities, kitted 600+ Operation Rainbow operatives, conducted peaceful elections across all 17 LGAs (October 9, 2024), moved tax collection onto the PSIRS digital CBS, and signed the 2024 (₦314.86B), 2025 (₦499.45B), and 2026 (₦817.51B approved / ₦914.86B proposed, "Budget of Consolidation and Sustainability II") budgets.`;
   return [
     "What are Governor Caleb Mutfwang's projects and achievements in Plateau State?",
     'What road, bridge and infrastructure projects has Governor Mutfwang done?',
@@ -216,6 +221,38 @@ function generatedFaqs() {
   return buildStateFaqs(agencies, eventsMd, lgaLeadership);
 }
 
+/** The questions this script asks, and nobody else would word so: an officer's own FAQ in the category is not one. */
+const OUR_QUESTIONS = [
+  /^Who is the .+ \(head\) of the .+\?$/,
+  /^What does the .+ do\?$/,
+  /^Where is the office of the .+ and how can I contact them\?$/,
+  /^What services does the .+ offer citizens\?$/,
+  /^Who is the Executive Chairman of .+ Local Government Area\?$/,
+  /^Who is the Councillor for .+ ward in .+ Local Government Area\?$/,
+];
+
+/** FAQs this script wrote that citizens are still given and the records no longer do. */
+function orphanFaqs(existing, faqs) {
+  const wanted = new Set(faqs.map((f) => f.question.toLowerCase()));
+  return existing.filter(
+    (f) => f.category === CATEGORY && f.isActive !== false && !wanted.has(f.question.trim().toLowerCase()) && OUR_QUESTIONS.some((q) => q.test(f.question.trim())),
+  );
+}
+
+/** What a run would write: new FAQs, changed ones (and withdrawn ones that are back), and ones to switch off. */
+function planFaqs(existing, faqs) {
+  const byQuestion = new Map(existing.map((f) => [f.question.trim().toLowerCase(), f]));
+  const toCreate = [];
+  const toUpdate = [];
+  for (const f of faqs) {
+    const found = byQuestion.get(f.question.toLowerCase());
+    if (!found) toCreate.push(f);
+    else if (found.category === WITHDRAWN_CATEGORY) toUpdate.push({ id: found.id, question: f.question, data: { answer: f.answer, category: CATEGORY, isActive: true } });
+    else if (found.category === CATEGORY && found.answer !== f.answer) toUpdate.push({ id: found.id, question: f.question, data: { answer: f.answer } });
+  }
+  return { toCreate, toUpdate, toWithdraw: orphanFaqs(existing, faqs) };
+}
+
 async function main() {
   const args = process.argv.slice(2);
   const apply = args.includes('--apply');
@@ -234,20 +271,15 @@ async function main() {
   }
   const existing = await prisma.faqEntry.findMany({
     where: { organizationId: org.id },
-    select: { id: true, question: true, answer: true, category: true },
+    select: { id: true, question: true, answer: true, category: true, isActive: true },
   });
-  const byQuestion = new Map(existing.map((f) => [f.question.trim().toLowerCase(), f]));
-  const toCreate = [];
-  const toUpdate = [];
-  for (const f of faqs) {
-    const found = byQuestion.get(f.question.toLowerCase());
-    if (!found) toCreate.push(f);
-    else if (found.category === CATEGORY && found.answer !== f.answer) toUpdate.push({ id: found.id, ...f });
-  }
+  const { toCreate, toUpdate, toWithdraw } = planFaqs(existing, faqs);
 
   console.log(`${org.name} (${slug}): ${existing.length} FAQs now, ${faqs.length} generated from the verified records.`);
   console.log(`  new: ${toCreate.length}   updated: ${toUpdate.length}   unchanged or agency-written: ${faqs.length - toCreate.length - toUpdate.length}`);
   for (const f of toCreate.slice(0, 5)) console.log(`  + ${f.question}`);
+  if (toWithdraw.length) console.log(`  no longer in the records, to be switched off: ${toWithdraw.length}`);
+  for (const f of toWithdraw) console.log(`  - ${f.question}`);
   if (!apply) {
     console.log('\nReport only. Re-run with --apply to write.');
     await prisma.$disconnect();
@@ -263,13 +295,16 @@ async function main() {
     });
   }
   for (const f of toUpdate) {
-    await prisma.faqEntry.update({ where: { id: f.id }, data: { answer: f.answer } });
+    await prisma.faqEntry.update({ where: { id: f.id }, data: f.data });
   }
-  console.log(`Written: ${toCreate.length} created, ${toUpdate.length} updated.`);
+  for (const f of toWithdraw) {
+    await prisma.faqEntry.update({ where: { id: f.id }, data: { isActive: false, category: WITHDRAWN_CATEGORY } });
+  }
+  console.log(`Written: ${toCreate.length} created, ${toUpdate.length} updated, ${toWithdraw.length} switched off.`);
   await prisma.$disconnect();
 }
 
-module.exports = { generatedFaqs, buildStateFaqs, agencyFaqs, eventsFaq, phoneForPeople, CATEGORY };
+module.exports = { generatedFaqs, orphanFaqs, planFaqs, WITHDRAWN_CATEGORY, buildStateFaqs, agencyFaqs, eventsFaq, phoneForPeople, CATEGORY };
 
 if (require.main === module) {
   main().catch((err) => {

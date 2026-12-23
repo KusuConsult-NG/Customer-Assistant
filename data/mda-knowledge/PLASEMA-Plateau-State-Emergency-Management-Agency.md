@@ -30,7 +30,7 @@ Formulate disaster risk reduction plans, conduct disaster risk mapping, manage e
 
 ## How to Reach It
 - **Office Location**: Jos, Plateau State
-- **Phone**: +2348037042854
+- **Phone**: +2348035635311, +2347070998794
 - **Email**: plsema@plateaustate.gov.ng
 - **Website**: https://plateaustate.gov.ng
 

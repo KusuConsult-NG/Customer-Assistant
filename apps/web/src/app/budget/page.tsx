@@ -204,6 +204,10 @@ export default function BudgetPage() {
             })
           }
           onApprove={(id) => run(`p-${id}`, () => api.budget.approveProject(id), 'Project published.')}
+          onWithdraw={(id) => {
+            const reason = window.prompt('Why is this project being withdrawn? This is recorded in the audit log.');
+            if (reason) run(`pw-${id}`, () => api.budget.withdrawProject(id, reason), 'Withdrawn. The assistant no longer mentions it.');
+          }}
           onReferred={(id) => run(`o-${id}`, () => api.budget.markReferred(id), 'Marked as referred.')}
         />
       )}
@@ -470,6 +474,7 @@ function Projects(props: {
   busy: string | null;
   onImport: (csv: string) => void;
   onApprove: (id: string) => void;
+  onWithdraw: (id: string) => void;
   onReferred: (id: string) => void;
 }) {
   const open = useMemo(() => (props.observations ?? []).filter((o) => !o.referred), [props.observations]);
@@ -542,6 +547,9 @@ function Projects(props: {
                   <td className="p-3">
                     {p.publicationStatus === 'DRAFT' && (
                       <button className={btn} onClick={() => props.onApprove(p.id)} disabled={props.busy === `p-${p.id}`}>Publish</button>
+                    )}
+                    {p.publicationStatus === 'APPROVED' && (
+                      <button className={btn} onClick={() => props.onWithdraw(p.id)} disabled={props.busy === `pw-${p.id}`}>Withdraw</button>
                     )}
                   </td>
                 </tr>

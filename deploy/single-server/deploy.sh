@@ -126,12 +126,23 @@ if [ "${DEPLOY_NOW:-}" != "1" ] && [ -n "$(dc ps -q bridge 2>/dev/null)" ]; then
   done
 fi
 
+new_caddyfile=""
+if caddyfile_changed; then
+  say "The web server's rules (Caddyfile) changed: checking them"
+  check_caddyfile || die "Caddy refuses the new Caddyfile (see above). The live line was not touched."
+  new_caddyfile=1
+fi
+
 saved_logs="$(save_container_logs | tr '\n' ' ')"
 [ -z "$saved_logs" ] || say "Saved the running containers' logs: $saved_logs"
 
 say "Starting everything"
-dc up -d --remove-orphans
-wait_healthy api 80
+start_release "$kept"
+# Recreated, not reloaded: after a git pull the running container still sees the old file.
+if [ -n "$new_caddyfile" ]; then
+  say "Restarting the web server with its new rules"
+  dc up -d --no-deps --force-recreate caddy
+fi
 
 ok=""
 if [ -n "$TUNNEL" ]; then

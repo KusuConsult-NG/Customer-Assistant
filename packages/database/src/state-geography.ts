@@ -50,12 +50,16 @@ export function resolveLga(input: string | undefined | null): string | null {
   const exact = PLATEAU_LGAS.find((l) => l.toLowerCase() === asked);
   if (exact) return exact;
 
-  // "jos north lga", "i live in jos north" — a contained match is safe because
-  // no LGA name is a substring of another.
-  const contained = PLATEAU_LGAS.find(
-    (l) => asked.includes(l.toLowerCase()) || l.toLowerCase().includes(asked)
-  );
-  return contained ?? null;
+  // "jos north lga", "i live in jos north" — safe because no LGA name is a
+  // substring of another.
+  const named = PLATEAU_LGAS.find((l) => asked.includes(l.toLowerCase()));
+  if (named) return named;
+
+  // The beginning of one name only ("Barkin"). "Jos" begins three and
+  // "Langtang" two, so they are nobody's LGA until the citizen says which;
+  // "no" was once read as Jos North.
+  const starts = asked.length >= 4 ? PLATEAU_LGAS.filter((l) => l.toLowerCase().startsWith(asked)) : [];
+  return starts.length === 1 ? starts[0] : null;
 }
 
 export function isKnownLga(input: string | undefined | null): boolean {

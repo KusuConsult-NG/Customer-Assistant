@@ -118,7 +118,6 @@ export class AgentProvisioningController {
     return this.agents.syncAgent(req.user.organizationId);
   }
 
-  @Roles('OWNER', 'ADMIN')
   /**
    * Replaces the agent when a sync cannot clear its drift — the last resort,
    * because the agent ID CHANGES and everything holding the old one stops
@@ -136,6 +135,7 @@ export class AgentProvisioningController {
     });
   }
 
+  @Roles('OWNER', 'ADMIN')
   @Post('create')
   create(@Req() req: { user: AuthUser }): Promise<SyncReport> {
     return this.agents.createAgent(req.user.organizationId);

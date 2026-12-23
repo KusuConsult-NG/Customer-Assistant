@@ -163,7 +163,7 @@ export default function SettingsPage() {
           {tab === 'profile' && <TwoStepPanel org={org} authHeaders={authHeaders} showToast={showToast} onSaved={fetchOrg} />}
           {isAdmin && tab === 'general' && <GeneralTab org={org} authHeaders={authHeaders} showToast={showToast} onSaved={fetchOrg} />}
           {isAdmin && tab === 'whatsapp' && <WhatsAppTab org={org} authHeaders={authHeaders} showToast={showToast} />}
-          {isAdmin && tab === 'voice' && <VoiceTab org={org} authHeaders={authHeaders} showToast={showToast} onSaved={fetchOrg} />}
+          {isAdmin && tab === 'voice' && <VoiceTab key={org?.telephonyConfigs?.[0]?.id ?? 'new'} org={org} authHeaders={authHeaders} showToast={showToast} onSaved={fetchOrg} />}
           {isAdmin && tab === 'agent' && <HostedAgentTab showToast={showToast} />}
           {isAdmin && tab === 'team' && <TeamTab org={org} authHeaders={authHeaders} showToast={showToast} onSaved={fetchOrg} />}
           {isAdmin && tab === 'apikeys' && <ApiKeyTab authHeaders={authHeaders} showToast={showToast} />}
@@ -288,10 +288,13 @@ function ProfileTab({ authHeaders, showToast }: any) {
         method: 'POST', headers: authHeaders,
         body: JSON.stringify({ currentPassword, newPassword }),
       });
+      const data = await res.json().catch(() => ({} as any));
       if (!res.ok) {
-        const data = await res.json();
-        throw new Error(data.message || 'Failed to change password');
+        throw new Error((Array.isArray(data.message) ? data.message.join(' ') : data.message) || 'Failed to change password');
       }
+      // The change cancels every earlier token, this tab's included.
+      if (data.accessToken) localStorage.setItem('ace_token', data.accessToken);
+      if (data.refreshToken) localStorage.setItem('ace_refresh_token', data.refreshToken);
       showToast('Password updated successfully!');
       setCurrentPassword('');
       setNewPassword('');
@@ -2692,6 +2695,10 @@ function TeamTab({ org, authHeaders, showToast, onSaved }: any) {
   const [members, setMembers] = useState<any[]>(org?.users || []);
   const [matrix, setMatrix] = useState<any[]>([]);
   const [loadingMembers, setLoadingMembers] = useState(false);
+  // An invitation that could not be emailed. Stays until dismissed: this link is
+  // the only way that officer can ever sign in, and nothing can make it again.
+  const [undelivered, setUndelivered] = useState<{ email: string; problem: string; url: string } | null>(null);
+  const [linkCopied, setLinkCopied] = useState(false);
 
   const fetchTeamAndMatrix = useCallback(async () => {
     setLoadingMembers(true);
@@ -2718,8 +2725,14 @@ function TeamTab({ org, authHeaders, showToast, onSaved }: any) {
     e.preventDefault();
     setSaving(true);
     try {
-      await api.organizations.addTeamMember({ email, fullName, role });
-      showToast('Team member invited successfully!');
+      const invited = await api.organizations.addTeamMember({ email, fullName, role });
+      if (invited?.emailDelivered === false) {
+        setLinkCopied(false);
+        setUndelivered({ email, problem: invited.deliveryProblem || 'The invitation email was not sent.', url: invited.inviteUrl || '' });
+        showToast('The account was created, but the invitation email was not sent.', 'error');
+      } else {
+        showToast('Team member invited successfully!');
+      }
       setShowForm(false); setEmail(''); setFullName('');
       fetchTeamAndMatrix();
     } catch (err: any) { showToast(err.message || 'Failed to invite', 'error'); }
@@ -2856,6 +2869,31 @@ function TeamTab({ org, authHeaders, showToast, onSaved }: any) {
           </div>
         )}
       </Section>
+
+      {undelivered && (
+        <div role="alert" className="p-4 rounded-xl bg-amber-50 dark:bg-amber-500/10 border border-amber-200 dark:border-amber-500/30 space-y-3">
+          <div className="space-y-1 text-amber-900 dark:text-amber-200">
+            <p className="text-sm font-semibold">The invitation to {undelivered.email} was not emailed</p>
+            <p className="text-xs">{undelivered.problem}</p>
+            <p className="text-xs">
+              The account exists, but they can only sign in through the link below. Send it to them yourself. It works for 7 days and is not shown again.
+            </p>
+          </div>
+          <div className="flex flex-col sm:flex-row gap-2">
+            <input aria-label="Setup link" readOnly value={undelivered.url} onFocus={e => e.target.select()} className={`${inputCls} font-mono text-xs`} />
+            <button
+              type="button"
+              onClick={async () => setLinkCopied(await copyToClipboard(undelivered.url))}
+              className="whitespace-nowrap px-4 py-2 rounded-xl bg-brand-600 hover:bg-brand-700 text-white text-sm font-semibold"
+            >
+              {linkCopied ? 'Copied' : 'Copy link'}
+            </button>
+            <button type="button" onClick={() => setUndelivered(null)} className="whitespace-nowrap px-4 py-2 rounded-xl text-sm font-semibold text-amber-900 dark:text-amber-200 border border-amber-300 dark:border-amber-500/30">
+              Dismiss
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* Invite Member Form */}
       {showForm ? (

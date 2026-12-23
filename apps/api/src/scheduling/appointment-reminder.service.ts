@@ -100,7 +100,7 @@ export class AppointmentReminderService implements OnModuleInit, OnModuleDestroy
     const bookings72h = await prisma.booking.findMany({
       where: {
         startTime: { gte: start72h, lte: end72h },
-        status: 'CONFIRMED',
+        status: { in: ['CONFIRMED', 'RESCHEDULED'] },
         // NULL-SAFE, and it has to be spelled out.
         //
         // `NOT: { notes: { contains: marker } }` compiles to
@@ -135,7 +135,7 @@ export class AppointmentReminderService implements OnModuleInit, OnModuleDestroy
     const bookings48h = await prisma.booking.findMany({
       where: {
         startTime: { gte: start48h, lte: end48h },
-        status: 'CONFIRMED',
+        status: { in: ['CONFIRMED', 'RESCHEDULED'] },
         // NULL-SAFE, and it has to be spelled out.
         //
         // `NOT: { notes: { contains: marker } }` compiles to
@@ -166,7 +166,7 @@ export class AppointmentReminderService implements OnModuleInit, OnModuleDestroy
     const bookings24h = await prisma.booking.findMany({
       where: {
         startTime: { gte: start24h, lte: end24h },
-        status: 'CONFIRMED',
+        status: { in: ['CONFIRMED', 'RESCHEDULED'] },
         // NULL-SAFE, and it has to be spelled out.
         //
         // `NOT: { notes: { contains: marker } }` compiles to
@@ -233,7 +233,7 @@ export class AppointmentReminderService implements OnModuleInit, OnModuleDestroy
     const bookings6h = await prisma.booking.findMany({
       where: {
         startTime: { gte: start6h, lte: end6h },
-        status: 'CONFIRMED',
+        status: { in: ['CONFIRMED', 'RESCHEDULED'] },
         // NULL-SAFE, and it has to be spelled out.
         //
         // `NOT: { notes: { contains: marker } }` compiles to
@@ -412,9 +412,8 @@ export class AppointmentReminderService implements OnModuleInit, OnModuleDestroy
     // HONESTY: no SMS gateway is integrated yet — this used to log
     // 'sms_reminder_sent', which read as a delivered SMS in the logs.
     log.warn('sms_reminder_skipped_no_provider', {
-      phoneNumber,
-      reason: 'No SMS provider integrated — wire Twilio/Africa\'s Talking SMS here',
-      intendedMessage: message.slice(0, 120),
+      // Never the citizen's number or the message: logs are read widely.
+      reason: 'No SMS provider integrated',
     });
     // FALSE, and the callers now act on it. While this is a stub every tier
     // that depends on it releases its marker, so a booking stops recording

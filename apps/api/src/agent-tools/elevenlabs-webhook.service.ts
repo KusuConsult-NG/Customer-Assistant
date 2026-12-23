@@ -145,7 +145,7 @@ async function sendPostCallLink(
   const isNigerian = toPhone.startsWith('+234') || toPhone.startsWith('234');
   if (isNigerian) {
     log.warn('post_call_sms_skipped_nigerian', {
-      correlationId, contactId, toPhone,
+      correlationId, contactId,
       reason: 'Twilio trial cannot SMS Nigerian (+234) numbers. Upgrade Twilio account or wait for WhatsApp template approval.',
     });
     return;
@@ -178,7 +178,7 @@ async function sendPostCallLink(
     );
     const resp: any = await res.json().catch(() => ({}));
     if (res.ok) {
-      log.info('post_call_selfie_sms_sent', { correlationId, contactId, to: toPhone, sid: resp.sid, uploadUrl });
+      log.info('post_call_selfie_sms_sent', { correlationId, contactId, sid: resp.sid });
     } else {
       log.warn('post_call_selfie_sms_failed', { correlationId, contactId, status: res.status, code: resp.code, message: resp.message });
     }
@@ -263,7 +263,7 @@ async function sendViaElevenLabsWhatsApp(
 
     if (res.ok) {
       log.info('post_call_selfie_whatsapp_sent', {
-        correlationId, contactId, to: toPhone, waUserId, uploadUrl,
+        correlationId, contactId,
         messageId: body?.message_id ?? body?.id,
       });
       return true;
@@ -334,14 +334,14 @@ export async function initiateWhatsAppCall(
 
     if (res.ok) {
       log.info('whatsapp_outbound_call_initiated', {
-        correlationId, to: toPhone, waUserId,
+        correlationId,
         conversationId: body?.conversation_id,
       });
       return { success: true, conversationId: body?.conversation_id };
     }
 
     log.warn('whatsapp_outbound_call_failed', {
-      correlationId, waUserId, status: res.status,
+      correlationId, status: res.status,
       error: JSON.stringify(body).substring(0, 300),
     });
     return { success: false, error: JSON.stringify(body) };

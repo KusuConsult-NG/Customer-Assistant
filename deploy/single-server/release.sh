@@ -1,7 +1,7 @@
 # Which release is running, and the one before it. Sourced by deploy.sh and
 # rollback.sh, never run.
 #
-# Before a deploy builds, the images now running are tagged :previous, so
+# Before a deploy builds, the images the containers run are tagged :previous, so
 # rollback.sh can put them back in seconds without rebuilding old code. Every
 # deploy and rollback is appended to releases.log with the git commit and the
 # image IDs: the release being assessed is always identifiable.
@@ -19,11 +19,18 @@ release_commit() {
 image_id() { docker image inspect -f '{{.Id}}' "$1" 2>/dev/null | cut -c8-19 || true; }
 
 # Tag what is running now as :previous. Prints the images it tagged.
+# The image the service's container was made from, not :latest: a deploy that
+# built and then stopped at a gate leaves its rejected build as :latest while
+# the old containers go on running. :latest only when there is no container.
 save_previous_images() {
-  local img
+  local img c from
   for img in $RELEASE_IMAGES; do
-    if docker image inspect "$img:latest" > /dev/null 2>&1; then
-      docker tag "$img:latest" "$img:previous"
+    c="$(dc ps -aq "${img##*-}" 2>/dev/null | head -n1 || true)"
+    from=""
+    [ -z "$c" ] || from="$(docker inspect -f '{{.Image}}' "$c" 2>/dev/null || true)"
+    [ -n "$from" ] || from="$img:latest"
+    if docker image inspect "$from" > /dev/null 2>&1; then
+      docker tag "$from" "$img:previous"
       echo "$img"
     fi
   done
@@ -53,33 +60,47 @@ record_release() {
 
 # ── Gates before a deploy changes anything (29 Nov 2026) ─────────────────────
 
+# The jobs of .github/workflows/ci.yml, which must BOTH have passed. By name:
+# the monitors ("check" every 15 minutes, "ping" every 30) attach their results
+# to the same commit, and a red or running one says nothing about the code.
+CI_JOBS="${CI_JOBS:-build-and-test disaster-recovery-drill}"
+
 # Whether CI passed for the commit about to be deployed. AGENTS.md: 100% green
 # CI before deploying; on 29 Nov commit 001c4c5 was deployed with its
 # build-and-test red. Prints one of:
 #   green | red:<check names> | pending:<check names> | unknown:<why>
+# Green only when every job in CI_JOBS has a result and every result is a
+# success. Each job is asked for by name, so a commit with days of monitor
+# results never pushes CI's own off the page.
 # DEPLOY_GITHUB_TOKEN (or the file .deploy-github-token) is needed only if the
 # repository is private: a read-only token with "Checks: read".
 ci_state() {
-  local root="${REPO_ROOT:-../..}" sha repo token url body
+  local root="${REPO_ROOT:-../..}" sha repo token url body job bodies=()
   sha="$(git -C "$root" rev-parse HEAD 2>/dev/null)" || { echo "unknown:not a git checkout"; return; }
   repo="${DEPLOY_GITHUB_REPO:-$(git -C "$root" remote get-url origin 2>/dev/null | sed -E 's#^(git@github\.com:|https://([^@/]+@)?github\.com/)##; s#\.git$##')}"
   token="${DEPLOY_GITHUB_TOKEN:-$(cat "${DEPLOY_GITHUB_TOKEN_FILE:-.deploy-github-token}" 2>/dev/null || true)}"
-  url="${GITHUB_API:-https://api.github.com}/repos/$repo/commits/$sha/check-runs?per_page=100"
-  if ! body="$(curl -fsS --max-time 20 -H 'Accept: application/vnd.github+json' ${token:+-H "Authorization: Bearer $token"} "$url" 2>&1)"; then
-    echo "unknown:GitHub did not give the CI result for $repo@${sha:0:12} (${body:0:120})"
-    return
-  fi
+  for job in $CI_JOBS; do
+    url="${GITHUB_API:-https://api.github.com}/repos/$repo/commits/$sha/check-runs?check_name=$job&per_page=100"
+    if ! body="$(curl -fsS --max-time 20 -H 'Accept: application/vnd.github+json' ${token:+-H "Authorization: Bearer $token"} "$url" 2>&1)"; then
+      echo "unknown:GitHub did not give the CI result for $repo@${sha:0:12} (${body:0:120})"
+      return
+    fi
+    bodies+=("$job" "$body")
+  done
   python3 -c '
 import json, sys
-# Ignore the 15-minute external Production monitor cron job ("check"): a transient
-# ping during a container restart/rollback attaches a red "check" run to HEAD even
-# when CI (build-and-test, disaster-recovery-drill) is green.
-runs = [r for r in json.loads(sys.argv[1]).get("check_runs", []) if r.get("name") != "check"]
-if not runs: print("pending:no CI results yet"); sys.exit()
-waiting = [r["name"] for r in runs if r.get("status") != "completed"]
-bad = [r["name"] for r in runs if r.get("status") == "completed" and r.get("conclusion") not in ("success", "skipped", "neutral")]
-print("red:" + ", ".join(sorted(set(bad))) if bad else "pending:" + ", ".join(sorted(set(waiting))) if waiting else "green")
-' "$body" 2>/dev/null || echo "unknown:the CI answer could not be read"
+jobs = dict(zip(sys.argv[1::2], sys.argv[2::2]))
+bad, waiting, found = [], [], 0
+for job, body in jobs.items():
+    answer = json.loads(body)
+    runs = [r for r in answer["check_runs"] if r.get("name") == job]
+    if answer.get("total_count", 0) > len(answer["check_runs"]): raise ValueError("more results than one page")
+    found += len(runs)
+    if any(r.get("status") == "completed" and r.get("conclusion") != "success" for r in runs): bad.append(job)
+    elif not runs or any(r.get("status") != "completed" for r in runs): waiting.append(job)
+if not jobs: raise ValueError("no CI jobs named")
+print("pending:no CI results yet" if not found else "red:" + ", ".join(bad) if bad else "pending:" + ", ".join(waiting) if waiting else "green")
+' "${bodies[@]}" 2>/dev/null || echo "unknown:the CI answer could not be read"
 }
 
 # Stop unless CI is green for this commit. DEPLOY_ALLOW_RED_CI=1 deploys anyway.
@@ -185,6 +206,45 @@ check_live_facts() {
   return 0
 }
 
+# Put the previous release back after a new one failed, and fail the deploy.
+# $1: what is recorded in the release log; $2: what the new release did.
+put_previous_back() {
+  record_release "$1"
+  say "The new release $2: putting the previous release back"
+  if "${ROLLBACK_SCRIPT:-./rollback.sh}" --yes; then
+    die "the new release $2 (see above), so the previous release was put back and is running. Nothing else was changed; the database keeps the additive schema update."
+  fi
+  die "the new release $2 AND the rollback failed. The line may be down: run ./rollback.sh --yes, and see docker compose --env-file server.env logs api"
+}
+
+# Replace the containers with the new release. One that does not start, or
+# whose api never becomes healthy, is not left live (every new call would go to
+# the backup line until someone rolled back by hand): the previous release is
+# put back. $1: the images kept as :previous; empty on a first install, which
+# has nothing to go back to.
+start_release() {
+  if dc up -d --remove-orphans && ( wait_healthy api 80 ); then return 0; fi
+  [ -n "${1// /}" ] || die "the new release did not start, and there is no earlier release to put back. See: docker compose --env-file server.env logs api"
+  put_previous_back not-healthy "did not start properly"
+}
+
+# Whether the Caddyfile is newer than the running caddy container. It is
+# mounted as one file, so `up` does not see its words change and a deploy left
+# the old rules in force until somebody restarted Caddy.
+caddyfile_changed() {
+  local c started
+  c="$(dc ps -q caddy 2>/dev/null || true)"
+  [ -n "$c" ] || return 1
+  started="$(docker inspect -f '{{.State.StartedAt}}' "$c" 2>/dev/null || true)"
+  [ -n "$started" ] || return 1
+  [ "$(stat -c %Y "${CADDYFILE:-Caddyfile}")" -gt "$(date -u -d "$started" +%s)" ]
+}
+
+# Would Caddy accept the new Caddyfile? Asked before anything is replaced.
+check_caddyfile() {
+  dc run --rm --no-deps -T caddy caddy validate --config /etc/caddy/Caddyfile
+}
+
 # After the new release is up: one test call into it (post_deploy_call). When
 # it fails, the previous release is put back at once (./rollback.sh --yes), the
 # failure is recorded, and the deploy fails: a release that answers /api/health
@@ -200,10 +260,5 @@ verify_with_test_call() {
   fi
   say "Placing a test call into the new release"
   if post_deploy_call; then return 0; fi
-  record_release test-call-failed
-  say "The test call FAILED: putting the previous release back"
-  if "${ROLLBACK_SCRIPT:-./rollback.sh}" --yes; then
-    die "the new release failed its test call (see above), so the previous release was put back and is running. Nothing else was changed; the database keeps the additive schema update."
-  fi
-  die "the new release failed its test call AND the rollback failed. The line may be down: run ./rollback.sh --yes, and see docker compose --env-file server.env logs api"
+  put_previous_back test-call-failed "failed its test call"
 }

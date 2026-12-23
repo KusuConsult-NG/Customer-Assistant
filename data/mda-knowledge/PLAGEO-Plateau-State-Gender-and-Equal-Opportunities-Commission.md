@@ -30,7 +30,7 @@ Promote gender equality, monitor enforcement of the GEO Law 2015, investigate vi
 
 ## How to Reach It
 - **Office Location**: Jos, Plateau State
-- **Phone**: +2348037042854
+- **Phone**: No phone number is published for this office. The Citizen Contact Centre can take the request and pass it on.
 - **Email**: info.plageo@plateaustate.gov.ng
 - **Website**: https://plateaustate.gov.ng
 

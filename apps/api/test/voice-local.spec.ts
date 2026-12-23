@@ -450,7 +450,9 @@ describe('voice-local: a whole call over AudioSocket', () => {
       const cache = (voice as any).cache as TtsCache;
       await cache.flush();
       expect(speech.peek(text)).toBeNull();
-      expect(warned.some((l) => l.startsWith('voice_local_clip_not_kept said=["full stop"]') && l.includes(text))).toBe(true);
+      expect(warned.some((l) => l.startsWith('voice_local_clip_not_kept said=["full stop"]'))).toBe(true);
+      // The sentence itself stays out of the log: it can be about the caller.
+      expect(warned.some((l) => l.includes(text))).toBe(false);
     } finally {
       (voice as any).clipCheck = keep;
       spy.mockRestore();

@@ -489,12 +489,6 @@ export class KnowledgeService {
 
     const timer = log.startTimer();
 
-    // Delete from Supabase Storage (skipped for crawled pages, whose storageUrl is
-    // the source URL rather than a storage path).
-    if (!/^https?:\/\//i.test(doc.storageUrl)) {
-      await deleteObject(KNOWLEDGE_BUCKET, doc.storageUrl);
-    }
-
     // Remove the vectors too.
     //
     // These were previously left in Qdrant, with a comment claiming the worker would
@@ -540,6 +534,13 @@ export class KnowledgeService {
         documentId,
         chunkCount: doc.chunkCount ?? 0,
       });
+    }
+
+    // The file goes only once the index has let go of it: deleted first, a refusal
+    // above left a document on the list whose file no longer existed.
+    // (Skipped for crawled pages, whose storageUrl is the page's own address.)
+    if (!/^https?:\/\//i.test(doc.storageUrl)) {
+      await deleteObject(KNOWLEDGE_BUCKET, doc.storageUrl);
     }
 
     // Delete chunks and document record from PostgreSQL

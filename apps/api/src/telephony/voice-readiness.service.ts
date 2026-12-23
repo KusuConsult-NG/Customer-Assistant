@@ -259,16 +259,20 @@ export class VoiceReadinessService {
       where: { organizationId },
       select: { agentId: true, phoneNumberId: true, isActive: true },
     });
+    // The live line since Dec 2026: this server's own, with ElevenLabs behind it.
+    const ownLine = process.env.LOCAL_VOICE_PIPELINE === '1';
     const elevenLabsOwnsTheNumber = !!(agent?.isActive && agent.agentId && agent.phoneNumberId);
     checks.push({
       id: 'engine',
       label: 'Which engine answers',
       state: 'ready',
-      detail: elevenLabsOwnsTheNumber
+      detail: ownLine
+        ? 'This server\'s own voice line answers (Deepgram and Spitch speech, the assistant\'s own model). The ElevenLabs agent is the backup.'
+        : elevenLabsOwnsTheNumber
         ? 'The ElevenLabs hosted agent owns this number — it answers Twilio directly and our media-stream path is bypassed.'
         : 'The media-stream path (Deepgram STT + ElevenLabs TTS + the orchestrator).',
       consequence: '',
-      remedy: elevenLabsOwnsTheNumber
+      remedy: !ownLine && elevenLabsOwnsTheNumber
         ? 'POST /api/agent-provisioning/numbers/release reverses the cutover.'
         : '',
     });
@@ -379,11 +383,11 @@ export class VoiceReadinessService {
         mediaStream: `${base.replace(/^http/, 'ws')}/telephony/stream/<callSid>`,
       },
       /**
-       * Stated rather than implied: no real call has ever completed on this
-       * path under either engine, so the first live call IS the test.
+       * For a line being set up on the Twilio path, where the first live call is
+       * the test. The live line is our own and has answered thousands.
        */
-      note:
-        'No real inbound call has ever been completed on this platform under either engine. ' +
+      note: ownLine ? undefined :
+        'No call has been confirmed on this path yet. ' +
         'Watch the API log for telephony_call_log_created, then telephony_mediastream_routing, ' +
         'then the media-stream start event — whichever of those is missing is where the call stopped.',
       checks,

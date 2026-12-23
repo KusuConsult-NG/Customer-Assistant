@@ -5,7 +5,7 @@
 import { readFileSync } from 'fs';
 import { join } from 'path';
 // eslint-disable-next-line @typescript-eslint/no-var-requires
-const { buildStateFaqs, phoneForPeople } = require('./seed-state-faqs.js');
+const { buildStateFaqs, phoneForPeople, planFaqs, generatedFaqs, CATEGORY, WITHDRAWN_CATEGORY } = require('./seed-state-faqs.js');
 import { bestFaqMatch } from '../packages/database/src/faq-match';
 
 const ROOT = join(__dirname, '..');
@@ -58,5 +58,51 @@ describe('State FAQs', () => {
   it('leaves questions no FAQ asks to the knowledge base', () => {
     expect(answerFor('Tell me about Urban Fest')).toBeNull();
     expect(answerFor('How do I pay my taxes?')).toBeNull();
+  });
+});
+
+describe('an FAQ whose question the records no longer give', () => {
+  // eslint-disable-next-line @typescript-eslint/no-var-requires
+  const { differences } = require('./check-live-facts.js');
+  const ours = generatedFaqs().map((f: any, i: number) => ({ id: `g${i}`, ...f, category: CATEGORY, isActive: true }));
+  const old = { id: 'old', question: 'Who is the Commissioner for Old Things (head) of the Ministry of Old Things (MOT)?', answer: 'As of 2024, it is Hon. Example Person.', category: CATEGORY, isActive: true };
+  const staff = [
+    { id: 's1', question: 'Who is the Commissioner for Old Things (head) of the Ministry of Old Things?', answer: 'Ask the desk.', category: 'General', isActive: true },
+    { id: 's2', question: 'Where do I park at the secretariat?', answer: 'At the gate.', category: CATEGORY, isActive: true },
+  ];
+  const aboutFaqs = (faqs: unknown[]) => differences({ documents: [], faqs, search: null }).filter((d: string) => /FAQ/.test(d));
+
+  it('is switched off, and staff-written ones are never touched', () => {
+    const plan = planFaqs([...ours, old, ...staff], generatedFaqs());
+    expect(plan.toWithdraw.map((f: any) => f.id)).toEqual(['old']);
+    expect(plan.toCreate).toEqual([]);
+    expect(plan.toUpdate).toEqual([]);
+  });
+
+  it('is reported by facts:live while it is still given to callers', () => {
+    expect(aboutFaqs([...ours, ...staff])).toEqual([]);
+    expect(aboutFaqs([...ours, ...staff, old]).join()).toMatch(/no longer in the records.*Old Things \(head\)/);
+    expect(aboutFaqs([...ours, ...staff, { ...old, isActive: false, category: WITHDRAWN_CATEGORY }])).toEqual([]);
+  });
+
+  it('is switched on again, with the new answer, when the records give it again', () => {
+    const [first, ...rest] = ours;
+    const withdrawn = { ...first, answer: 'the former head', isActive: false, category: WITHDRAWN_CATEGORY };
+    expect(planFaqs([withdrawn, ...rest], generatedFaqs()).toUpdate).toEqual([
+      { id: first.id, question: first.question, data: { answer: first.answer, category: CATEGORY, isActive: true } },
+    ]);
+    expect(aboutFaqs([withdrawn, ...rest]).join()).toMatch(/missing or old/);
+  });
+
+  it('leaves one that staff switched off themselves', () => {
+    const [first, ...rest] = ours;
+    const plan = planFaqs([{ ...first, isActive: false }, ...rest, { ...old, isActive: false }], generatedFaqs());
+    expect(plan).toEqual({ toCreate: [], toUpdate: [], toWithdraw: [] });
+  });
+
+  it('every question the script writes for an agency or LGA is one it can recognise later', () => {
+    const agencyOrLga = ours.filter((f: any) => !/Mutfwang|Plateau State Government completed|December|November|ONE PLATEAU FEST/.test(f.question));
+    expect(planFaqs(agencyOrLga, []).toWithdraw).toHaveLength(agencyOrLga.length);
+    expect(agencyOrLga.length).toBeGreaterThan(150);
   });
 });

@@ -1,7 +1,7 @@
 import { FRAME_BYTES, FRAME_MS } from './audiosocket';
 import { BARGE_IN_RMS, CALLER_VOICE_RMS, NoiseFloor, noiseLimitsMode } from './noise';
 import { CallRecorder, forPlayback, rms, silence, StreamingPlaybackEdges, toFrames } from './pcm';
-import { holdLinesInOrder, holdNeeded, replyIsComing, ALL_FILLERS, ALL_HAUSA_FILLERS, ALL_PIDGIN_FILLERS, agentAskedSomething, BEFORE_YOU_GO_LINES, CHECK_IN_LINES, FOLLOW_UP_LINES, nextMoreLine, LOOKUP_TOOLS, REPEAT_LINES, isCallerEnquiry, sentencesThatMayAsk, isDistress, lookupPool, pickFiller, thanksPool, withoutEchoedAck } from './fillers';
+import { MORE_LINES, holdLinesInOrder, holdNeeded, replyIsComing, ALL_FILLERS, ALL_HAUSA_FILLERS, ALL_PIDGIN_FILLERS, agentAskedSomething, BEFORE_YOU_GO_LINES, CHECK_IN_LINES, FOLLOW_UP_LINES, nextMoreLine, LOOKUP_TOOLS, REPEAT_LINES, isCallerEnquiry, sentencesThatMayAsk, isDistress, lookupPool, pickFiller, thanksPool, withoutEchoedAck } from './fillers';
 import { SentenceSplitter, TITLE_ABBREVIATIONS, type ChatMessage, type LlmEvent, type LlmUsage, type OnUsage, type ToolCall } from './llm';
 import type { CachedSpeech, SpitchTiming } from './tts';
 import type { HausaTurnTranscriber, SttEvents, SttFactory, SttLanguage, SttStream } from './stt';
@@ -623,6 +623,8 @@ export class VoiceSession {
   private callerIndex = -1;
   private speechChain: Promise<void> = Promise.resolve();
   private spokenThisTurn = '';
+  /** This reply, round by round: what was queued to play and when, and where it was recorded (keepOnlyWhatWasHeard). */
+  private replyRounds: Array<{ clips: Array<{ text: string; start: number; end: number }>; message?: ChatMessage; record?: VoiceSession['transcript'][number] }> = [];
   private turnPlaybackStarted = false;
   private turnStreamDone = false;
   private turnPendingSynths = 0;
@@ -797,9 +799,12 @@ export class VoiceSession {
     if (targetStt !== this.activeSttLanguage && !this.outcome) {
       try {
         const next = await this.deps.stt(this.sttEvents(), { language: targetStt });
-        const prev = this.stt;
-        this.stt = next;
-        this.activeSttLanguage = targetStt;
+        // The caller hung up while it connected: finish() has run and will not close this one.
+        const prev = this.outcome ? next : this.stt;
+        if (!this.outcome) {
+          this.stt = next;
+          this.activeSttLanguage = targetStt;
+        }
         try {
           prev?.close();
         } catch {
@@ -836,6 +841,16 @@ export class VoiceSession {
       this.stt = await this.deps.stt(this.sttEvents(), { language: this.activeSttLanguage });
     } catch (err: any) {
       return this.fail(`speech recognition: ${err?.message ?? err}`);
+    }
+    if (this.outcome) {
+      // The caller hung up while it connected: left open, the stream was kept alive until the API restarted.
+      try {
+        this.stt?.close();
+      } catch {
+        /* already closed */
+      }
+      this.stt = null;
+      return;
     }
     this.startPump();
     void this.deps.warm?.(this.messages, this.deps.tools, (u) => this.addUsage(u, true)).catch(() => undefined);
@@ -996,12 +1011,15 @@ export class VoiceSession {
       if (this.messages[i].role === 'assistant') break;
     }
     this.messages.splice(at, 0, { role: 'user', content: this.pendingGenderNote });
+    // The caller's message moved down one: words they add to it must not join the note.
+    if (at <= this.turnUserMessage) this.turnUserMessage++;
     this.pendingGenderNote = null;
   }
 
   /** Asterisk said the caller hung up, or the socket closed. */
   callerHungUp(): void {
     if (this.outcome) return;
+    this.keepOnlyWhatWasHeard();
     // Words recognition had not finished with are what they said last: kept for the record and the summary.
     const last = [...this.heard, this.lastInterim].join(' ').replace(/\s+/g, ' ').trim();
     if (last) this.transcript.push({ role: 'user', message: last, atSecs: this.secs() });
@@ -1101,6 +1119,8 @@ export class VoiceSession {
     // "Hello?" and "Okay" while the agent speaks: they are there, and the rest of the sentence answers them. Stopped for
     // it, the agent began again each time, and a reference number was started eight times (22 Dec 2026, call a882ce35).
     if (this.midSpeech() && onlyListening(text)) return;
+    // "Okay, bye bye" said back to the farewell: it is finished, not started again.
+    if (this.hangupRequested && onlyClosing(text)) return;
     const loudFor = this.lastLoudAt ? this.now() - this.lastLoudAt : null;
     if ((this.playQueue.length > 0 || this.responding) && isBargeIn(text, loudFor)) {
       this.interrupt(text);
@@ -1423,6 +1443,15 @@ export class VoiceSession {
       this.transcript.push({ role: 'user', message: said, atSecs: this.secs() });
       this.deps.log('voice_local_kept_talking', { words: said.split(/\s+/).length });
       return;
+    }
+    if (this.hangupRequested) {
+      if (onlyClosing(said)) {
+        this.turnAudio = [];
+        this.transcript.push({ role: 'user', message: said, atSecs: this.secs() });
+        return;
+      }
+      // They have something to say after all: the farewell stops and they are answered.
+      if (!this.responding) this.interrupt(said);
     }
     if (this.responding) {
       // They spoke while we were still answering. Their words go into the
@@ -1882,6 +1911,10 @@ export class VoiceSession {
       this.ackTimer = null;
     }
     this.fillerAwaitingAnswer = false;
+    // A caller who talks over the goodbye is not leaving: they are answered.
+    if (this.hangupRequested) this.deps.log('voice_local_goodbye_interrupted');
+    this.hangupRequested = false;
+    this.keepOnlyWhatWasHeard();
     this.clearPrebuffer();
     this.playQueue = [];
     this.turnAbort?.abort();
@@ -1899,6 +1932,47 @@ export class VoiceSession {
             would_hold: !this.lastOverNoiseAt || this.now() - this.lastOverNoiseAt > BARGE_IN_LOUD_WINDOW_MS,
           }),
     });
+  }
+
+  /**
+   * The reply was stopped part of the way: the history and the call record keep the words that were played, not the
+   * whole reply. Recorded whole, the record said a caller was told a reference number they never heard, and the model
+   * did not say it again (audit, 23 Dec 2026). Cut to the word from how much of the sentence had played.
+   */
+  private keepOnlyWhatWasHeard(): void {
+    const at = this.playedFrames;
+    for (const [n, r] of this.replyRounds.entries()) {
+      // The last round may have more to come: sentences not voiced yet, or not written yet.
+      const more = n === this.replyRounds.length - 1 && (!r.message || this.turnPendingSynths > 0 || this.turnPrebuffer.length > 0);
+      if (!more && r.clips.every((c) => c.end <= at)) continue;
+      const heard = r.clips
+        .filter((c) => c.start < at)
+        .map((c) => {
+          const words = c.text.split(/\s+/);
+          return c.end <= at ? c.text : words.slice(0, Math.max(1, Math.floor((words.length * (at - c.start)) / (c.end - c.start)))).join(' ');
+        })
+        .join(' ');
+      const said = heard ? `${heard} …` : '';
+      if (r.message) {
+        const m = r.message as { content: string | null; tool_calls?: unknown[] };
+        m.content = said || null;
+        // A message with neither words nor a tool call is refused by the model's provider.
+        const i = this.messages.indexOf(r.message);
+        if (!said && !m.tool_calls?.length && i >= 0) this.messages.splice(i, 1);
+      } else if (said) {
+        r.message = { role: 'assistant', content: said } as ChatMessage;
+        this.messages.push(r.message);
+      }
+      if (r.record) {
+        r.record.message = said;
+        const i = this.transcript.indexOf(r.record);
+        if (!said && !r.record.toolCalls?.length && i >= 0) this.transcript.splice(i, 1);
+      } else if (said) {
+        r.record = { role: 'agent', message: said, atSecs: this.secs() };
+        this.transcript.push(r.record);
+      }
+    }
+    this.replyRounds = [];
   }
 
   private checkSilence(): void {
@@ -1955,13 +2029,19 @@ export class VoiceSession {
   private async speakFixed(text: string, thenEnd = false): Promise<void> {
     this.messages.push({ role: 'assistant', content: text });
     this.transcript.push({ role: 'agent', message: text, atSecs: this.secs() });
+    const round: VoiceSession['replyRounds'][number] = { clips: [], message: this.messages[this.messages.length - 1], record: this.transcript[this.transcript.length - 1] };
+    this.replyRounds = [round];
+    if (thenEnd) this.hangupRequested = true;
+    const cuts = this.bargeIns;
     try {
       const parts = clipSentences(text);
       for (let i = 0; i < parts.length; i++) {
         const r = await this.activeVoice().speak(pronounced(parts[i], undefined, this.activeLanguage), { personal: this.setup.personal });
-        if (this.outcome) return;
+        if (this.outcome || this.bargeIns !== cuts) return;
         if (i > 0) this.enqueue(silence(this.sentenceGapMs()));
+        const start = this.playedFrames + this.playQueue.length;
         this.enqueue(forPlayback(r.audio));
+        round.clips.push({ text: parts[i], start, end: this.playedFrames + this.playQueue.length });
       }
     } catch (err: any) {
       if (!thenEnd) return this.fail(`speech: ${err?.message ?? err}`);
@@ -1969,7 +2049,8 @@ export class VoiceSession {
     this.lastActivity = this.now();
     if (thenEnd && !this.outcome) {
       await this.drain();
-      void this.finish('completed');
+      // The caller came back during the goodbye: the call goes on.
+      if (this.bargeIns === cuts) void this.finish('completed');
     }
   }
 
@@ -1978,6 +2059,7 @@ export class VoiceSession {
   private async respond(): Promise<void> {
     if (this.outcome) return;
     this.applyGenderNote();
+    this.replyRounds = [];
     this.responding = true;
     const abort = new AbortController();
     this.turnAbort = abort;
@@ -2186,6 +2268,8 @@ export class VoiceSession {
           }
         };
         this.spokenThisTurn = '';
+        const thisRound: VoiceSession['replyRounds'][number] = { clips: [] };
+        this.replyRounds.push(thisRound);
         this.turnPlaybackStarted = false;
         this.turnStreamDone = false;
         this.turnPendingSynths = 0;
@@ -2229,15 +2313,8 @@ export class VoiceSession {
           this.flushPrebuffer();
         }
 
-        if (abort.signal.aborted) {
-          // Keep what was actually said — for the model, so it knows where it
-          // was cut off, and for the call record, which otherwise lost it.
-          if (this.spokenThisTurn) {
-            this.messages.push({ role: 'assistant', content: `${this.spokenThisTurn} …` });
-            this.transcript.push({ role: 'agent', message: `${this.spokenThisTurn} …`, atSecs: this.secs() });
-          }
-          return;
-        }
+        // What was actually said is already kept, for the model and the call record: keepOnlyWhatWasHeard().
+        if (abort.signal.aborted) return;
         // A save written as text is made, not thrown away: speakable() never speaks it, so nothing was saved and,
         // when it was the whole reply, the caller heard nothing (real-model check C8, 22 Dec 2026).
         const written = calls.length ? null : writtenProfileSave(text);
@@ -2254,6 +2331,7 @@ export class VoiceSession {
         // the backup line (replay baseline, 2 Dec 2026, call 5046b837). The note that follows explains the hold.
         if (told() || calls.length) {
           this.messages.push({ role: 'assistant', content: told() || null, ...(calls.length ? { tool_calls: calls } : {}) });
+          thisRound.message = this.messages[this.messages.length - 1];
         }
         saidThisReply.push(told());
         const record = this.transcript.length;
@@ -2264,6 +2342,7 @@ export class VoiceSession {
             atSecs: this.secs(),
             ...(calls.length ? { toolCalls: calls.map((c) => ({ name: c.function.name, arguments: c.function.arguments })) } : {}),
           });
+          thisRound.record = this.transcript[record];
         }
 
         let allOk = true;
@@ -2320,7 +2399,7 @@ export class VoiceSession {
         if (heldOffice.length) {
           // Never heard: who holds an office, said without searching. If the
           // search came in this same round, the answer follows from its result.
-          this.deps.log('voice_local_unsearched_office', { held: heldOffice.join(' ').slice(0, 300), searched, heldAfter: heldAfter.length });
+          this.deps.log('voice_local_unsearched_office', { chars: heldOffice.join(' ').length, searched, heldAfter: heldAfter.length });
           if (!searched && !officeCorrected && !calls.length && !abort.signal.aborted) {
             officeCorrected = true;
             this.messages.push({ role: 'user', content: UNSEARCHED_OFFICE_NOTE });
@@ -2343,7 +2422,8 @@ export class VoiceSession {
             if (lastAssistant) lastAssistant.content = told();
             if (this.transcript[record]) this.transcript[record].message = told();
           } else {
-            this.deps.log('voice_local_unbacked_claim', { held: held.join(' ').slice(0, 300) });
+            // Never the sentence: it can hold the caller's name, place or complaint.
+            this.deps.log('voice_local_unbacked_claim', { sentences: held.length, chars: held.join(' ').length });
             if (!corrected && !calls.length && !abort.signal.aborted) {
               // Once per reply: tell the model, and let it do what it claimed or ask.
               corrected = true;
@@ -2414,7 +2494,7 @@ export class VoiceSession {
             const parts = clipSentences(bye);
             for (let i = 0; i < parts.length; i++) {
               const r = await this.activeVoice().speak(pronounced(parts[i], undefined, this.activeLanguage), { personal: this.setup.personal });
-              if (this.outcome) break;
+              if (this.outcome || !this.hangupRequested) break;
               if (i > 0) this.enqueue(silence(this.sentenceGapMs()));
               this.enqueue(forPlayback(r.audio));
             }
@@ -2423,7 +2503,8 @@ export class VoiceSession {
           }
         }
         await this.drain();
-        void this.finish('completed');
+        // Cleared when the caller talked over the goodbye: interrupt() has stopped it, and their words are answered.
+        if (this.hangupRequested) void this.finish('completed');
       } else if (this.pendingTurn && !this.outcome) {
         this.pendingTurn = false;
         const queued = this.queuedUser.splice(0);
@@ -2628,6 +2709,8 @@ export class VoiceSession {
     // A pause before every sentence but the reply's first, so the voice breathes.
     if (this.spokenThisTurn) this.enqueue(silence(clause ? CLAUSE_GAP_MS : this.sentenceGapMs()));
     this.spokenThisTurn += (this.spokenThisTurn ? ' ' : '') + text;
+    const start = this.playedFrames + this.playQueue.length;
+    this.replyRounds[this.replyRounds.length - 1]?.clips.push({ text, start, end: start + Math.ceil(clip.length / FRAME_BYTES) });
     this.fillerAwaitingAnswer = false;
     if (this.turnStartedAt && !this.turnFirstAudio) {
       this.turnFirstAudio = this.now();
@@ -2674,6 +2757,14 @@ export class VoiceSession {
     return this.activeLanguage === 'ha' ? hausaSentenceGapMs() : SENTENCE_GAP_MS;
   }
 
+  /** Whether this sentence is one the script gives word for word, so it holds nothing of this caller's. */
+  private inScript(text: string): boolean {
+    this.scriptText ??= ` ${plainWords([this.setup.systemPrompt, ...FIXED_REPLY_LINES].join(' . '))} `;
+    const words = plainWords(text);
+    return words.length > 0 && this.scriptText.includes(` ${words} `);
+  }
+  private scriptText: string | null = null;
+
   private sayPart(text: string, clause: boolean, signal: AbortSignal): void {
     // The reply's first sentence: the caller is waiting for it, so it goes ahead of other calls' later sentences.
     const urgent = !!this.turnStartedAt && !this.turnFirstSentence;
@@ -2701,6 +2792,8 @@ export class VoiceSession {
     const synth = this.activeVoice()
       .speak(pronounced(text, undefined, this.activeLanguage), {
         personal: this.setup.personal,
+        // Only the script's own sentences are kept on disk; what the model wrote for this caller never is.
+        keep: this.inScript(text),
         signal,
         urgent,
         timing,
@@ -2741,6 +2834,8 @@ export class VoiceSession {
           }
         } else if (this.turnPlaybackStarted) {
           this.enqueue(clip);
+          const playing = this.replyRounds[this.replyRounds.length - 1]?.clips.slice(-1)[0];
+          if (playing) playing.end = this.playedFrames + this.playQueue.length;
           return;
         } else {
           // Still prebuffering before playback starts: append to this sentence's buffered audio.
@@ -3704,6 +3799,28 @@ const CLOSING_QUESTION = /\b(anything\s+else|any\s+other\s+(?:thing|matter|issue
  * registered). A miss the other way only costs a model call: the model says the farewell instead of the line.
  */
 const ABOUT_THE_REPORT = /\b(include|add|mention|put|note|record|details?|information|evidence|report|complaint|(?:us|me)\s+to\s+know|saka|ƙara|kara|rahoto\w*|ƙorafi\w*|korafi\w*)\b/i;
+/** Everything people say around a goodbye: thanks, "no", "that's all", politeness. */
+const CLOSING_WORDS = new RegExp(
+  `${FAREWELL_WORDS.source}|\\b(?:${[
+    "(?:that|this)(?:'?s| is| will be) (?:all|it|fine|okay|ok|enough)", 'na all', 'no problems?', 'no worries', 'nothing(?: else| more)?', 'nothing for now',
+    '(?:you (?:can|may) |please |go ahead and )*(?:end|drop) (?:the )?call', "(?:i'?m|i am|we'?re|we are|i dey) (?:fine|good|okay|ok|done|alright|satisfied|grateful)",
+    'thank you|thanks|thank una', 'i (?:really )?appreciate(?: it| that| you)?', 'god bless(?: you| una)?', '(?:the )?same to you', 'you too', 'see you(?: later)?', 'talk to you later',
+    'for (?:your|the|all your) (?:help|time|assistance|support|information|kindness|service)', 'for (?:helping|assisting|calling|answering)(?: me| us)?', 'for (?:now|today)',
+    "a'?a|babu komai|ba komai|babu|shi ke nan|shikenan|na gode(?: sosai)?|mun gode|madalla|toh?",
+    'so much|very much|a lot|once again|again|all', 'no|nope|nah|yes|yeah|okay|ok|alright|all right|fine|good|great|well|then|now|oh|o|so|and|please|sir|ma|madam|my (?:dear|brother|sister)|dear|the',
+  ].join('|')})\\b`,
+  'gi',
+);
+/** Whether these words only close the call: nothing is left once the goodbye, the thanks and the "no" are taken away. */
+export function onlyClosing(text: string): boolean {
+  const rest = text.replace(/[’]/g, "'").replace(CLOSING_WORDS, ' ');
+  return /\p{L}/u.test(text) && !/[\p{L}\p{N}]/u.test(rest);
+}
+/** The lines the session itself adds to a reply (say()): approved, and never about one caller. */
+const FIXED_REPLY_LINES: string[] = [FOLLOW_UP_LINES, MORE_LINES, REPEAT_LINES].flatMap((g) => Object.values(g).flat() as string[]);
+/** A text as bare words, so the same sentence matches however it is punctuated. */
+const plainWords = (text: string): string => text.toLowerCase().replace(/[’]/g, "'").replace(/[^\p{L}\p{N}']+/gu, ' ').trim();
+
 /** Words that mean the caller is not finished, whatever else they say. */
 const NOT_FINISHED = /\b(but|before|wait|another|also|question|what|who|where|when|why|how|which|wetin|tell|can\s+you|could\s+you|one\s+more|again|still|problem\s+with|complain\w*|report\w*|help\s+me|please\s+help)\b/i;
 
@@ -3718,6 +3835,9 @@ export function callerIsLeaving(callerWords: string, agentWordsBefore: string): 
   if (!words || words.split(/\s+/).length > 14) return false;
   if (isCallerEnquiry(words) || isDistress(words) || NOT_FINISHED.test(words)) return false;
   if (/\b(correct|right|confirm|did\s+i\s+get)\b/i.test(agentWordsBefore) && !CLOSING_QUESTION.test(agentWordsBefore)) return false;
+  // "I want the government to take care of our roads." and "No, my street light is off." hold a goodbye's words and
+  // are reports: hung up on until 23 Dec 2026. A goodbye says nothing else; anything more is the model's to answer.
+  if (!onlyClosing(words)) return false;
   if (FAREWELL_WORDS.test(words)) return true;
   // Only the question itself: "Your report has been registered. Is there anything else I can assist you with?" closes.
   const question = agentWordsBefore.trim().split(/(?<=[.!?])\s+/).pop() ?? '';

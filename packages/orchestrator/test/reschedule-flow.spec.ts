@@ -311,7 +311,7 @@ describe('through the orchestrator', () => {
         startedAt: Date.now(), updatedAt: Date.now(),
       },
     });
-    mockPrisma.booking.findFirst.mockResolvedValue({ id: 'bk_1', serviceName: 'Dental Check-up' });
+    mockPrisma.booking.findFirst.mockResolvedValue({ id: 'bk_1', serviceName: 'Dental Check-up', notes: 'Bring your card [REMINDED_24H] [REMINDED_6H]' });
     mockPrisma.booking.update.mockResolvedValue({ id: 'bk_1' });
 
     const res = await orchestrator.processIncomingMessage(ctx(), 'yes');
@@ -322,6 +322,8 @@ describe('through the orchestrator', () => {
     // The time written is the one the customer chose, not a default.
     expect(written.startTime.toISOString()).toBe(OPTIONS[0].startIso);
     expect(written.status).toBe('RESCHEDULED');
+    // Reminders already sent were for the old time: the new time gets its own.
+    expect(written.notes).toBe('Bring your card');
     expect(res.replyText).toContain('has moved');
     expect(res.replyText).toContain(OPTIONS[0].label);
   });

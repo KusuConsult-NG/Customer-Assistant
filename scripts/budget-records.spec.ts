@@ -17,6 +17,14 @@ describe('the budget records callers are answered from', () => {
     }
   });
 
+  it('gives 2025 as approved and as revised, and its breakdown only as the proposal', () => {
+    expect(year(2025).totalBudget).toBe(499_450_000_000);
+    const section = doc.split(/\n## /).find((s) => s.startsWith('2025'))!;
+    expect(section).toMatch(/₦499\.45 billion.*as approved/);
+    expect(section).toMatch(/always say these are proposed figures/);
+    for (const text of [doc, JSON.stringify(years), STATE_PERSONA_PROMPT]) expect(text).not.toMatch(/468[.,]4|₦68\.9|₦92\.45/);
+  });
+
   it('names the current Commissioner, as the verified record does', () => {
     const now = JSON.stringify(JSON.parse(fs.readFileSync(path.join(data, 'verified-leadership.json'), 'utf8')));
     expect(now).toContain('Ishaku Maren Yobo');

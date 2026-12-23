@@ -24,6 +24,9 @@
 import { randomBytes } from 'crypto';
 import * as bcrypt from 'bcryptjs';
 import { prisma } from '@ace/database';
+import { io, type Socket } from 'socket.io-client';
+import { createTestApp } from './support/create-test-app';
+import { createTenant, dropTenant } from './support/tenant';
 import {
   revalidateIdentity,
   socketRevalidator,
@@ -216,6 +219,34 @@ describe('console socket revocation', () => {
       expect(message.length).toBeGreaterThan(20);
       expect(message).not.toMatch(/error|failed|unauthorized/i);
       expect(reason).toMatch(/^[a-z_]+$/);
+    }
+  });
+
+  it('really drops the open console of a deactivated officer', async () => {
+    process.env.JWT_SECRET ??= 'test_jwt_secret_that_is_at_least_32_chars_long';
+    process.env.JWT_REFRESH_SECRET ??= 'test_jwt_refresh_secret_at_least_32_chars';
+    const app = await createTestApp();
+    await app.listen(0);
+    const t = await createTenant(app, 'socket-live', { role: 'OWNER' });
+    const { port } = app.getHttpServer().address();
+    const open = (ns: string) =>
+      new Promise<Socket>((resolve, reject) => {
+        const s = io(`http://127.0.0.1:${port}/${ns}`, { auth: { token: t.token }, transports: ['websocket'], reconnection: false });
+        s.on('connect', () => resolve(s));
+        s.on('connect_error', reject);
+      });
+    const sockets = [await open('events'), await open('telephony')];
+    try {
+      await new Promise((r) => setTimeout(r, 300)); // handleConnection registers them
+      const gone = sockets.map((s) => new Promise<string>((r) => s.on('disconnect', () => r('gone'))));
+      await prisma.user.update({ where: { id: t.userId }, data: { isActive: false } });
+      await socketRevalidator.sweep();
+      const late = new Promise<string>((r) => setTimeout(() => r('still open'), 2000));
+      expect(await Promise.all(gone.map((g) => Promise.race([g, late])))).toEqual(['gone', 'gone']);
+    } finally {
+      sockets.forEach((s) => s.close());
+      await dropTenant(t.orgId);
+      await app.close();
     }
   });
 });

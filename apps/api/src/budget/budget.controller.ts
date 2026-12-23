@@ -113,6 +113,12 @@ export class BudgetController {
     return this.budget.approveProject(req.user.organizationId, id, actorFrom(req));
   }
 
+  @Roles('OWNER', 'ADMIN')
+  @Post('projects/:id/withdraw')
+  withdrawProject(@Req() req: { user: AuthUser }, @Param('id') id: string, @Body() body: WithdrawDto) {
+    return this.budget.withdrawProject(req.user.organizationId, id, actorFrom(req), body.reason);
+  }
+
   @Get('observations')
   observations(@Req() req: { user: AuthUser }) {
     return this.budget.listObservations(req.user.organizationId);

@@ -10,7 +10,7 @@ import {
   type Actor,
   type CaseStageName,
 } from '@ace/database';
-import { mayHearCall, mayIdentifyReporter, visibleCasesWhere } from '../common/case-visibility';
+import { mayHearCall, mayIdentifyReporter, withoutReporterLine, visibleCasesWhere } from '../common/case-visibility';
 import { CALL_RECORDED_EVENT, callLogIdFrom } from '../common/call-case-link';
 import { recordingPlayable } from '../common/call-recording';
 import type { AuthUser } from '@ace/shared-types';
@@ -69,6 +69,7 @@ export class CasesService {
     }
     if (hideReporter) {
       out.contactId = null;
+      if (c.description) out.description = withoutReporterLine(c.description);
       out.contact = c.contact ? { id: null, fullName: 'Anonymous reporter', phoneNumber: null, email: null } : null;
     }
     if (this.isLiaison(user) && Array.isArray(c.events)) {
@@ -95,16 +96,24 @@ export class CasesService {
       where.dueAt = { lt: new Date() };
       where.caseStage = { in: OPEN_STAGES };
     }
-    const rows = await prisma.ticket.findMany({
-      where,
-      orderBy: [{ dueAt: 'asc' }, { createdAt: 'desc' }],
-      take: 300,
-      include: {
-        contact: { select: { id: true, fullName: true, phoneNumber: true, email: true, metadata: true } },
-        assignedUser: { select: { id: true, fullName: true } },
-        referrals: { select: { id: true, mdaName: true, status: true, dueAt: true } },
-      },
-    });
+    const include = {
+      contact: { select: { id: true, fullName: true, phoneNumber: true, email: true, metadata: true } },
+      assignedUser: { select: { id: true, fullName: true } },
+      referrals: { select: { id: true, mdaName: true, status: true, dueAt: true } },
+    };
+    // Every open case, then the 300 finished most recently. One limit over both,
+    // earliest due first, let old closed cases push new ones off the list.
+    const finishedStages: CaseStageName[] = ['RESOLVED', 'CLOSED'];
+    const [open, finished] = await Promise.all([
+      prisma.ticket.findMany({
+        where: { AND: [where, { caseStage: { notIn: finishedStages } }] },
+        orderBy: [{ dueAt: { sort: 'asc', nulls: 'last' } }, { createdAt: 'desc' }],
+        take: 2_000,
+        include,
+      }),
+      prisma.ticket.findMany({ where: { AND: [where, { caseStage: { in: finishedStages } }] }, orderBy: { updatedAt: 'desc' }, take: 300, include }),
+    ]);
+    const rows = [...open, ...finished];
     return rows.map((r) => this.present(user, r));
   }
 
@@ -203,7 +212,7 @@ export class CasesService {
     if (!(CASE_STAGES as readonly string[]).includes(to)) throw new BadRequestException('Unknown stage.');
     const c = await this.own(user, id);
     const target = to as CaseStageName;
-    const problem = caseTransitionProblem(c.caseStage as CaseStageName, target, { outcome: outcome ?? c.resolutionOutcome });
+    const problem = caseTransitionProblem(c.caseStage as CaseStageName, target, { outcome });
     if (problem) throw new ConflictException(problem);
 
     const now = new Date();

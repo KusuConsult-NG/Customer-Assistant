@@ -11,7 +11,7 @@
  */
 const path = require('path');
 const { stateDocuments, chunkText, STATE_PERSONA_PROMPT, STATE_WELCOME_MESSAGE } = require('./update-state-info-center');
-const { generatedFaqs, CATEGORY } = require('./seed-state-faqs');
+const { generatedFaqs, orphanFaqs, CATEGORY, WITHDRAWN_CATEGORY } = require('./seed-state-faqs');
 
 /** The day a document was refreshed is not a fact; everything else must match. */
 const undated = (text) => String(text).replace(/updated \d{4}-\d\d-\d\d/g, 'updated');
@@ -21,7 +21,7 @@ const some = (list) => `${list.slice(0, 3).join('; ')}${list.length > 3 ? `; and
 /**
  * What the server holds that the records do not say.
  * live: { welcomeMessage, aiPersonaPrompt, documents: [{title, chunks}],
- *         faqs: [{question, answer, category}], search: [text] or null }
+ *         faqs: [{question, answer, category, isActive}], search: [text] or null }
  */
 function differences(live) {
   const out = [];
@@ -45,9 +45,24 @@ function differences(live) {
   const byQuestion = new Map(live.faqs.map((f) => [f.question.trim().toLowerCase(), f]));
   const faqs = generatedFaqs().filter((f) => {
     const held = byQuestion.get(f.question.toLowerCase());
-    return !held || ((held.category ?? CATEGORY) === CATEGORY && held.answer !== f.answer);
+    return !held || held.category === WITHDRAWN_CATEGORY || ((held.category ?? CATEGORY) === CATEGORY && held.answer !== f.answer);
   });
   if (faqs.length) out.push(`${faqs.length} FAQ answers are missing or old: ${some(faqs.map((f) => f.question))}.`);
+
+  // Written by us once, and no longer what the records say: a former head is still being named.
+  const orphans = orphanFaqs(live.faqs, generatedFaqs());
+  if (orphans.length) out.push(`${orphans.length} FAQs are no longer in the records and are still given to callers: ${some(orphans.map((f) => f.question))}.`);
+
+  // What staff uploaded or wrote is theirs, but must not give a number that was withdrawn.
+  const { withdrawnNumbers, loadRecords } = require('./official-facts');
+  const ours = new Set([...stateDocuments().map((d) => d.title), ...generatedFaqs().map((f) => f.question.toLowerCase())]);
+  const records = loadRecords();
+  const theirs = [
+    ...live.documents.map((d) => [d.title, d.title, d.chunks.join('\n')]),
+    ...live.faqs.filter((f) => f.isActive !== false && !orphans.includes(f)).map((f) => [f.question.toLowerCase(), `The FAQ "${f.question}"`, f.answer]),
+  ].filter(([key]) => !ours.has(key));
+  const numbers = [...new Set(theirs.flatMap(([, where, text]) => withdrawnNumbers(where, text, records)))];
+  if (numbers.length) out.push(`Correct on the Knowledge or FAQ page (facts:refresh does not touch these): ${numbers.join('; ')}.`);
 
   if (!live.search) out.push('The search index could not be read, so it was not checked.');
   else {
@@ -98,7 +113,7 @@ async function main() {
     const found = differences({
       ...org,
       documents: documents.map((d) => ({ title: d.title, chunks: d.chunks.map((c) => c.content) })),
-      faqs: await prisma.faqEntry.findMany({ where: { organizationId: org.id }, select: { question: true, answer: true, category: true } }),
+      faqs: await prisma.faqEntry.findMany({ where: { organizationId: org.id }, select: { question: true, answer: true, category: true, isActive: true } }),
       search: await searchPassages(org.id),
     });
     for (const f of found) console.log(`✘ ${f}`);

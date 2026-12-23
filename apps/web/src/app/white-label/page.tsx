@@ -12,53 +12,14 @@ import { API_URL, apiFetch } from '@/lib/api';
 // that one receivable only by a tenant holding `'*'`, which this screen cannot
 // set.
 import { WEBHOOK_EVENTS, canonicalWebhookEvent, isWebhookEventEnabled } from '@ace/shared-types';
-import { copyToClipboard } from '@/lib/clipboard';
 import { RoleNotice, useScreenAccess } from '@/components/RoleNotice';
 import {
-  Palette, Globe, Key, Webhook, Save, Copy, RefreshCw,
-  Eye, EyeOff, CheckCircle2, Loader2, AlertCircle, Lock,
-  Zap, Shield, ToggleLeft, ToggleRight
+  Palette, Key, Webhook, Save, CheckCircle2, Loader2, AlertCircle, Lock,
+  ToggleLeft, ToggleRight
 } from 'lucide-react';
 
 const inputCls = "w-full px-4 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white text-sm focus:outline-none focus:ring-2 focus:ring-blue-500/40 focus:border-blue-500/40 transition-all placeholder-gray-600";
 const labelCls = "text-xs font-semibold text-slate-600 dark:text-slate-400 mb-1.5 block uppercase tracking-wider";
-
-/**
- * Whether a brand colour can carry text, and a note saying so when it cannot.
- *
- * The preview below renders the tenant's chosen colour faithfully, including
- * when that colour is unreadable — a preview that quietly corrected it would
- * be showing them something they are not about to get. But rendering it and
- * saying nothing leaves them to discover it from a citizen. So the preview
- * stays honest and this says what the measurement is.
- */
-function contrastWithWhite(hex: string): number | null {
-  const m = /^#?([0-9a-f]{6})$/i.exec((hex || '').trim());
-  if (!m) return null;
-  const channel = (v: number) => {
-    const c = v / 255;
-    return c <= 0.03928 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4);
-  };
-  const [r, g, b] = [0, 2, 4].map((i) => parseInt(m[1].slice(i, i + 2), 16));
-  const l = 0.2126 * channel(r) + 0.7152 * channel(g) + 0.0722 * channel(b);
-  return (1.05) / (l + 0.05);
-}
-
-function ContrastNote({ color, label }: { color: string; label: string }) {
-  const ratio = contrastWithWhite(color);
-  if (ratio === null) return null;
-  // 4.5:1 is what AA asks of body text; 3:1 is the floor for large text,
-  // icons and borders.
-  if (ratio >= 4.5) return null;
-  const onlyLarge = ratio >= 3;
-  return (
-    <p className="mt-1.5 text-[11px] text-amber-700 dark:text-amber-400 leading-snug">
-      {onlyLarge
-        ? `White text on this ${label.toLowerCase()} measures ${ratio.toFixed(2)}:1 — readable at large sizes, but under the 4.5:1 that body text needs.`
-        : `White text on this ${label.toLowerCase()} measures ${ratio.toFixed(2)}:1, under the 4.5:1 WCAG AA asks for. Citizens on a bright screen may not be able to read it.`}
-    </p>
-  );
-}
 
 export default function WhiteLabelPage() {
   const [org, setOrg] = useState<any>(null);
@@ -66,11 +27,7 @@ export default function WhiteLabelPage() {
   const [saving, setSaving] = useState(false);
   const [toast, setToast] = useState<{ msg: string; type: 'success' | 'error' } | null>(null);
 
-  // Branding state
   const [companyName, setCompanyName] = useState('');
-  const [primaryColor, setPrimaryColor] = useState('#3b82f6');
-  const [secondaryColor, setSecondaryColor] = useState('#8b5cf6');
-  const [logoPreview, setLogoPreview] = useState<string | null>(null);
 
   // Webhook state
   const [webhookUrl, setWebhookUrl] = useState('');
@@ -91,42 +48,37 @@ export default function WhiteLabelPage() {
         const data = await res.json();
         setOrg(data);
         setCompanyName(data.name || '');
-        setPrimaryColor(data.primaryColor || '#3b82f6');
-        setSecondaryColor(data.secondaryColor || '#8b5cf6');
         setWebhookUrl(data.webhookUrl || '');
         setEnabledEvents(data.enabledWebhookEvents || []);
-        if (data.logoUrl) setLogoPreview(data.logoUrl);
       } else {
-        // Silence here was worse than an error: the form fell back to the
-        // placeholder blue and purple, which look exactly like a deliberate
-        // choice — so an operator could save the defaults over the agency's
-        // real branding without ever being told the load had failed.
-        setToast({ msg: 'Could not load this agency’s branding. Reload before saving, or you may overwrite it with defaults.', type: 'error' });
+        // The forms are empty now, so saving them would blank what is stored:
+        // both Save buttons stay off until the settings have loaded.
+        setToast({ msg: 'Could not load this agency’s settings. Reload the page to change them.', type: 'error' });
       }
     } catch {
-      setToast({ msg: 'Could not reach the server to load branding. Reload before saving.', type: 'error' });
+      setToast({ msg: 'Could not reach the server to load the settings. Reload the page to change them.', type: 'error' });
     } finally { setLoading(false); }
   }, []);
 
   useEffect(() => { fetchOrg(); }, [fetchOrg]);
 
-  const saveBranding = async (e: React.FormEvent) => {
+  const saveName = async (e: React.FormEvent) => {
     e.preventDefault();
     setSaving(true);
     try {
       const res = await apiFetch(`${API_URL}/api/organizations/settings`, {
         method: 'PATCH', headers: authHeaders,
-        body: JSON.stringify({ name: companyName, primaryColor, secondaryColor }),
+        body: JSON.stringify({ name: companyName }),
       });
       // Read the reason. `throw new Error()` discarded the body, so a refusal
       // the API explained in full — an agency name that is a placeholder, for
       // instance — reached the operator as "Failed to save" and left them to
-      // guess which of four fields was wrong.
+      // guess what was wrong.
       if (!res.ok) {
         const body = await res.json().catch(() => null);
         throw new Error(body?.message || `Failed to save (${res.status})`);
       }
-      showToast('Branding saved!');
+      showToast('Name saved.');
     } catch (err: any) { showToast(err?.message || 'Failed to save', 'error'); }
     finally { setSaving(false); }
   };
@@ -173,15 +125,6 @@ export default function WhiteLabelPage() {
     });
   };
 
-  const handleLogoChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    const reader = new FileReader();
-    reader.onload = () => setLogoPreview(reader.result as string);
-    reader.readAsDataURL(file);
-  };
-
-
   // This screen exists to CHANGE things, so a member who cannot change
   // anything here is told so instead of being shown the controls and
   // left to discover it by pressing one. Cosmetic either way: the API
@@ -207,64 +150,29 @@ export default function WhiteLabelPage() {
         <h1 className="text-2xl font-bold text-slate-900 dark:text-white flex items-center gap-2">
           <Palette className="w-6 h-6 text-purple-700 dark:text-purple-400" /> White-Label & API
         </h1>
-        <p className="text-sm text-slate-600 dark:text-slate-400 mt-1">Customize your brand identity and configure developer integrations.</p>
+        <p className="text-sm text-slate-600 dark:text-slate-400 mt-1">Set the agency's name and connect other systems.</p>
       </div>
 
       {loading ? (
         <div className="flex items-center justify-center py-20"><Loader2 className="w-8 h-8 text-blue-700 dark:text-blue-400 animate-spin" /></div>
       ) : (
-        <div className="grid grid-cols-1 xl:grid-cols-5 gap-6">
-          {/* Left column: Config */}
-          <div className="xl:col-span-3 space-y-5">
+        <div className="max-w-3xl">
+          <div className="space-y-5">
             {/* Branding */}
             <div className="rounded-2xl bg-white dark:bg-slate-900/80 border border-slate-200 dark:border-slate-800 shadow-sm overflow-hidden">
               <div className="px-6 py-4 border-b border-slate-200 dark:border-slate-800 flex items-center gap-2">
                 <Palette className="w-4 h-4 text-purple-700 dark:text-purple-400" />
-                <h3 className="font-semibold text-slate-900 dark:text-white">Brand Identity</h3>
+                <h3 className="font-semibold text-slate-900 dark:text-white">Agency Name</h3>
               </div>
-              <form onSubmit={saveBranding} className="p-6 space-y-4">
-                <div className="flex items-center gap-4">
-                  <div
-                    className="w-16 h-16 rounded-2xl border-2 border-dashed border-white/[0.12] flex items-center justify-center overflow-hidden cursor-pointer relative flex-shrink-0 hover:border-blue-500/40 transition-all"
-                    onClick={() => document.getElementById('logo-upload')?.click()}
-                  >
-                    {logoPreview
-                      ? <img src={logoPreview} alt="logo" className="w-full h-full object-cover" />
-                      : <div className="text-2xl font-black text-slate-500 dark:text-slate-400">{(companyName || 'A')[0]}</div>
-                    }
-                    <input id="logo-upload" type="file" accept="image/*" onChange={handleLogoChange} className="hidden" />
-                  </div>
-                  <div className="flex-1">
-                    <label className={labelCls}>Company Name</label>
-                    <input type="text" value={companyName} onChange={e => setCompanyName(e.target.value)} className={inputCls} placeholder="Your Company Ltd" />
-                  </div>
+              <form onSubmit={saveName} className="p-6 space-y-4">
+                <div>
+                  <label htmlFor="agency-name" className={labelCls}>Agency Name</label>
+                  <input id="agency-name" type="text" value={companyName} onChange={e => setCompanyName(e.target.value)} className={inputCls} placeholder="Your agency" />
                 </div>
 
-
-                <div className="grid grid-cols-2 gap-4">
-                  <div>
-                    <label className={labelCls}>Primary Color</label>
-                    <div className="flex items-center gap-2">
-                      <input type="color" value={primaryColor} onChange={e => setPrimaryColor(e.target.value)}
-                        className="w-12 h-10 rounded-xl border border-slate-200 dark:border-slate-800 cursor-pointer bg-transparent" />
-                      <input type="text" value={primaryColor} onChange={e => setPrimaryColor(e.target.value)} className={inputCls} placeholder="#3b82f6" />
-                    </div>
-                    <ContrastNote color={primaryColor} label="Primary Color" />
-                  </div>
-                  <div>
-                    <label className={labelCls}>Secondary Color</label>
-                    <div className="flex items-center gap-2">
-                      <input type="color" value={secondaryColor} onChange={e => setSecondaryColor(e.target.value)}
-                        className="w-12 h-10 rounded-xl border border-slate-200 dark:border-slate-800 cursor-pointer bg-transparent" />
-                      <input type="text" value={secondaryColor} onChange={e => setSecondaryColor(e.target.value)} className={inputCls} placeholder="#8b5cf6" />
-                    </div>
-                    <ContrastNote color={secondaryColor} label="Secondary Color" />
-                  </div>
-                </div>
-
-                <button type="submit" disabled={saving} className="whitespace-nowrap flex items-center gap-2 px-5 py-2.5 rounded-xl bg-brand-600 hover:bg-brand-700 text-white font-semibold text-sm disabled:opacity-50 transition-all shadow-lg shadow-brand-600/20">
+                <button type="submit" disabled={saving || !org} className="whitespace-nowrap flex items-center gap-2 px-5 py-2.5 rounded-xl bg-brand-600 hover:bg-brand-700 text-white font-semibold text-sm disabled:opacity-50 transition-all shadow-lg shadow-brand-600/20">
                   {saving ? <Loader2 className="w-4 h-4 animate-spin" /> : <Save className="w-4 h-4" />}
-                  Save Branding
+                  Save Name
                 </button>
               </form>
             </div>
@@ -344,7 +252,7 @@ export default function WhiteLabelPage() {
                   </div>
                 </div>
 
-                <button type="submit" disabled={saving} className="whitespace-nowrap flex items-center gap-2 px-5 py-2.5 rounded-xl bg-brand-600 hover:bg-brand-700 text-white font-semibold text-sm disabled:opacity-50 transition-all shadow-lg shadow-brand-600/20">
+                <button type="submit" disabled={saving || !org} className="whitespace-nowrap flex items-center gap-2 px-5 py-2.5 rounded-xl bg-brand-600 hover:bg-brand-700 text-white font-semibold text-sm disabled:opacity-50 transition-all shadow-lg shadow-brand-600/20">
                   {saving ? <Loader2 className="w-4 h-4 animate-spin" /> : <Save className="w-4 h-4" />}
                   Save Webhooks
                 </button>
@@ -352,93 +260,6 @@ export default function WhiteLabelPage() {
             </div>
           </div>
 
-          {/* Right column: Live preview */}
-          <div className="xl:col-span-2">
-            <div className="sticky top-4 space-y-4">
-              <div className="rounded-2xl bg-white dark:bg-slate-900/80 border border-slate-200 dark:border-slate-800 shadow-sm overflow-hidden">
-                <div className="px-5 py-4 border-b border-slate-200 dark:border-slate-800">
-                  <h3 className="font-semibold text-slate-900 dark:text-white text-sm flex items-center gap-2">
-                    <Eye className="w-4 h-4 text-slate-600 dark:text-slate-400" /> Live Brand Preview
-                  </h3>
-                </div>
-                <div className="p-5">
-                  {/* Mini platform preview.
-                      Marked so the contrast suite can tell it apart: everything
-                      inside renders the TENANT'S chosen colours, which they are
-                      free to set to something unreadable. Correcting them here
-                      would show them a page they are not about to publish, so
-                      the warning under the picker says it instead. */}
-                  <div
-                    data-brand-preview
-                    className="rounded-xl overflow-hidden border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900/90"
-                  >
-                    {/* Fake topbar */}
-                    <div className="flex items-center justify-between px-4 py-3 border-b border-slate-200 dark:border-slate-800"
-                      style={{ background: `linear-gradient(135deg, ${primaryColor}20, ${secondaryColor}10)` }}>
-                      <div className="flex items-center gap-2">
-                        {logoPreview
-                          ? <img src={logoPreview} alt="" className="w-6 h-6 rounded-lg object-cover" />
-                          : <div className="w-6 h-6 rounded-lg flex items-center justify-center text-xs font-black" style={{ background: primaryColor }}>{(companyName || 'A')[0]}</div>
-                        }
-                        <span className="text-xs font-bold text-slate-900 dark:text-white">{companyName || 'Your Company'}</span>
-                      </div>
-                      <div className="w-5 h-5 rounded-full" style={{ background: primaryColor }} />
-                    </div>
-                    {/* Fake sidebar + content */}
-                    <div className="flex" style={{ height: '200px' }}>
-                      <div className="w-1/3 border-r border-slate-200 dark:border-slate-800 p-3 space-y-2">
-                        {['Dashboard', 'CRM', 'Agent Console', 'Knowledge'].map((item, i) => (
-                          // The ACTIVE item deliberately renders the tenant's own
-                          // colour on a tint of itself: this is a preview, and a
-                          // preview that silently corrected their colour would be
-                          // lying about what they are about to publish. The
-                          // inactive items are OUR chrome, so they follow the
-                          // dashboard's own muted step instead of a hardcoded grey
-                          // that measured 3.7:1 on the dark card.
-                          <div
-                            key={item}
-                            className={`px-2 py-1.5 rounded-lg text-[10px] font-medium ${
-                              i === 0 ? '' : 'text-slate-500 dark:text-slate-400'
-                            }`}
-                            style={{
-                              background: i === 0 ? `${primaryColor}30` : 'transparent',
-                              ...(i === 0 ? { color: primaryColor } : {}),
-                            }}
-                          >{item}</div>
-                        ))}
-                      </div>
-                      <div className="flex-1 p-3 space-y-2">
-                        <div className="h-3 rounded-full w-3/4" style={{ background: `${primaryColor}30` }} />
-                        <div className="grid grid-cols-2 gap-2">
-                          <div className="h-14 rounded-xl border border-slate-200 dark:border-slate-800" style={{ background: `${primaryColor}10` }} />
-                          <div className="h-14 rounded-xl border border-slate-200 dark:border-slate-800" style={{ background: `${secondaryColor}10` }} />
-                        </div>
-                        <div className="h-3 rounded-full w-1/2" style={{ background: 'rgba(255,255,255,0.05)' }} />
-                      </div>
-                    </div>
-                  </div>
-
-                  <div className="mt-4 space-y-2 text-xs">
-                    <div className="flex items-center justify-between text-slate-500 dark:text-slate-400">
-                      <span>Primary Color</span>
-                      <div className="flex items-center gap-2">
-                        <div className="w-4 h-4 rounded-full border border-slate-200 dark:border-slate-700" style={{ background: primaryColor }} />
-                        <code className="text-slate-600 dark:text-slate-400">{primaryColor}</code>
-                      </div>
-                    </div>
-                    <div className="flex items-center justify-between text-slate-500 dark:text-slate-400">
-                      <span>Secondary Color</span>
-                      <div className="flex items-center gap-2">
-                        <div className="w-4 h-4 rounded-full border border-slate-200 dark:border-slate-700" style={{ background: secondaryColor }} />
-                        <code className="text-slate-600 dark:text-slate-400">{secondaryColor}</code>
-                      </div>
-                    </div>
-                  </div>
-                </div>
-              </div>
-
-            </div>
-          </div>
         </div>
       )}
     </div>

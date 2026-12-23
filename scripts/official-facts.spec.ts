@@ -28,7 +28,7 @@ describe('the facts as they are in this checkout', () => {
   });
 
   it('names the serving commissioners in the contact directory', () => {
-    expect(services).toMatch(/\| Ministry of Finance \| Mrs\. Grace Dongkum Shwarta[^|]* \| 07033547890 \|/);
+    expect(services).toMatch(/\| Ministry of Finance \| Mrs\. Grace Dongkum Shwarta[^|]* \| Not published \|/);
     expect(services).not.toMatch(/Christian Dung Pam|Hyelni Yohanna|Bawa-Adamu|Dachung Musa Bagos|Jim Pam Wayas/);
   });
 });
@@ -68,10 +68,6 @@ describe('what the check catches', () => {
     delete r.budget.fiscalYears[0].source;
     delete r.greeting.source;
     expect(facts.missingSources(r)).toHaveLength(3);
-  });
-
-  it('a phone number written two ways, shown until somebody settles it', () => {
-    expect(facts.awaitingSources(records).join('\n')).toMatch(/the phone number of Ministry of Finance: 07033547890/);
   });
 });
 

@@ -83,10 +83,9 @@ export class VoiceStreamGateway
     // See the note in socket-auth.ts: a live call's audio and transcript keep
     // arriving on an open socket long after the officer's access was revoked.
     socketRevalidator.register(client.id, identity, (socketId, reason) => {
-      const sock = this.server?.sockets?.sockets?.get(socketId);
       this.logger.warn('voice_stream_socket_revoked', { socketId, reason });
-      sock?.emit('unauthorized', { reason, message: REVOCATION_MESSAGES[reason] });
-      sock?.disconnect(true);
+      client.emit('unauthorized', { reason, message: REVOCATION_MESSAGES[reason] });
+      client.disconnect(true);
     });
 
     this.logger.info('agent_console_socket_connected', {

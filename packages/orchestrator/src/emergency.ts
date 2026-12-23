@@ -57,14 +57,27 @@ interface Rule {
 const RULES: Rule[] = [
   // ── medical ───────────────────────────────────────────────────────────────
   { kind: 'medical', pattern: /\b(heart attack|not breathing|stopped breathing|can'?t breathe|cannot breathe|unconscious|fainted and|collapsed and|bleeding (heavily|badly|a lot|seriously)|seizure|convuls|overdose|poisoned|snake ?bite|in labou?r and|dying)\b/i },
+  // A PERSON collapsed or bleeding: "the bridge collapsed" is below, and "the
+  // State is bleeding money" is not one at all.
+  { kind: 'medical', pattern: /\b(he|she|i|we|they|someone|somebody|person|people|man|woman|child|baby|boy|girl|student|pupil|teacher|patient|neighbou?r|friend|colleague|mother|father|mum|mom|dad|mama|papa|wife|husband|son|daughter|brother|sister|uncle|aunt|grandmother|grandfather) (has |have |had |just |suddenly )*collapsed\b(?!\s+(last|\w+ (weeks|months|years) ago|in \d{4}))/i },
+  { kind: 'medical', pattern: /(\b(is|are|am|was|keeps|started|still)|'s|'m|'re) (still |now |just )*bleeding\b(?! (money|funds|revenue|resources))/i },
   { kind: 'medical', pattern: /\b(no dey breathe|e no fit breathe|blood dey commot|im don faint)\b/i },
   { kind: 'medical', pattern: /\b(ba ya numfashi|ba ta numfashi|jini na zuba)\b/i },
 
   // ── fire ──────────────────────────────────────────────────────────────────
   { kind: 'fire', pattern: /\b(fire (outbreak|incident)|on fire|(is|are|it'?s|house|market|shop|building|car|school) (is )?burning|caught fire|burning down|dey burn|fire don catch|gobara|wuta ta kama)\b/i },
 
+  // "There is a fire at…" and "fire in our compound", but not "there is a fire
+  // service", "how do I prevent fire in my house" or last year's fire.
+  { kind: 'fire', pattern: /\bthere(\s+is|'?s) (a |an |serious |big |huge |heavy )*fire(?=\s*($|[!.,]|(in|at|on|inside|near|beside|behind|outside|here|now|everywhere)\b))/i },
+  { kind: 'fire', pattern: /\bfire\s*!|\bfire,? fire\b/i },
+  { kind: 'fire', pattern: /(?<!\b(prevent\w*|avoid\w*|against|in case of|risk of|causes? of) (an? |any |the )?)\bfire (in|at|inside|near) ((my|our) (?!lga\b|local government|state\b)|the (\w+ )?(house|home|market|shop|school|hospital|building|compound|station|hostel|church|mosque|office|warehouse|farm)\b)(?![^.!?]*\b(last (week|month|year)|(weeks|months|years?) ago)\b)/i },
+
   // ── violence / security ───────────────────────────────────────────────────
   { kind: 'violence', pattern: /\b(gun ?men|gunshots?|shooting|being shot|been shot|shot dead|armed (men|robbers?)|robbery (in progress|now)|kidnap(ped|ping|pers)?|abduct(ed|ion)|bandits?|being attacked|under attack|attacked (us|me|our|the)|attacking (us|me|our|the)|stabbed|machete|killing people|dem dey shoot|dem don kidnap|'?yan bindiga|masu garkuwa|an kai hari)\b/i },
+
+  { kind: 'violence', pattern: /\b(thieves|thief|robbers?|burglars?|intruders?) (are |is |dey )?(now )?(in|at|inside|outside) (my|our) (\w+ )?(house|home|compound|shop|store|room|gate|flat|building|premises)\b/i },
+  { kind: 'violence', pattern: /\b(breaking|trying to break) into (my|our)\b/i },
 
   // ── accident ──────────────────────────────────────────────────────────────
   { kind: 'accident', pattern: /\b((road|car|motor|bus|okada|keke|bike|tanker|terrible|serious|bad) (accident|crash)|accident (just )?(happen|occur)|accident don happen|people (are )?(injured|trapped)|hatsarin mota)\b/i },

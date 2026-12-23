@@ -140,7 +140,8 @@ export function mergeHybridResults<T extends SearchHitLike>(
   const k = 60;
   const byKey = new Map<string, { item: T; rrf: number }>();
   const keyOf = (r: T, idx: number, prefix: string) =>
-    r.documentId ? `doc:${r.documentId}` : `txt:${prefix}:${idx}:${String(r.content ?? '').slice(0, 80)}`;
+    // The passage, not only its document: a long document's other passage, found by its words, is a result of its own.
+    r.documentId ? `doc:${r.documentId}:${String(r.content ?? '')}` : `txt:${prefix}:${idx}:${String(r.content ?? '').slice(0, 80)}`;
 
   vectorResults.forEach((item, idx) => {
     const key = keyOf(item, idx, 'v');

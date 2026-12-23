@@ -187,6 +187,9 @@ export class CallbackDispatcherService implements OnModuleInit, OnModuleDestroy 
 
       // Our own line rings one citizen at a time: this one is rung on a later sweep, with no attempt used up.
       if (outgoingCalls.busy()) continue;
+      // Nor while the phone bridge is not asking for calls (a restart, an update): a promise must not run
+      // out of attempts on a phone that never rang.
+      if (outgoingCalls.enabled() && !outgoingCalls.ready()) continue;
 
       // The budget is on dials, so holding costs nothing. Without the break a
       // backlog would dial hundreds of citizens inside one minute's sweep.
@@ -274,6 +277,8 @@ export class CallbackDispatcherService implements OnModuleInit, OnModuleDestroy 
 
     let reopened = 0;
     for (const row of stale) {
+      // A long wait for a line or a long conversation is not a lost call.
+      if (outgoingCalls.holds(row.callSid)) continue;
       const reason =
         'The carrier never reported what happened to this call, so whether the citizen was ' +
         'reached is unknown.';
@@ -469,7 +474,12 @@ export class CallbackDispatcherService implements OnModuleInit, OnModuleDestroy 
     // THE CLAIM. Only the caller whose count is 1 proceeds.
     const claimed = await prisma.callbackRequest.updateMany({
       where: { id, status: { in: ['PENDING', 'DUE'] } },
-      data: { status: 'IN_PROGRESS', lastAttemptAt: new Date() },
+      data: {
+        status: 'IN_PROGRESS',
+        lastAttemptAt: new Date(),
+        // Kept for the next attempt: unanswered, the officer's news used to be lost.
+        ...(opts.update?.trim() ? { updateNote: opts.update.trim() } : {}),
+      },
     });
     if (claimed.count !== 1) return 'skipped';
 

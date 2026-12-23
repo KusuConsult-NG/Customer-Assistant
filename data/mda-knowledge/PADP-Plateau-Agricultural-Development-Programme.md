@@ -30,7 +30,7 @@ Deliver agricultural extension advisory to smallholder farmers; train farmers on
 
 ## How to Reach It
 - **Office Location**: Dogon Dutse, Jos, Plateau State
-- **Phone**: +2348037042854
+- **Phone**: No phone number is published for this office. The Citizen Contact Centre can take the request and pass it on.
 - **Email**: padp@plateaustate.gov.ng
 - **Website**: https://plateaustate.gov.ng
 

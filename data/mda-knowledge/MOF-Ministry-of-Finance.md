@@ -39,7 +39,7 @@ Formulate and implement state fiscal policies, maintain internal financial contr
 
 ## How to Reach It
 - **Office Location**: Joseph Gomwalk State Secretariat, Jos, Plateau State
-- **Phone**: +2348032805371
+- **Phone**: No phone number is published for this office. The Citizen Contact Centre can take the request and pass it on.
 - **Email**: ag.ictliaison@plateaustate.gov.ng
 - **Website**: https://plateaustate.gov.ng
 

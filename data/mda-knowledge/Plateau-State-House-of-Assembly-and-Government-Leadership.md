@@ -57,6 +57,7 @@ Names below are confirmed by published sources dated 2025-2026 (checked 2026-11-
 - **Project Coordinator, Plateau State Sustainable Development Goals Project Support Unit (SDGs-PSU)**: Hon. Mrs. Nanbam Esther Danjuma-Lot (as of 2026)
 - **Managing Director (Jos Water Services Corporation), Plateau State Water Board (PSWB)**: Engr. Apollos Solomon Samchi (as of 2026)
 - **Auditor-General, Plateau State Audit Department (Office of the State Auditor General) (SAI)**: Mrs. Charity Elisha Davou, FCNA (as of 2026)
+- **Provost, College of Arts, Science and Technology, Kurgwi (CAST)**: Dr. Kitdanka Goteng (as of June 2026)
 
 ---
 

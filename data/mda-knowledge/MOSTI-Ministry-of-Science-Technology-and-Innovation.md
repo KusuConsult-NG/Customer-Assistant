@@ -39,7 +39,7 @@ Promote scientific research and technological innovations, support STEM educatio
 
 ## How to Reach It
 - **Office Location**: Joseph Gomwalk State Secretariat, Jos, Plateau State
-- **Phone**: +2348037042854
+- **Phone**: +2348035960069
 - **Email**: mosti@plateaustate.gov.ng
 - **Website**: https://plateaustate.gov.ng
 

@@ -41,19 +41,29 @@ export class CallbacksController {
   /** The queue, newest promise first, scoped to the caller's own agency. */
   @Get()
   async list(@Req() req: { user: AuthUser }, @Query('status') status?: string) {
-    const rows = await prisma.callbackRequest.findMany({
-      where: {
-        organizationId: req.user.organizationId,
-        ...(status ? { status: status as any } : {}),
-      },
-      orderBy: [{ status: 'asc' }, { dueAt: 'asc' }],
-      take: 200,
-      include: {
-        contact: { select: { id: true, fullName: true, phoneNumber: true } },
-        assignedUser: { select: { id: true, fullName: true } },
-        attemptLog: { orderBy: { createdAt: 'asc' }, take: 20 },
-      },
-    });
+    const include = {
+      contact: { select: { id: true, fullName: true, phoneNumber: true } },
+      assignedUser: { select: { id: true, fullName: true } },
+      attemptLog: { orderBy: { createdAt: 'asc' as const }, take: 20 },
+    };
+    const organizationId = req.user.organizationId;
+    // Every promise still owed, then the 200 finished most recently: one limit
+    // over both hid the newest callbacks behind the older ones.
+    const [owed, finished] = await Promise.all([
+      prisma.callbackRequest.findMany({
+        where: { organizationId, AND: [{ status: { in: ['PENDING', 'DUE', 'IN_PROGRESS'] } }, status ? { status: status as any } : {}] },
+        orderBy: [{ status: 'asc' }, { dueAt: 'asc' }],
+        take: 2_000,
+        include,
+      }),
+      prisma.callbackRequest.findMany({
+        where: { organizationId, AND: [{ status: { in: ['COMPLETED', 'FAILED', 'CANCELLED'] } }, status ? { status: status as any } : {}] },
+        orderBy: { updatedAt: 'desc' },
+        take: 200,
+        include,
+      }),
+    ]);
+    const rows = [...owed, ...finished];
 
     const now = Date.now();
     return rows.map((r) => {

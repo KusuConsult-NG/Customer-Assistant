@@ -35,14 +35,11 @@ import { test, expect, Page } from '@playwright/test';
  * actually behind it (respecting translucency), and applies the AA threshold
  * for that text's size and weight.
  *
- * Two things are deliberately not measured:
+ * One thing is deliberately not measured:
  *  - text over a CSS gradient, because `backgroundColor` is transparent there
  *    and compositing down to the page would report white-on-white for every
  *    white-on-brand-gradient button. Those pairs are asserted by role in
  *    apps/api/test/palette-contrast.spec.ts.
- *  - anything inside `[data-brand-preview]`, which renders the TENANT'S own
- *    chosen colours. They may pick an unreadable one; the preview shows it
- *    faithfully and the note under the picker states the measurement.
  */
 
 const API_URL = process.env.PLAYWRIGHT_API_URL || 'http://localhost:4000';
@@ -120,8 +117,6 @@ const MEASURE = () => {
 
   const out: any[] = [];
   for (const el of Array.from(document.querySelectorAll('body *'))) {
-    if (el.closest('[data-brand-preview]')) continue;
-
     const paintsOwnText = Array.from(el.childNodes).some(
       (n) => n.nodeType === 3 && (n.textContent || '').trim().length > 1
     );

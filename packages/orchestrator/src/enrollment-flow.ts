@@ -59,6 +59,13 @@ function canonicalLga(text: string): string | null {
   return resolveLga(text);
 }
 
+/** A year, a numeric date, or a month beside a day. "I may be 60" is not one. */
+const MONTH = '(?:jan|feb|mar|apr|may|jun|jul|aug|sept?|oct|nov|dec)[a-z]*';
+const DATE_OF_BIRTH = new RegExp(
+  `\\b(?:19|20)\\d{2}\\b|\\b\\d{1,2}[/.-]\\d{1,2}[/.-]\\d{2,4}\\b|\\b\\d{1,2}(?:st|nd|rd|th)?\\s+(?:of\\s+)?${MONTH}\\b|\\b${MONTH}\\s+\\d{1,2}\\b`,
+  'i'
+);
+
 export const ENROLLMENT_FLOW: FlowDefinition = {
   name: ENROLLMENT_FLOW_NAME,
   title: 'Service registration',
@@ -91,6 +98,9 @@ export const ENROLLMENT_FLOW: FlowDefinition = {
       prompt: (c, lang) => t(lang, 'enrol_age_ask', { name: firstNameOf(c.fullName, lang) }),
       accept: (text, _c, lang) => {
         const value = text.trim();
+        // A date first: "12/05/1980" was read as the age 12.
+        const saysAge = /\b\d{1,3}\s*(years?|yrs?)\b/i.test(value);
+        if (!saysAge && DATE_OF_BIRTH.test(value)) return { value };
         const asAge = value.match(/\b(\d{1,3})\b/);
         if (asAge) {
           const age = Number(asAge[1]);

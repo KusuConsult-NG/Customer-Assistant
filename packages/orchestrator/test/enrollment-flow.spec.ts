@@ -302,6 +302,16 @@ describe('the form in every language', () => {
   }
 });
 
+describe('age or date of birth', () => {
+  const age = F.slots.find((s) => s.name === 'ageOrDob')!;
+  it.each(['12/05/1980', '15 March 1985', '1980-05-12', '12/05/80', 'I was born on 3 May 1990'])('keeps %j as a date', (said) => {
+    expect(age.accept(said, {}, 'en')).toEqual({ value: said });
+  });
+  it.each([['34', '34 years'], ['I am 45 years old', '45 years'], ['I may be 60', '60 years']])('reads %j as an age', (said, value) => {
+    expect(age.accept(said, {}, 'en')).toEqual({ value });
+  });
+});
+
 describe('the ways a form must not trap someone', () => {
   it('abandons on "cancel", at any point', () => {
     const step = advanceFlow(F, play(GOOD_ANSWERS.slice(0, 3)).state, 'cancel', 'en');

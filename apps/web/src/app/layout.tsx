@@ -58,11 +58,12 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
   const router = useRouter();
   const [mounted, setMounted] = useState(false);
   const [theme, setTheme] = useState<'light' | 'dark'>('dark');
-  const [user, setUser] = useState<{ fullName?: string; email?: string; role?: string; organizationName?: string; isPlatformAdmin?: boolean; logoUrl?: string } | null>(null);
+  const [user, setUser] = useState<{ id?: string; fullName?: string; email?: string; role?: string; organizationName?: string; isPlatformAdmin?: boolean; logoUrl?: string } | null>(null);
   // Read from the stored session, not from `user.role` alone, so an older
   // session with no role recorded falls back to showing everything rather than
   // hiding the dashboard from somebody entitled to it.
   const role: Role | undefined = (user?.role as Role | undefined) ?? storedRole();
+  const [signedIn, setSignedIn] = useState(false);
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [notifications, setNotifications] = useState<any[]>([]);
   const [showNotifications, setShowNotifications] = useState(false);
@@ -118,8 +119,14 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
     socket.on('new_lead', () => push('lead', 'New lead captured'));
     socket.on('unauthorized', () => socket.disconnect());
 
-    return () => { socket.disconnect(); };
-  }, []);
+    return () => {
+      socket.disconnect();
+      // The next person to sign in here must not read this officer's messages.
+      setNotifications([]);
+    };
+    // On sign-in, not on mount: this layout is mounted by the sign-in page and
+    // not remounted after it, so an empty list left the bell without a socket.
+  }, [signedIn, user?.id]);
 
   useEffect(() => {
     setMounted(true);
@@ -139,6 +146,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
    */
   useEffect(() => {
     const readUser = () => {
+      setSignedIn(!!localStorage.getItem('ace_token'));
       try {
         const stored = localStorage.getItem('ace_user');
         setUser(stored ? JSON.parse(stored) : null);

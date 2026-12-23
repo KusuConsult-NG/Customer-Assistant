@@ -40,6 +40,22 @@ export const clearSession = () => {
  */
 let refreshInFlight: Promise<boolean> | null = null;
 
+/**
+ * Whether another tab has stored a session since `spent` was read.
+ *
+ * Refresh tokens are single-use, so when two tabs renew at once the second is
+ * refused. Its session is not over: the first tab's tokens are in storage, or
+ * will be as soon as that tab reads its answer, hence the second look.
+ */
+const renewedByAnotherTab = async (spent: string): Promise<boolean> => {
+  for (const wait of [0, 1000]) {
+    if (wait) await new Promise((done) => setTimeout(done, wait));
+    const now = localStorage.getItem("ace_refresh_token");
+    if (now && now !== spent && localStorage.getItem("ace_token")) return true;
+  }
+  return false;
+};
+
 export const refreshSession = async (): Promise<boolean> => {
   if (typeof window === "undefined") return false;
   if (refreshInFlight) return refreshInFlight;
@@ -54,7 +70,7 @@ export const refreshSession = async (): Promise<boolean> => {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ refreshToken }),
       });
-      if (!res.ok) return false;
+      if (!res.ok) return await renewedByAnotherTab(refreshToken);
 
       const data = await res.json();
       if (!data?.accessToken) return false;
@@ -80,20 +96,9 @@ const parseError = async (res: Response) => {
   return Array.isArray(message) ? message.join(" ") : message || `Request failed (${res.status})`;
 };
 
-const handleResponse = async (res: Response, retryFn?: () => Promise<Response>) => {
-  if (!res.ok) {
-    if (res.status === 401 && typeof window !== "undefined") {
-      const refreshed = await refreshSession();
-      if (refreshed && retryFn) {
-        const retryRes = await retryFn();
-        if (retryRes.ok) return retryRes.json();
-      }
-      clearSession();
-      window.location.replace("/login");
-    }
-    const msg = await parseError(res);
-    throw new Error(msg);
-  }
+/** The JSON body, or the server's own reason. Expired sessions are `apiFetch`'s job. */
+const handleResponse = async (res: Response) => {
+  if (!res.ok) throw new Error(await parseError(res));
   return res.json();
 };
 
@@ -128,8 +133,7 @@ const withCurrentToken = (init: RequestInit): RequestInit => {
  *
  * ── Why this exists at all ─────────────────────────────────────────────────
  *
- * `handleResponse` has refreshed a rejected token for some time, but only for
- * callers that went through the `api` client. Most dashboard pages did not:
+ * Most dashboard pages did not go through the `api` client:
  * they called the API with raw `fetch` and swallowed failures, so an expired
  * token produced a page with no data, no error and no redirect. The settings
  * form rendered every field blank — and offered to save that over the
@@ -145,8 +149,8 @@ const withCurrentToken = (init: RequestInit): RequestInit => {
  *   - any other status → returned untouched, so a 404 or a 400 still reaches
  *     the caller's own error handling rather than being treated as expiry
  *
- * Not for the signed-out pages (register, password reset, email verification,
- * the citizen's selfie link). They have no session to refresh, and bouncing a
+ * Not for the signed-out pages (sign-in and its two-step codes, register,
+ * password reset, email verification, the citizen's selfie link). They have no session to refresh, and bouncing a
  * citizen with a bad reset link to /login would be wrong.
  */
 /**
@@ -162,10 +166,22 @@ const withCurrentToken = (init: RequestInit): RequestInit => {
 let signedOut = false;
 
 export const apiFetch = async (input: string, init: RequestInit = {}): Promise<Response> => {
-  const send = () => fetch(input, withCurrentToken(init));
+  let sentWith: string | null = null;
+  const send = () => {
+    if (typeof window !== "undefined") sentWith = localStorage.getItem("ace_token");
+    return fetch(input, withCurrentToken(init));
+  };
 
   let res = await send();
   if (res.status !== 401 || typeof window === "undefined") return res;
+
+  // Refused, but the session was renewed while this request was on its way:
+  // use the new token. A second refresh would cancel the one just issued.
+  const current = localStorage.getItem("ace_token");
+  if (current && current !== sentWith) {
+    res = await send();
+    if (res.status !== 401) return res;
+  }
 
   // refreshSession() writes the new token to storage, which is where the
   // retry picks it up. Concurrent 401s share one in-flight refresh.
@@ -182,24 +198,14 @@ export const apiFetch = async (input: string, init: RequestInit = {}): Promise<R
   return res;
 };
 
-/**
- * Authenticated fetch that transparently refreshes an expired access token once
- * before giving up and redirecting to /login.
- */
-export const authFetch = async (path: string, init: RequestInit = {}) => {
-  const send = () => fetch(`${API_URL}${path}`, { ...init, headers: { ...getHeaders(), ...(init.headers || {}) } });
-
-  let res = await send();
-  if (res.status === 401 && typeof window !== "undefined") {
-    if (await refreshSession()) {
-      res = await send();
-    }
-  }
-  return handleResponse(res);
-};
+/** `apiFetch` by path, returning the parsed body. */
+export const authFetch = async (path: string, init: RequestInit = {}) =>
+  handleResponse(await apiFetch(`${API_URL}${path}`, init));
 
 export const api = {
   auth: {
+    // Sign-in steps use plain `fetch`: there is no session yet, so a 401 here is
+    // a wrong password or code with a reason to show, not an expired session.
     login: async (email?: string, password?: string) => {
       const res = await fetch(`${API_URL}/api/auth/login`, {
         method: "POST",
@@ -228,38 +234,38 @@ export const api = {
       return handleResponse(res);
     },
     mfaStatus: async () => {
-      const res = await fetch(`${API_URL}/api/auth/mfa/status`, { headers: getHeaders() });
+      const res = await apiFetch(`${API_URL}/api/auth/mfa/status`, { headers: getHeaders() });
       return handleResponse(res);
     },
     mfaSetup: async () => {
-      const res = await fetch(`${API_URL}/api/auth/mfa/setup`, { method: "POST", headers: getHeaders() });
+      const res = await apiFetch(`${API_URL}/api/auth/mfa/setup`, { method: "POST", headers: getHeaders() });
       return handleResponse(res);
     },
     mfaEnable: async (code: string) => {
-      const res = await fetch(`${API_URL}/api/auth/mfa/enable`, { method: "POST", headers: getHeaders(), body: JSON.stringify({ code }) });
+      const res = await apiFetch(`${API_URL}/api/auth/mfa/enable`, { method: "POST", headers: getHeaders(), body: JSON.stringify({ code }) });
       return handleResponse(res);
     },
     mfaDisable: async (code: string) => {
-      const res = await fetch(`${API_URL}/api/auth/mfa/disable`, { method: "POST", headers: getHeaders(), body: JSON.stringify({ code }) });
+      const res = await apiFetch(`${API_URL}/api/auth/mfa/disable`, { method: "POST", headers: getHeaders(), body: JSON.stringify({ code }) });
       return handleResponse(res);
     },
   },
 
   crm: {
     getContacts: async () => {
-      const res = await fetch(`${API_URL}/api/crm/contacts`, { headers: getHeaders() });
+      const res = await apiFetch(`${API_URL}/api/crm/contacts`, { headers: getHeaders() });
       return handleResponse(res);
     },
     getLeads: async () => {
-      const res = await fetch(`${API_URL}/api/crm/leads`, { headers: getHeaders() });
+      const res = await apiFetch(`${API_URL}/api/crm/leads`, { headers: getHeaders() });
       return handleResponse(res);
     },
     getDeals: async () => {
-      const res = await fetch(`${API_URL}/api/crm/deals`, { headers: getHeaders() });
+      const res = await apiFetch(`${API_URL}/api/crm/deals`, { headers: getHeaders() });
       return handleResponse(res);
     },
     addContact: async (data: any) => {
-      const res = await fetch(`${API_URL}/api/crm/contacts`, {
+      const res = await apiFetch(`${API_URL}/api/crm/contacts`, {
         method: "POST",
         headers: getHeaders(),
         body: JSON.stringify(data),
@@ -273,11 +279,11 @@ export const api = {
 
   knowledge: {
     getDocuments: async () => {
-      const res = await fetch(`${API_URL}/api/knowledge/documents`, { headers: getHeaders() });
+      const res = await apiFetch(`${API_URL}/api/knowledge/documents`, { headers: getHeaders() });
       return handleResponse(res);
     },
     uploadDocument: async (data: any) => {
-      const res = await fetch(`${API_URL}/api/knowledge/documents`, {
+      const res = await apiFetch(`${API_URL}/api/knowledge/documents`, {
         method: "POST",
         headers: getHeaders(),
         body: JSON.stringify(data),
@@ -285,7 +291,7 @@ export const api = {
       return handleResponse(res);
     },
     search: async (q: string) => {
-      const res = await fetch(`${API_URL}/api/knowledge/search?q=${encodeURIComponent(q)}`, {
+      const res = await apiFetch(`${API_URL}/api/knowledge/search?q=${encodeURIComponent(q)}`, {
         headers: getHeaders(),
       });
       return handleResponse(res);
@@ -300,15 +306,15 @@ export const api = {
    */
   platform: {
     getOverview: async () => {
-      const res = await fetch(`${API_URL}/api/platform/overview`, { headers: getHeaders() });
+      const res = await apiFetch(`${API_URL}/api/platform/overview`, { headers: getHeaders() });
       return handleResponse(res);
     },
     listAgencies: async () => {
-      const res = await fetch(`${API_URL}/api/platform/agencies`, { headers: getHeaders() });
+      const res = await apiFetch(`${API_URL}/api/platform/agencies`, { headers: getHeaders() });
       return handleResponse(res);
     },
     getAgency: async (id: string) => {
-      const res = await fetch(`${API_URL}/api/platform/agencies/${id}`, { headers: getHeaders() });
+      const res = await apiFetch(`${API_URL}/api/platform/agencies/${id}`, { headers: getHeaders() });
       return handleResponse(res);
     },
     createAgency: async (body: {
@@ -318,7 +324,7 @@ export const api = {
       ownerFullName: string;
       phone?: string;
     }) => {
-      const res = await fetch(`${API_URL}/api/platform/agencies`, {
+      const res = await apiFetch(`${API_URL}/api/platform/agencies`, {
         method: "POST",
         headers: getHeaders(),
         body: JSON.stringify(body),
@@ -326,7 +332,7 @@ export const api = {
       return handleResponse(res);
     },
     suspendAgency: async (id: string, reason: string) => {
-      const res = await fetch(`${API_URL}/api/platform/agencies/${id}/suspend`, {
+      const res = await apiFetch(`${API_URL}/api/platform/agencies/${id}/suspend`, {
         method: "POST",
         headers: getHeaders(),
         body: JSON.stringify({ reason }),
@@ -334,7 +340,7 @@ export const api = {
       return handleResponse(res);
     },
     reinstateAgency: async (id: string) => {
-      const res = await fetch(`${API_URL}/api/platform/agencies/${id}/reinstate`, {
+      const res = await apiFetch(`${API_URL}/api/platform/agencies/${id}/reinstate`, {
         method: "POST",
         headers: getHeaders(),
       });
@@ -344,7 +350,7 @@ export const api = {
       const q = new URLSearchParams();
       if (params.organizationId) q.set("organizationId", params.organizationId);
       if (params.limit) q.set("limit", String(params.limit));
-      const res = await fetch(`${API_URL}/api/platform/audit?${q.toString()}`, { headers: getHeaders() });
+      const res = await apiFetch(`${API_URL}/api/platform/audit?${q.toString()}`, { headers: getHeaders() });
       return handleResponse(res);
     },
   },
@@ -362,159 +368,165 @@ export const api = {
       if (q.lga) p.set('lga', q.lga);
       if (q.overdue) p.set('overdue', 'true');
       if (q.mine) p.set('mine', 'true');
-      const res = await fetch(`${API_URL}/api/cases?${p}`, { headers: getHeaders() });
+      const res = await apiFetch(`${API_URL}/api/cases?${p}`, { headers: getHeaders() });
       return handleResponse(res);
     },
     summary: async () => {
-      const res = await fetch(`${API_URL}/api/cases/summary`, { headers: getHeaders() });
+      const res = await apiFetch(`${API_URL}/api/cases/summary`, { headers: getHeaders() });
       return handleResponse(res);
     },
     get: async (id: string) => {
-      const res = await fetch(`${API_URL}/api/cases/${id}`, { headers: getHeaders() });
+      const res = await apiFetch(`${API_URL}/api/cases/${id}`, { headers: getHeaders() });
       return handleResponse(res);
     },
     moveStage: async (id: string, body: { stage: string; outcome?: string; note?: string }) => {
-      const res = await fetch(`${API_URL}/api/cases/${id}/stage`, { method: "POST", headers: getHeaders(), body: JSON.stringify(body) });
+      const res = await apiFetch(`${API_URL}/api/cases/${id}/stage`, { method: "POST", headers: getHeaders(), body: JSON.stringify(body) });
       return handleResponse(res);
     },
     assign: async (id: string, userId: string | null) => {
-      const res = await fetch(`${API_URL}/api/cases/${id}/assign`, { method: "POST", headers: getHeaders(), body: JSON.stringify({ userId }) });
+      const res = await apiFetch(`${API_URL}/api/cases/${id}/assign`, { method: "POST", headers: getHeaders(), body: JSON.stringify({ userId }) });
       return handleResponse(res);
     },
     classify: async (id: string, body: { category?: string; lga?: string; ward?: string; community?: string; responsibleMda?: string; summary?: string; dueAt?: string; priority?: string; isSensitive?: boolean }) => {
-      const res = await fetch(`${API_URL}/api/cases/${id}/classify`, { method: "POST", headers: getHeaders(), body: JSON.stringify(body) });
+      const res = await apiFetch(`${API_URL}/api/cases/${id}/classify`, { method: "POST", headers: getHeaders(), body: JSON.stringify(body) });
       return handleResponse(res);
     },
     addNote: async (id: string, body: string) => {
-      const res = await fetch(`${API_URL}/api/cases/${id}/notes`, { method: "POST", headers: getHeaders(), body: JSON.stringify({ body }) });
+      const res = await apiFetch(`${API_URL}/api/cases/${id}/notes`, { method: "POST", headers: getHeaders(), body: JSON.stringify({ body }) });
       return handleResponse(res);
     },
     refer: async (id: string, body: { mdaName: string; liaisonName?: string; liaisonContact?: string; liaisonUserId?: string; note?: string; dueAt?: string }) => {
-      const res = await fetch(`${API_URL}/api/cases/${id}/refer`, { method: "POST", headers: getHeaders(), body: JSON.stringify(body) });
+      const res = await apiFetch(`${API_URL}/api/cases/${id}/refer`, { method: "POST", headers: getHeaders(), body: JSON.stringify(body) });
       return handleResponse(res);
     },
     respondToReferral: async (referralId: string, body: { status: string; response?: string }) => {
-      const res = await fetch(`${API_URL}/api/cases/referrals/${referralId}/respond`, { method: "POST", headers: getHeaders(), body: JSON.stringify(body) });
+      const res = await apiFetch(`${API_URL}/api/cases/referrals/${referralId}/respond`, { method: "POST", headers: getHeaders(), body: JSON.stringify(body) });
       return handleResponse(res);
     },
     citizenNotified: async (id: string, body: { channel: string; note?: string }) => {
-      const res = await fetch(`${API_URL}/api/cases/${id}/citizen-notified`, { method: "POST", headers: getHeaders(), body: JSON.stringify(body) });
+      const res = await apiFetch(`${API_URL}/api/cases/${id}/citizen-notified`, { method: "POST", headers: getHeaders(), body: JSON.stringify(body) });
       return handleResponse(res);
     },
   },
   budget: {
     documents: async () => {
-      const res = await fetch(`${API_URL}/api/budget/documents`, { headers: getHeaders() });
+      const res = await apiFetch(`${API_URL}/api/budget/documents`, { headers: getHeaders() });
       return handleResponse(res);
     },
     createDocument: async (body: {
       title: string; documentType: string; fiscalYear: number; sourceUrl?: string;
       reportingPeriod?: string; declaredTotal?: string; notes?: string;
     }) => {
-      const res = await fetch(`${API_URL}/api/budget/documents`, {
+      const res = await apiFetch(`${API_URL}/api/budget/documents`, {
         method: "POST", headers: getHeaders(), body: JSON.stringify(body),
       });
       return handleResponse(res);
     },
     importLines: async (id: string, csv: string) => {
-      const res = await fetch(`${API_URL}/api/budget/documents/${id}/lines`, {
+      const res = await apiFetch(`${API_URL}/api/budget/documents/${id}/lines`, {
         method: "POST", headers: getHeaders(), body: JSON.stringify({ csv }),
       });
       return handleResponse(res);
     },
     validation: async (id: string) => {
-      const res = await fetch(`${API_URL}/api/budget/documents/${id}/validation`, { headers: getHeaders() });
+      const res = await apiFetch(`${API_URL}/api/budget/documents/${id}/validation`, { headers: getHeaders() });
       return handleResponse(res);
     },
     approve: async (id: string) => {
-      const res = await fetch(`${API_URL}/api/budget/documents/${id}/approve`, { method: "POST", headers: getHeaders() });
+      const res = await apiFetch(`${API_URL}/api/budget/documents/${id}/approve`, { method: "POST", headers: getHeaders() });
       return handleResponse(res);
     },
     withdraw: async (id: string, reason: string) => {
-      const res = await fetch(`${API_URL}/api/budget/documents/${id}/withdraw`, {
+      const res = await apiFetch(`${API_URL}/api/budget/documents/${id}/withdraw`, {
         method: "POST", headers: getHeaders(), body: JSON.stringify({ reason }),
       });
       return handleResponse(res);
     },
     facets: async () => {
-      const res = await fetch(`${API_URL}/api/budget/facets`, { headers: getHeaders() });
+      const res = await apiFetch(`${API_URL}/api/budget/facets`, { headers: getHeaders() });
       return handleResponse(res);
     },
     query: async (q: { year: number; stage: string; mda?: string; sector?: string }) => {
       const params = new URLSearchParams({ year: String(q.year), stage: q.stage });
       if (q.mda) params.set('mda', q.mda);
       if (q.sector) params.set('sector', q.sector);
-      const res = await fetch(`${API_URL}/api/budget/query?${params}`, { headers: getHeaders() });
+      const res = await apiFetch(`${API_URL}/api/budget/query?${params}`, { headers: getHeaders() });
       return handleResponse(res);
     },
     projects: async () => {
-      const res = await fetch(`${API_URL}/api/budget/projects`, { headers: getHeaders() });
+      const res = await apiFetch(`${API_URL}/api/budget/projects`, { headers: getHeaders() });
       return handleResponse(res);
     },
     importProjects: async (csv: string) => {
-      const res = await fetch(`${API_URL}/api/budget/projects/import`, {
+      const res = await apiFetch(`${API_URL}/api/budget/projects/import`, {
         method: "POST", headers: getHeaders(), body: JSON.stringify({ csv }),
       });
       return handleResponse(res);
     },
     approveProject: async (id: string) => {
-      const res = await fetch(`${API_URL}/api/budget/projects/${id}/approve`, { method: "POST", headers: getHeaders() });
+      const res = await apiFetch(`${API_URL}/api/budget/projects/${id}/approve`, { method: "POST", headers: getHeaders() });
+      return handleResponse(res);
+    },
+    withdrawProject: async (id: string, reason: string) => {
+      const res = await apiFetch(`${API_URL}/api/budget/projects/${id}/withdraw`, {
+        method: "POST", headers: getHeaders(), body: JSON.stringify({ reason }),
+      });
       return handleResponse(res);
     },
     observations: async () => {
-      const res = await fetch(`${API_URL}/api/budget/observations`, { headers: getHeaders() });
+      const res = await apiFetch(`${API_URL}/api/budget/observations`, { headers: getHeaders() });
       return handleResponse(res);
     },
     markReferred: async (id: string) => {
-      const res = await fetch(`${API_URL}/api/budget/observations/${id}/referred`, { method: "POST", headers: getHeaders() });
+      const res = await apiFetch(`${API_URL}/api/budget/observations/${id}/referred`, { method: "POST", headers: getHeaders() });
       return handleResponse(res);
     },
   },
   catalogue: {
     lgas: async () => {
-      const res = await fetch(`${API_URL}/api/catalogue/lgas`, { headers: getHeaders() });
+      const res = await apiFetch(`${API_URL}/api/catalogue/lgas`, { headers: getHeaders() });
       return handleResponse(res);
     },
     listServices: async () => {
-      const res = await fetch(`${API_URL}/api/catalogue/services`, { headers: getHeaders() });
+      const res = await apiFetch(`${API_URL}/api/catalogue/services`, { headers: getHeaders() });
       return handleResponse(res);
     },
     createService: async (body: Record<string, unknown>) => {
-      const res = await fetch(`${API_URL}/api/catalogue/services`, {
+      const res = await apiFetch(`${API_URL}/api/catalogue/services`, {
         method: "POST", headers: getHeaders(), body: JSON.stringify(body),
       });
       return handleResponse(res);
     },
     updateService: async (id: string, body: Record<string, unknown>) => {
-      const res = await fetch(`${API_URL}/api/catalogue/services/${id}`, {
+      const res = await apiFetch(`${API_URL}/api/catalogue/services/${id}`, {
         method: "PATCH", headers: getHeaders(), body: JSON.stringify(body),
       });
       return handleResponse(res);
     },
     deleteService: async (id: string) => {
-      const res = await fetch(`${API_URL}/api/catalogue/services/${id}`, {
+      const res = await apiFetch(`${API_URL}/api/catalogue/services/${id}`, {
         method: "DELETE", headers: getHeaders(),
       });
       return handleResponse(res);
     },
     listLocations: async () => {
-      const res = await fetch(`${API_URL}/api/catalogue/locations`, { headers: getHeaders() });
+      const res = await apiFetch(`${API_URL}/api/catalogue/locations`, { headers: getHeaders() });
       return handleResponse(res);
     },
     createLocation: async (body: Record<string, unknown>) => {
-      const res = await fetch(`${API_URL}/api/catalogue/locations`, {
+      const res = await apiFetch(`${API_URL}/api/catalogue/locations`, {
         method: "POST", headers: getHeaders(), body: JSON.stringify(body),
       });
       return handleResponse(res);
     },
     updateLocation: async (id: string, body: Record<string, unknown>) => {
-      const res = await fetch(`${API_URL}/api/catalogue/locations/${id}`, {
+      const res = await apiFetch(`${API_URL}/api/catalogue/locations/${id}`, {
         method: "PATCH", headers: getHeaders(), body: JSON.stringify(body),
       });
       return handleResponse(res);
     },
     deleteLocation: async (id: string) => {
-      const res = await fetch(`${API_URL}/api/catalogue/locations/${id}`, {
+      const res = await apiFetch(`${API_URL}/api/catalogue/locations/${id}`, {
         method: "DELETE", headers: getHeaders(),
       });
       return handleResponse(res);
@@ -523,7 +535,7 @@ export const api = {
 
   telephony: {
     getCallLogs: async () => {
-      const res = await fetch(`${API_URL}/api/telephony/calls`, { headers: getHeaders() });
+      const res = await apiFetch(`${API_URL}/api/telephony/calls`, { headers: getHeaders() });
       return handleResponse(res);
     },
   },
@@ -546,11 +558,11 @@ export const api = {
       const q = new URLSearchParams();
       if (params.action) q.set("action", params.action);
       if (params.limit) q.set("limit", String(params.limit));
-      const res = await fetch(`${API_URL}/api/organizations/audit?${q.toString()}`, { headers: getHeaders() });
+      const res = await apiFetch(`${API_URL}/api/organizations/audit?${q.toString()}`, { headers: getHeaders() });
       return handleResponse(res);
     },
     addTeamMember: async (data: any) => {
-      const res = await fetch(`${API_URL}/api/organizations/members`, {
+      const res = await apiFetch(`${API_URL}/api/organizations/members`, {
         method: "POST",
         headers: getHeaders(),
         body: JSON.stringify(data),
@@ -558,11 +570,11 @@ export const api = {
       return handleResponse(res);
     },
     getTeamMembers: async () => {
-      const res = await fetch(`${API_URL}/api/organizations/members`, { headers: getHeaders() });
+      const res = await apiFetch(`${API_URL}/api/organizations/members`, { headers: getHeaders() });
       return handleResponse(res);
     },
     updateMemberRole: async (userId: string, role: string) => {
-      const res = await fetch(`${API_URL}/api/organizations/members/${userId}/role`, {
+      const res = await apiFetch(`${API_URL}/api/organizations/members/${userId}/role`, {
         method: "PATCH",
         headers: getHeaders(),
         body: JSON.stringify({ role }),
@@ -570,7 +582,7 @@ export const api = {
       return handleResponse(res);
     },
     setMemberMda: async (userId: string, mdaName: string | null) => {
-      const res = await fetch(`${API_URL}/api/organizations/members/${userId}/mda`, {
+      const res = await apiFetch(`${API_URL}/api/organizations/members/${userId}/mda`, {
         method: "PATCH",
         headers: getHeaders(),
         body: JSON.stringify({ mdaName }),
@@ -578,7 +590,7 @@ export const api = {
       return handleResponse(res);
     },
     updateMemberStatus: async (userId: string, isActive: boolean) => {
-      const res = await fetch(`${API_URL}/api/organizations/members/${userId}/status`, {
+      const res = await apiFetch(`${API_URL}/api/organizations/members/${userId}/status`, {
         method: "PATCH",
         headers: getHeaders(),
         body: JSON.stringify({ isActive }),
@@ -586,14 +598,14 @@ export const api = {
       return handleResponse(res);
     },
     removeTeamMember: async (userId: string) => {
-      const res = await fetch(`${API_URL}/api/organizations/members/${userId}`, {
+      const res = await apiFetch(`${API_URL}/api/organizations/members/${userId}`, {
         method: "DELETE",
         headers: getHeaders(),
       });
       return handleResponse(res);
     },
     getPermissionsMatrix: async () => {
-      const res = await fetch(`${API_URL}/api/organizations/roles/permissions`, { headers: getHeaders() });
+      const res = await apiFetch(`${API_URL}/api/organizations/roles/permissions`, { headers: getHeaders() });
       return handleResponse(res);
     },
   },
@@ -614,7 +626,7 @@ export const api = {
      * returns a credential — there is no read-back endpoint at all, by design.
      */
     getCredentials: async () => {
-      const res = await fetch(`${API_URL}/api/agent-provisioning/credentials`, { headers: getHeaders() });
+      const res = await apiFetch(`${API_URL}/api/agent-provisioning/credentials`, { headers: getHeaders() });
       return handleResponse(res);
     },
     /**
@@ -624,7 +636,7 @@ export const api = {
      * immediately that the other is still missing.
      */
     setCredentials: async (data: { apiKey?: string; webhookSecret?: string }) => {
-      const res = await fetch(`${API_URL}/api/agent-provisioning/credentials`, {
+      const res = await apiFetch(`${API_URL}/api/agent-provisioning/credentials`, {
         method: 'POST',
         headers: getHeaders(),
         body: JSON.stringify(data),
@@ -639,7 +651,7 @@ export const api = {
      * confirmation, and reports what it restored and what still needs doing.
      */
     recreate: async () => {
-      const res = await fetch(`${API_URL}/api/agent-provisioning/recreate`, {
+      const res = await apiFetch(`${API_URL}/api/agent-provisioning/recreate`, {
         method: 'POST',
         headers: getHeaders(),
         body: JSON.stringify({ confirmReplacesAgent: true }),
@@ -648,12 +660,12 @@ export const api = {
     },
     /** Read-only comparison of the remote agent against this repo. Writes nothing. */
     getStatus: async () => {
-      const res = await fetch(`${API_URL}/api/agent-provisioning/status`, { headers: getHeaders() });
+      const res = await apiFetch(`${API_URL}/api/agent-provisioning/status`, { headers: getHeaders() });
       return handleResponse(res);
     },
     /** How the agent's calls ended over the last day, by ElevenLabs' recorded reason. Counts only. */
     getCallHealth: async () => {
-      const res = await fetch(`${API_URL}/api/agent-provisioning/call-health`, { headers: getHeaders() });
+      const res = await apiFetch(`${API_URL}/api/agent-provisioning/call-health`, { headers: getHeaders() });
       return handleResponse(res);
     },
 
@@ -663,7 +675,7 @@ export const api = {
      * minted it, and is unrecoverable afterwards.
      */
     create: async () => {
-      const res = await fetch(`${API_URL}/api/agent-provisioning/create`, {
+      const res = await apiFetch(`${API_URL}/api/agent-provisioning/create`, {
         method: 'POST',
         headers: getHeaders(),
       });
@@ -675,7 +687,7 @@ export const api = {
      * Idempotent, and resumable: each tool id is persisted as it is created.
      */
     sync: async () => {
-      const res = await fetch(`${API_URL}/api/agent-provisioning/sync`, {
+      const res = await apiFetch(`${API_URL}/api/agent-provisioning/sync`, {
         method: 'POST',
         headers: getHeaders(),
       });
@@ -689,7 +701,7 @@ export const api = {
      * and the live copy is a workspace secret, so nothing can show it again.
      */
     rotateKey: async () => {
-      const res = await fetch(`${API_URL}/api/agent-provisioning/rotate-key`, {
+      const res = await apiFetch(`${API_URL}/api/agent-provisioning/rotate-key`, {
         method: 'POST',
         headers: getHeaders(),
       });
@@ -697,7 +709,7 @@ export const api = {
     },
 
     listNumbers: async () => {
-      const res = await fetch(`${API_URL}/api/agent-provisioning/numbers`, { headers: getHeaders() });
+      const res = await apiFetch(`${API_URL}/api/agent-provisioning/numbers`, { headers: getHeaders() });
       return handleResponse(res);
     },
 
@@ -709,7 +721,7 @@ export const api = {
      * turn a deliberate decision back into a side effect of a button.
      */
     importNumber: async (data: { confirmVoiceCutover: boolean; enableSms?: boolean; label?: string }) => {
-      const res = await fetch(`${API_URL}/api/agent-provisioning/numbers/import`, {
+      const res = await apiFetch(`${API_URL}/api/agent-provisioning/numbers/import`, {
         method: 'POST',
         headers: getHeaders(),
         body: JSON.stringify(data),
@@ -728,7 +740,7 @@ export const api = {
      * in the gate.
      */
     importSipTrunk: async (data: { confirmVoiceCutover: boolean; label?: string }) => {
-      const res = await fetch(`${API_URL}/api/agent-provisioning/numbers/import-sip`, {
+      const res = await apiFetch(`${API_URL}/api/agent-provisioning/numbers/import-sip`, {
         method: 'POST',
         headers: getHeaders(),
         body: JSON.stringify(data),
@@ -738,7 +750,7 @@ export const api = {
 
     /** Give the number back. Returns a note naming what is left to do in Twilio. */
     releaseNumber: async () => {
-      const res = await fetch(`${API_URL}/api/agent-provisioning/numbers/release`, {
+      const res = await apiFetch(`${API_URL}/api/agent-provisioning/numbers/release`, {
         method: 'POST',
         headers: getHeaders(),
       });
@@ -746,7 +758,7 @@ export const api = {
     },
 
     listWhatsApp: async () => {
-      const res = await fetch(`${API_URL}/api/agent-provisioning/whatsapp`, { headers: getHeaders() });
+      const res = await apiFetch(`${API_URL}/api/agent-provisioning/whatsapp`, { headers: getHeaders() });
       return handleResponse(res);
     },
 
@@ -756,7 +768,7 @@ export const api = {
      * so there is no endpoint for it and this does not pretend otherwise.
      */
     attachWhatsApp: async (phoneNumberId: string) => {
-      const res = await fetch(`${API_URL}/api/agent-provisioning/whatsapp/attach`, {
+      const res = await apiFetch(`${API_URL}/api/agent-provisioning/whatsapp/attach`, {
         method: 'POST',
         headers: getHeaders(),
         body: JSON.stringify({ phoneNumberId }),
@@ -765,7 +777,7 @@ export const api = {
     },
 
     detachWhatsApp: async () => {
-      const res = await fetch(`${API_URL}/api/agent-provisioning/whatsapp/detach`, {
+      const res = await apiFetch(`${API_URL}/api/agent-provisioning/whatsapp/detach`, {
         method: 'POST',
         headers: getHeaders(),
       });
@@ -780,7 +792,7 @@ export const api = {
      * and that flag is passed through from the screen rather than assumed.
      */
     pauseWhatsApp: async (data: { paused: boolean; confirmAffectsEveryConversation?: boolean }) => {
-      const res = await fetch(`${API_URL}/api/agent-provisioning/whatsapp/pause`, {
+      const res = await apiFetch(`${API_URL}/api/agent-provisioning/whatsapp/pause`, {
         method: 'POST',
         headers: getHeaders(),
         body: JSON.stringify(data),

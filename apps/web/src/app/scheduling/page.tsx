@@ -3,17 +3,14 @@
 import React, { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { api, API_URL, apiFetch } from '@/lib/api';
+import { addDays, dayLabel, formatLagos, fromLagosInput, lagosDay, lagosHour, mondayOf, toLagosInput } from '@/lib/lagos-time';
 import { RoleNotice } from '@/components/RoleNotice';
 import {
   Calendar as CalendarIcon,
   Utensils,
-  CheckCircle2,
-  XCircle,
   Clock,
   AlertCircle,
-  RefreshCcw,
   Banknote,
-  Check,
   Plus,
   LayoutGrid,
   List,
@@ -68,6 +65,7 @@ interface Booking {
   endTime?: string;
   staffName?: string | null;
   notes?: string | null;
+  createdAt?: string;
   status: ScheduleStatus;
 }
 
@@ -79,19 +77,15 @@ interface Reservation {
   reservationTime: string;
   tableOrRoomNumber?: string | null;
   specialRequests?: string | null;
+  createdAt?: string;
   status: ScheduleStatus;
 }
 
+/** What the citizen quotes; a booking made before references shows the AP- form it was given. */
+const bookingRef = (b: Booking) => b.reference || `AP-${b.id.replace(/-/g, '').slice(0, 8).toUpperCase()}`;
+
 /** A booking or reservation is over once it is cancelled or completed. */
 const isOpen = (status: string) => status !== 'CANCELLED' && status !== 'COMPLETED';
-
-/** `datetime-local` wants local time with no zone; the API wants ISO. */
-const toLocalInput = (iso: string) => {
-  const d = new Date(iso);
-  if (isNaN(d.getTime())) return '';
-  const pad = (n: number) => String(n).padStart(2, '0');
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
-};
 
 interface RefundRequest {
   id: string;
@@ -102,10 +96,14 @@ interface RefundRequest {
   createdAt: string;
 }
 
+const weekButtonCls = 'whitespace-nowrap px-3 py-1.5 rounded-lg text-xs font-semibold bg-slate-100 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700';
+
 export default function SchedulingPage() {
   const router = useRouter();
   const [activeTab, setActiveTab] = useState<'bookings' | 'reservations' | 'refunds'>('bookings');
   const [viewMode, setViewMode] = useState<'table' | 'calendar'>('table');
+  // The Monday of the week the calendar shows.
+  const [weekStart, setWeekStart] = useState(() => mondayOf(lagosDay(Date.now())));
   
   const [bookings, setBookings] = useState<Booking[]>([]);
   const [reservations, setReservations] = useState<Reservation[]>([]);
@@ -120,6 +118,7 @@ export default function SchedulingPage() {
 
   // Contacts, for the picker. A booking belongs to a contact id, not a name.
   const [contacts, setContacts] = useState<Contact[]>([]);
+  const [contactTotal, setContactTotal] = useState(0);
 
   // Create booking state
   const [bookingContactId, setBookingContactId] = useState('');
@@ -205,7 +204,7 @@ export default function SchedulingPage() {
   const loadList = async <T,>(
     label: string,
     url: string,
-    set: (rows: T[]) => void
+    set: (rows: T[], total: number) => void
   ): Promise<void> => {
     const token = getToken();
     if (!token) return;
@@ -219,7 +218,9 @@ export default function SchedulingPage() {
         );
         return;
       }
-      set(toArray(await res.json()));
+      const body = await res.json();
+      const rows = toArray(body);
+      set(rows, body?.total ?? rows.length);
     } catch {
       setLoadError(`Could not reach the server to load ${label}. What is shown below may be incomplete.`);
     }
@@ -246,7 +247,7 @@ export default function SchedulingPage() {
     }
   };
 
-  const fetchContacts = () => loadList<Contact>('the citizen list', `${API_URL}/api/crm/contacts?limit=200`, setContacts);
+  const fetchContacts = () => loadList<Contact>('the citizen list', `${API_URL}/api/crm/contacts?limit=200`, (rows, total) => { setContacts(rows); setContactTotal(total); });
 
   useEffect(() => {
     const loadAllData = async () => {
@@ -306,7 +307,7 @@ export default function SchedulingPage() {
         body: JSON.stringify({
           contactId: bookingContactId,
           serviceName: bookingService,
-          startTime: bookingTime ? new Date(bookingTime).toISOString() : '',
+          startTime: bookingTime ? fromLagosInput(bookingTime) : '',
           ...(bookingStaff.trim() ? { staffName: bookingStaff.trim() } : {}),
         }),
       },
@@ -329,7 +330,7 @@ export default function SchedulingPage() {
         body: JSON.stringify({
           contactId: resContactId,
           partySize: parseInt(resPartySize, 10) || 1,
-          reservationTime: resTime ? new Date(resTime).toISOString() : '',
+          reservationTime: resTime ? fromLagosInput(resTime) : '',
           ...(resTable.trim() ? { tableOrRoomNumber: resTable.trim() } : {}),
           ...(resNotes.trim() ? { specialRequests: resNotes.trim() } : {}),
         }),
@@ -392,7 +393,7 @@ export default function SchedulingPage() {
       setActionError('Pick the new date and time first.');
       return;
     }
-    const iso = new Date(newTime).toISOString();
+    const iso = fromLagosInput(newTime);
     const ok = await send(
       'Reschedule',
       `${API_URL}/api/scheduling/${kind === 'booking' ? 'bookings' : 'reservations'}/${id}/reschedule`,
@@ -405,7 +406,7 @@ export default function SchedulingPage() {
       kind === 'booking' ? fetchBookings : fetchReservations
     );
     if (ok) {
-      showToast(`${name} moved to ${new Date(iso).toLocaleString()}.`);
+      showToast(`${name} moved to ${formatLagos(iso)}.`);
       setRescheduleFor(null); setNewTime('');
       setSelectedBooking(null); setSelectedReservation(null);
     }
@@ -444,7 +445,18 @@ export default function SchedulingPage() {
     }
   };
 
-  const daysOfWeek = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+  const weekDays = Array.from({ length: 7 }, (_, i) => addDays(weekStart, i));
+  // What the calendar shows: this week's, by Lagos date. A cancelled one has given
+  // its slot back, so it is left to the table.
+  const inWeek = <T extends { status: string }>(items: T[], timeOf: (item: T) => string) =>
+    items.filter(i => i.status !== 'CANCELLED' && weekDays.includes(lagosDay(timeOf(i))));
+  const weekBookings = inWeek(bookings, b => b.startTime);
+  const weekReservations = inWeek(reservations, r => r.reservationTime);
+  // Working hours, stretched to reach anything booked outside them.
+  const hoursUsed = [8, 18, ...weekBookings.map(b => lagosHour(b.startTime)), ...weekReservations.map(r => lagosHour(r.reservationTime))];
+  const firstHour = Math.min(...hoursUsed);
+  const calendarHours = Array.from({ length: Math.max(...hoursUsed) - firstHour + 1 }, (_, i) => firstHour + i);
+  const hourLabel = (h: number) => `${h % 12 || 12}:00 ${h < 12 ? 'AM' : 'PM'}`;
 
   return (
     <div className="max-w-7xl mx-auto space-y-6 pb-12">
@@ -464,7 +476,7 @@ export default function SchedulingPage() {
           <h1 className="text-2xl font-bold text-slate-900 dark:text-white flex items-center gap-2">
             <CalendarIcon className="w-6 h-6 text-brand-700 dark:text-brand-300" /> Appointments &amp; Reservations
           </h1>
-          <p className="text-slate-600 dark:text-slate-400 text-sm mt-1">Schedule citizen appointments and reservations, and inspect the AI booking audit trail.</p>
+          <p className="text-slate-600 dark:text-slate-400 text-sm mt-1">Schedule citizen appointments and reservations. Times are West Africa Time.</p>
         </div>
         {activeTab !== 'refunds' && (
           <button
@@ -551,9 +563,9 @@ export default function SchedulingPage() {
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-200 dark:border-slate-800 pb-4">
             <div>
               <h3 className="font-bold text-slate-900 dark:text-white text-base flex items-center gap-2">
-                <Clock className="w-4 h-4 text-blue-700 dark:text-blue-400" /> Interactive Weekly Schedule Matrix
+                <Clock className="w-4 h-4 text-blue-700 dark:text-blue-400" /> Weekly calendar
               </h3>
-              <p className="text-xs text-slate-600 dark:text-slate-400 mt-0.5">Showing operating slots (08:00 - 18:00 WAT). Click any booked slot to audit or open slot to book.</p>
+              <p className="text-xs text-slate-600 dark:text-slate-400 mt-0.5">One week at a time, in West Africa Time. Click a booking to open it, or an open slot to book. Cancelled ones are only in the table.</p>
             </div>
             <div className="flex items-center gap-2">
               <span className="flex items-center gap-1.5 text-xs text-slate-600 dark:text-slate-400 bg-slate-100 dark:bg-slate-800/60 px-3 py-1 rounded-full border border-slate-200 dark:border-slate-800">
@@ -562,67 +574,77 @@ export default function SchedulingPage() {
             </div>
           </div>
 
+          <div className="flex flex-wrap items-center gap-2">
+            <button type="button" onClick={() => setWeekStart(addDays(weekStart, -7))} className={weekButtonCls}>Previous week</button>
+            <button type="button" onClick={() => setWeekStart(mondayOf(lagosDay(Date.now())))} className={weekButtonCls}>This week</button>
+            <button type="button" onClick={() => setWeekStart(addDays(weekStart, 7))} className={weekButtonCls}>Next week</button>
+            <label className="flex items-center gap-2 text-xs text-slate-600 dark:text-slate-400">
+              Go to
+              <input
+                type="date"
+                value={weekStart}
+                onChange={e => { if (e.target.value) setWeekStart(mondayOf(e.target.value)); }}
+                className="px-3 py-1.5 rounded-lg bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white text-xs"
+              />
+            </label>
+            <span className="text-sm font-semibold text-slate-900 dark:text-white sm:ml-auto">
+              {dayLabel(weekDays[0])} – {dayLabel(weekDays[6])}
+            </span>
+          </div>
+
           {/* Calendar Grid (Rows=Days, Cols=Time slots) */}
           <div className="overflow-x-auto pb-4">
             <table className="w-full text-left border-collapse min-w-[800px]">
               <thead>
                 <tr>
                   <th className="px-4 py-3 bg-slate-100 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-800 text-xs font-bold text-slate-600 dark:text-slate-400 w-32">Day</th>
-                  {[9, 10, 11, 12, 13, 14, 15, 16, 17, 18].map(t => (
+                  {calendarHours.map(t => (
                     <th key={t} className="px-2 py-3 bg-slate-100 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-800 text-xs font-bold text-slate-600 dark:text-slate-400 text-center min-w-[120px]">
-                      {t < 12 ? `${t}:00 AM` : t === 12 ? `12:00 PM` : `${t - 12}:00 PM`}
+                      {hourLabel(t)}
                     </th>
                   ))}
                 </tr>
               </thead>
               <tbody>
                 {['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'].map((dayName, dayIdx) => {
-                  const safeBookings = Array.isArray(bookings) ? bookings : [];
-                  const safeReservations = Array.isArray(reservations) ? reservations : [];
-
+                  const day = weekDays[dayIdx];
                   return (
                     <tr key={dayName}>
-                      <td className="px-4 py-4 border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900/80 text-sm font-bold text-blue-700 dark:text-blue-400 align-top">{dayName}</td>
-                      {[9, 10, 11, 12, 13, 14, 15, 16, 17, 18].map(hour => {
-                        const cellBookings = safeBookings.filter(b => {
-                          if (!b.startTime) return false;
-                          const d = new Date(b.startTime);
-                          const bDay = d.getDay() === 0 ? 6 : d.getDay() - 1; // 0=Mon, 6=Sun
-                          return bDay === dayIdx && d.getHours() === hour;
-                        });
-                        const cellReservations = safeReservations.filter(r => {
-                          if (!r.reservationTime) return false;
-                          const d = new Date(r.reservationTime);
-                          const rDay = d.getDay() === 0 ? 6 : d.getDay() - 1; // 0=Mon, 6=Sun
-                          return rDay === dayIdx && d.getHours() === hour;
-                        });
+                      <td className="px-4 py-4 border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900/80 text-sm font-bold text-blue-700 dark:text-blue-400 align-top">
+                        {dayName}
+                        <span className="block text-xs font-medium text-slate-500 dark:text-slate-400 whitespace-nowrap">{dayLabel(day)}</span>
+                      </td>
+                      {calendarHours.map(hour => {
+                        const cellBookings = weekBookings.filter(b => lagosDay(b.startTime) === day && lagosHour(b.startTime) === hour);
+                        const cellReservations = weekReservations.filter(r => lagosDay(r.reservationTime) === day && lagosHour(r.reservationTime) === hour);
+                        const slot = `${day}T${String(hour).padStart(2, '0')}:00`;
+                        const past = Date.parse(fromLagosInput(slot)) < Date.now();
 
                         return (
-                          <td key={hour} className="border border-slate-200 dark:border-slate-800 p-1.5 bg-white dark:bg-slate-900/80 hover:bg-white dark:bg-slate-900/80 border border-slate-200 dark:border-slate-800 shadow-sm transition-colors align-top min-h-[80px]">
+                          <td key={hour} className="border border-slate-200 dark:border-slate-800 p-1.5 bg-white dark:bg-slate-900/80 align-top min-h-[80px]">
                             {cellBookings.map(b => (
-                              <div key={b.id} onClick={() => setSelectedBooking(b)} className="mb-2 p-2 rounded-lg bg-blue-600/20 border border-blue-200 dark:border-blue-500/30 cursor-pointer hover:bg-blue-600/30">
+                              <button type="button" key={b.id} onClick={() => setSelectedBooking(b)} className="block w-full text-left mb-2 p-2 rounded-lg bg-blue-600/20 border border-blue-200 dark:border-blue-500/30 hover:bg-blue-600/30">
                                 <div className="text-[10px] font-bold text-blue-700 dark:text-blue-300 truncate">{b.contact?.fullName ?? 'Unknown contact'}</div>
                                 <div className="text-[9px] text-slate-600 dark:text-slate-400 truncate">{b.serviceName}</div>
                                 <div className="mt-1 scale-90 origin-left">{getStatusBadge(b.status)}</div>
-                              </div>
+                              </button>
                             ))}
                             {cellReservations.map(r => (
-                              <div key={r.id} onClick={() => setSelectedReservation(r)} className="mb-2 p-2 rounded-lg bg-purple-600/20 border border-purple-200 dark:border-purple-500/30 cursor-pointer hover:bg-purple-600/30">
+                              <button type="button" key={r.id} onClick={() => setSelectedReservation(r)} className="block w-full text-left mb-2 p-2 rounded-lg bg-purple-600/20 border border-purple-200 dark:border-purple-500/30 hover:bg-purple-600/30">
                                 <div className="text-[10px] font-bold text-purple-700 dark:text-purple-300 truncate">{r.contact?.fullName ?? 'Unknown contact'}</div>
                                 <div className="text-[9px] text-slate-600 dark:text-slate-400 truncate">{r.partySize} Guests</div>
                                 <div className="mt-1 scale-90 origin-left">{getStatusBadge(r.status)}</div>
-                              </div>
+                              </button>
                             ))}
-                            {cellBookings.length === 0 && cellReservations.length === 0 && (
-                               <div
-                                  onClick={() => {
-                                    setBookingTime(`2026-08-0${dayIdx + 3}T${hour < 10 ? '0' : ''}${hour}:00`);
-                                    setShowAddBookingModal(true);
-                                  }}
-                                  className="h-full min-h-[60px] rounded-lg border border-transparent hover:border-emerald-200 dark:border-emerald-500/30 flex items-center justify-center cursor-pointer group transition-all"
-                               >
-                                  <Plus className="w-4 h-4 text-slate-500 dark:text-slate-400 group-hover:text-emerald-600 dark:text-emerald-400" />
-                               </div>
+                            {cellBookings.length === 0 && cellReservations.length === 0 && !past && (
+                              <button
+                                type="button"
+                                aria-label={`Book ${dayName} ${hourLabel(hour)}`}
+                                onClick={() => { setActionError(null); setBookingTime(slot); setShowAddBookingModal(true); }}
+                                className="w-full min-h-[60px] rounded-lg border border-transparent hover:border-emerald-200 dark:hover:border-emerald-500/30 flex items-center justify-center group transition-all"
+                              >
+                                <Plus className="w-4 h-4 text-slate-500 dark:text-slate-400 group-hover:text-emerald-600 dark:group-hover:text-emerald-400" />
+                              </button>
                             )}
                           </td>
                         );
@@ -653,7 +675,7 @@ export default function SchedulingPage() {
                     <td className="px-6 py-4 font-mono text-xs text-blue-700 dark:text-blue-400">{t.ticketNumber}</td>
                     <td className="px-6 py-4 text-slate-700 dark:text-slate-300">{t.subject}</td>
                     <td className="px-6 py-4 text-slate-600 dark:text-slate-400">{t.contactName || '—'}</td>
-                    <td className="px-6 py-4 text-slate-600 dark:text-slate-400 font-mono text-xs">{t.createdAt ? new Date(t.createdAt).toLocaleString() : '—'}</td>
+                    <td className="px-6 py-4 text-slate-600 dark:text-slate-400 font-mono text-xs">{t.createdAt ? formatLagos(t.createdAt) : '—'}</td>
                     <td className="px-6 py-4">{getStatusBadge(t.status)}</td>
                   </tr>
                 ))}
@@ -677,7 +699,7 @@ export default function SchedulingPage() {
                   <th className="px-6 py-4 font-medium">Date & Time</th>
                   <th className="px-6 py-4 font-medium">Staff</th>
                   <th className="px-6 py-4 font-medium">Status</th>
-                  <th className="px-6 py-4 font-medium text-right">Audit</th>
+                  <th className="px-6 py-4 font-medium text-right"><span className="sr-only">Details</span></th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-white/5">
@@ -693,12 +715,11 @@ export default function SchedulingPage() {
                     </td>
                     <td className="px-6 py-4 text-slate-600 dark:text-slate-400">
                       {b.serviceName}
-                      {/* What the citizen quotes; an older booking shows the AP- form it was given. */}
                       <div className="text-[10px] font-mono text-slate-500 dark:text-slate-400">
-                        Ref {b.reference || `AP-${b.id.replace(/-/g, '').slice(0, 8).toUpperCase()}`}
+                        Ref {bookingRef(b)}
                       </div>
                     </td>
-                    <td className="px-6 py-4 text-slate-600 dark:text-slate-400 font-mono text-xs">{new Date(b.startTime).toLocaleString()}</td>
+                    <td className="px-6 py-4 text-slate-600 dark:text-slate-400 font-mono text-xs">{formatLagos(b.startTime)}</td>
                     <td className="px-6 py-4 text-slate-600 dark:text-slate-400">{b.staffName || <span className="text-slate-500 dark:text-slate-400">unassigned</span>}</td>
                     <td className="px-6 py-4">{getStatusBadge(b.status)}</td>
                     <td className="px-6 py-4 text-right text-xs text-blue-700 dark:text-blue-400 group-hover:underline">Inspect Details →</td>
@@ -725,7 +746,7 @@ export default function SchedulingPage() {
                   <th className="px-6 py-4 font-medium">Date & Time</th>
                   <th className="px-6 py-4 font-medium">Table / Room</th>
                   <th className="px-6 py-4 font-medium">Status</th>
-                  <th className="px-6 py-4 font-medium text-right">Audit</th>
+                  <th className="px-6 py-4 font-medium text-right"><span className="sr-only">Details</span></th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-white/5">
@@ -740,7 +761,7 @@ export default function SchedulingPage() {
                       {r.contact?.fullName ?? 'Unknown contact'}
                     </td>
                     <td className="px-6 py-4 text-slate-600 dark:text-slate-400 font-bold">{r.partySize} Guests</td>
-                    <td className="px-6 py-4 text-slate-600 dark:text-slate-400 font-mono text-xs">{new Date(r.reservationTime).toLocaleString()}</td>
+                    <td className="px-6 py-4 text-slate-600 dark:text-slate-400 font-mono text-xs">{formatLagos(r.reservationTime)}</td>
                     <td className="px-6 py-4 text-slate-600 dark:text-slate-400">{r.tableOrRoomNumber || <span className="text-slate-500 dark:text-slate-400">—</span>}</td>
                     <td className="px-6 py-4">{getStatusBadge(r.status)}</td>
                     <td className="px-6 py-4 text-right text-xs text-blue-700 dark:text-blue-400 group-hover:underline">Inspect Details →</td>
@@ -787,6 +808,11 @@ export default function SchedulingPage() {
                     <option key={c.id} value={c.id}>{c.fullName} — {c.phoneNumber}</option>
                   ))}
                 </select>
+                {contacts.length > 0 && contactTotal > contacts.length && (
+                  <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1.5">
+                    Showing the newest {contacts.length} of {contactTotal} citizens.
+                  </p>
+                )}
                 {contacts.length === 0 && (
                   <p className="text-[11px] text-amber-700 dark:text-amber-300 mt-1.5">
                     No citizens on record yet. Add one under Contacts first — a booking has to belong to somebody.
@@ -843,6 +869,11 @@ export default function SchedulingPage() {
                     <option key={c.id} value={c.id}>{c.fullName} — {c.phoneNumber}</option>
                   ))}
                 </select>
+                {contacts.length > 0 && contactTotal > contacts.length && (
+                  <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1.5">
+                    Showing the newest {contacts.length} of {contactTotal} citizens.
+                  </p>
+                )}
               </div>
               <div className="grid grid-cols-2 gap-3">
                 <div>
@@ -870,7 +901,7 @@ export default function SchedulingPage() {
           </div>
         </div>
       )}
-      {/* Booking Audit & Details Inspector Drawer */}
+      {/* Booking details */}
       {selectedBooking && (
         <div className="fixed inset-0 z-50 flex justify-end bg-slate-900/60 backdrop-blur-sm animate-fade-in">
           <div className="w-full max-w-lg bg-white dark:bg-slate-900 border-l border-slate-200 dark:border-slate-800 p-6 flex flex-col h-full overflow-y-auto shadow-2xl space-y-6">
@@ -907,51 +938,19 @@ export default function SchedulingPage() {
                 </div>
                 <div className="p-3 rounded-xl bg-white dark:bg-slate-900/80 border border-slate-200 dark:border-slate-800 col-span-2">
                   <span className="text-[10px] text-slate-500 dark:text-slate-400 block">Scheduled Date & Time (WAT)</span>
-                  <span className="text-sm font-mono text-blue-700 dark:text-blue-300 font-semibold">{new Date(selectedBooking.startTime).toLocaleString()}</span>
+                  <span className="text-sm font-mono text-blue-700 dark:text-blue-300 font-semibold">{formatLagos(selectedBooking.startTime)}</span>
                 </div>
-              </div>
-            </div>
-
-            {/* System Channel Audit Trail */}
-            <div className="space-y-3">
-              <h4 className="text-xs font-bold text-slate-600 dark:text-slate-400 uppercase tracking-wider">Channel & AI Orchestration Audit</h4>
-              <div className="p-4 rounded-xl bg-blue-500/[0.05] border border-blue-200 dark:border-blue-500/20 space-y-2 text-xs">
-                <div className="flex items-center justify-between text-slate-600 dark:text-slate-400">
-                  <span>Channel Source:</span>
-                  <span className="font-semibold text-blue-700 dark:text-blue-400">WhatsApp AI Engine</span>
+                <div className="p-3 rounded-xl bg-white dark:bg-slate-900/80 border border-slate-200 dark:border-slate-800">
+                  <span className="text-[10px] text-slate-500 dark:text-slate-400 block">Reference</span>
+                  <span className="text-sm font-mono text-slate-800 dark:text-slate-200">{bookingRef(selectedBooking)}</span>
                 </div>
-                <div className="flex items-center justify-between text-slate-600 dark:text-slate-400">
-                  <span>Intent Classifier:</span>
-                  <span className="font-mono text-emerald-700 dark:text-emerald-400">BOOK_APPOINTMENT (98.4%)</span>
+                <div className="p-3 rounded-xl bg-white dark:bg-slate-900/80 border border-slate-200 dark:border-slate-800">
+                  <span className="text-[10px] text-slate-500 dark:text-slate-400 block">Booked on</span>
+                  <span className="text-sm text-slate-800 dark:text-slate-200">{selectedBooking.createdAt ? formatLagos(selectedBooking.createdAt) : '—'}</span>
                 </div>
-                <div className="flex items-center justify-between text-slate-600 dark:text-slate-400">
-                  <span>Double-Booking Check:</span>
-                  <span className="text-emerald-700 dark:text-emerald-400 font-semibold">PASSED (No overlap)</span>
-                </div>
-                <div className="flex items-center justify-between text-slate-600 dark:text-slate-400">
-                  <span>CalDAV Sync Status:</span>
-                  <span className="text-blue-700 dark:text-blue-300">Synced to Google Calendar</span>
-                </div>
-              </div>
-            </div>
-
-            {/* Admin Audit History Timeline */}
-            <div className="space-y-3 flex-1">
-              <h4 className="text-xs font-bold text-slate-600 dark:text-slate-400 uppercase tracking-wider">Audit Log Stream</h4>
-              <div className="space-y-2 text-xs">
-                <div className="p-3 rounded-xl bg-white dark:bg-slate-900/80 border border-slate-200 dark:border-slate-800 flex items-start gap-3">
-                  <Clock className="w-4 h-4 text-blue-700 dark:text-blue-400 flex-shrink-0 mt-0.5" />
-                  <div>
-                    <p className="font-semibold text-slate-800 dark:text-slate-200">Booking Confirmed by AI Orchestrator</p>
-                    <p className="text-[10px] text-slate-500 dark:text-slate-400 mt-0.5">{new Date(selectedBooking.startTime).toLocaleString()}</p>
-                  </div>
-                </div>
-                <div className="p-3 rounded-xl bg-white dark:bg-slate-900/80 border border-slate-200 dark:border-slate-800 flex items-start gap-3">
-                  <CheckCircle2 className="w-4 h-4 text-emerald-700 dark:text-emerald-400 flex-shrink-0 mt-0.5" />
-                  <div>
-                    <p className="font-semibold text-slate-800 dark:text-slate-200">Customer Confirmation Notification Sent</p>
-                    <p className="text-[10px] text-slate-500 dark:text-slate-400 mt-0.5">Via WhatsApp Template API</p>
-                  </div>
+                <div className="p-3 rounded-xl bg-white dark:bg-slate-900/80 border border-slate-200 dark:border-slate-800 col-span-2">
+                  <span className="text-[10px] text-slate-500 dark:text-slate-400 block">Notes</span>
+                  <span className="text-xs text-slate-700 dark:text-slate-300 whitespace-pre-wrap">{selectedBooking.notes || 'None'}</span>
                 </div>
               </div>
             </div>
@@ -972,7 +971,7 @@ export default function SchedulingPage() {
                   <button
                     onClick={() => {
                       setRescheduleFor({ kind: 'booking', id: selectedBooking.id, name: selectedBooking.contact?.fullName ?? 'this booking' });
-                      setNewTime(toLocalInput(selectedBooking.startTime)); setActionError(null);
+                      setNewTime(toLagosInput(selectedBooking.startTime)); setActionError(null);
                     }}
                     className="flex-1 py-2.5 rounded-xl bg-brand-600 hover:bg-brand-700 text-white text-xs font-semibold transition-all shadow-lg shadow-brand-600/20"
                   >
@@ -1026,7 +1025,7 @@ export default function SchedulingPage() {
         </div>
       )}
 
-      {/* Reservation Audit & Details Inspector Drawer */}
+      {/* Reservation details */}
       {selectedReservation && (
         <div className="fixed inset-0 z-50 flex justify-end bg-slate-900/60 backdrop-blur-sm animate-fade-in">
           <div className="w-full max-w-lg bg-white dark:bg-slate-900 border-l border-slate-200 dark:border-slate-800 p-6 flex flex-col h-full overflow-y-auto shadow-2xl space-y-6">
@@ -1061,28 +1060,17 @@ export default function SchedulingPage() {
                   <span className="text-[10px] text-slate-500 dark:text-slate-400 block">Assigned Table / Room</span>
                   <span className="text-sm font-semibold text-slate-800 dark:text-slate-200">{selectedReservation.tableOrRoomNumber || '—'}</span>
                 </div>
+                <div className="p-3 rounded-xl bg-white dark:bg-slate-900/80 border border-slate-200 dark:border-slate-800">
+                  <span className="text-[10px] text-slate-500 dark:text-slate-400 block">Reserved For (WAT)</span>
+                  <span className="text-sm font-mono text-purple-700 dark:text-purple-300">{formatLagos(selectedReservation.reservationTime)}</span>
+                </div>
+                <div className="p-3 rounded-xl bg-white dark:bg-slate-900/80 border border-slate-200 dark:border-slate-800">
+                  <span className="text-[10px] text-slate-500 dark:text-slate-400 block">Made on</span>
+                  <span className="text-sm text-slate-800 dark:text-slate-200">{selectedReservation.createdAt ? formatLagos(selectedReservation.createdAt) : '—'}</span>
+                </div>
                 <div className="p-3 rounded-xl bg-white dark:bg-slate-900/80 border border-slate-200 dark:border-slate-800 col-span-2">
                   <span className="text-[10px] text-slate-500 dark:text-slate-400 block">Special Requests & Dietary Notes</span>
                   <span className="text-xs text-slate-700 dark:text-slate-300 italic">{selectedReservation.specialRequests || 'No special requests provided'}</span>
-                </div>
-              </div>
-            </div>
-
-            {/* System Channel Audit Trail */}
-            <div className="space-y-3">
-              <h4 className="text-xs font-bold text-slate-600 dark:text-slate-400 uppercase tracking-wider">Capacity & System Audit</h4>
-              <div className="p-4 rounded-xl bg-purple-500/[0.05] border border-purple-200 dark:border-purple-500/20 space-y-2 text-xs">
-                <div className="flex items-center justify-between text-slate-600 dark:text-slate-400">
-                  <span>Channel Origin:</span>
-                  <span className="font-semibold text-purple-700 dark:text-purple-400">Voice AI Telephony Call</span>
-                </div>
-                <div className="flex items-center justify-between text-slate-600 dark:text-slate-400">
-                  <span>Capacity Engine:</span>
-                  <span className="text-emerald-700 dark:text-emerald-400 font-semibold">Table Allocated (Capacity OK)</span>
-                </div>
-                <div className="flex items-center justify-between text-slate-600 dark:text-slate-400">
-                  <span>Deposit Status:</span>
-                  <span className="text-slate-700 dark:text-slate-300">Not Required</span>
                 </div>
               </div>
             </div>
@@ -1102,7 +1090,7 @@ export default function SchedulingPage() {
               <button
                 onClick={() => {
                   setRescheduleFor({ kind: 'reservation', id: selectedReservation.id, name: selectedReservation.contact?.fullName ?? 'this reservation' });
-                  setNewTime(toLocalInput(selectedReservation.reservationTime)); setActionError(null);
+                  setNewTime(toLagosInput(selectedReservation.reservationTime)); setActionError(null);
                 }}
                 disabled={!isOpen(selectedReservation.status)}
                 className="flex-1 py-2.5 rounded-xl bg-purple-600 hover:bg-purple-500 text-white text-xs font-semibold transition-all shadow-lg shadow-purple-500/20 disabled:opacity-40"

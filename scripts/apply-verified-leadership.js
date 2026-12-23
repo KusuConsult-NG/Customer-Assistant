@@ -12,8 +12,11 @@
  * head's name REMOVED and is shown as not confirmed — the assistant then says
  * so and points the citizen to the office, rather than reading out a guess.
  *
+ * The phone number of every office is applied the same way, from
+ * data/official-contacts.json.
+ *
  * Writes:
- *   - data/plateau-mdas-knowledge-base.json  currentLeadership (the source the
+ *   - data/plateau-mdas-knowledge-base.json  currentLeadership and phones (the source the
  *     State documents and FAQs are built from)
  *   - data/mda-knowledge/<ABBR>-*.md         each agency's "Current Leadership"
  *   - the Leadership Directory, Master Citizen Guide and Services Guide: every
@@ -39,13 +42,22 @@ const NOT_CONFIRMED =
 function loadVerified() {
   const v = JSON.parse(fs.readFileSync(VERIFIED_PATH, 'utf8'));
   // An officer who also heads an agency is written once, there.
-  v.principalOfficers = v.principalOfficers.map((o) => {
-    if (!o.sameAs) return o;
-    const { name, asOf, source } = v.leaders[o.sameAs];
-    return { position: o.position, name, asOf, source };
-  });
+  const written = ({ sameAs, ...o }) => {
+    if (!sameAs) return o;
+    const { name, asOf, source } = v.leaders[sameAs];
+    return { ...o, name, asOf, source };
+  };
+  v.principalOfficers = v.principalOfficers.map(written);
+  v.institutionHeads = v.institutionHeads.map(written);
   return v;
 }
+
+/** Phone numbers of offices: one record, like the names. */
+const CONTACTS_PATH = path.join(ROOT, 'data', 'official-contacts.json');
+const loadContacts = () => JSON.parse(fs.readFileSync(CONTACTS_PATH, 'utf8'));
+const NO_PHONE = 'No phone number is published for this office. The Citizen Contact Centre can take the request and pass it on.';
+/** "+2348031230301" as it is written in the Services Guide: 08031230301. */
+const localPhone = (n) => String(n).replace(/\D/g, '').replace(/^234/, '0');
 
 const LGA_PATH = path.join(ROOT, 'data', 'plateau-lga-leadership.json');
 const SERVICES_MD = path.join(MD_DIR, 'Plateau-State-Supplemental-Services-Guide.md');
@@ -160,14 +172,7 @@ const CONTACT_ROWS = {
   'Ministry of Works': 'MOW', PLASCHEMA: 'PLASCHEMA', PSIRS: 'PSIRS',
 };
 
-/** What that table gives for each: { row, abbr, phone }. */
-function contactRows(text = fs.readFileSync(SERVICES_MD, 'utf8')) {
-  return Object.entries(CONTACT_ROWS).map(([row, abbr]) => ({
-    row, abbr, phone: (new RegExp(`^\\| ${row} \\|[^|]*\\| ([^|]+) \\|`, 'm').exec(text) || [])[1] || '',
-  }));
-}
-
-function rewriteServices(text, verified, lgas) {
+function rewriteServices(text, verified, lgas, catalog) {
   const officer = (position) => verified.principalOfficers.find((o) => o.position.startsWith(position));
   const chairmen = lgas.lgas.map(({ lga, chairman }) => {
     const seat = new RegExp(`^\\| ${lga} \\|[^|]*\\| ([^|]+) \\|`, 'm').exec(text);
@@ -184,7 +189,10 @@ function rewriteServices(text, verified, lgas) {
     ...chairmen,
   ].join('\n'));
   for (const [row, abbr] of Object.entries(CONTACT_ROWS)) {
-    out = replaceOnce(out, new RegExp(`^(\\| ${row} \\| )[^|]*( \\|)`, 'm'), (_, a, b) => `${a}${named(verified.leaders[abbr])}${b}`);
+    out = replaceOnce(out, new RegExp(`^\\| ${row} \\|.*$`, 'm'), () => {
+      const { phones, email } = catalog.find((a) => a.abbreviation === abbr).contact;
+      return `| ${row} | ${named(verified.leaders[abbr])} | ${phones.map(localPhone).join(', ') || 'Not published'} | ${email || 'Not published'} |`;
+    });
   }
   out = replaceOnce(out, /(\*\*Executive Chairman\*\*: )[^\n]*/, (_, a) => `${a}${named(verified.leaders.PSIRS)}  `);
   out = replaceOnce(out, /(\*\*Commissioner\*\*: )[^\n]*/, (_, a) => `${a}${named(verified.leaders.MLSTP)}  `);
@@ -212,21 +220,28 @@ function plannedWrites() {
   const unknown = Object.keys(verified.leaders).filter((abbr) => !catalog.some((a) => a.abbreviation === abbr));
   if (unknown.length) throw new Error(`verified-leadership.json names agencies not in the catalogue: ${unknown.join(', ')}`);
 
+  const { offices } = loadContacts();
+  const stray = Object.keys(offices).filter((abbr) => !catalog.some((a) => a.abbreviation === abbr));
+  if (stray.length) throw new Error(`official-contacts.json names agencies not in the catalogue: ${stray.join(', ')}`);
+
   const writes = [];
   for (const agency of catalog) {
     agency.currentLeadership = leadershipFor(agency, verified);
+    agency.contact.phones = offices[agency.abbreviation]?.phones ?? [];
     const file = agencyMdFile(agency.abbreviation);
     if (file) {
       const p = path.join(MD_DIR, file);
       const after = replaceSection(fs.readFileSync(p, 'utf8'), '## Current Leadership', leadershipLines(agency.currentLeadership).join('\n'));
-      if (after) writes.push([p, after]);
+      if (after) {
+        writes.push([p, replaceOnce(after, /^- \*\*Phone\*\*: .*$/m, () => `- **Phone**: ${agency.contact.phones.join(', ') || NO_PHONE}`)]);
+      }
     }
   }
   const read = (p) => fs.readFileSync(p, 'utf8');
   writes.push([CATALOG_PATH, JSON.stringify(catalog, null, 2) + '\n']);
   writes.push([DIRECTORY_MD, rewriteDirectory(read(DIRECTORY_MD), verified, catalog)]);
   writes.push([GUIDE_MD, rewriteGuide(read(GUIDE_MD), verified)]);
-  writes.push([SERVICES_MD, rewriteServices(read(SERVICES_MD), verified, JSON.parse(read(LGA_PATH)))]);
+  writes.push([SERVICES_MD, rewriteServices(read(SERVICES_MD), verified, JSON.parse(read(LGA_PATH)), catalog)]);
   return writes.filter(([p, content]) => read(p) !== content);
 }
 
@@ -243,6 +258,6 @@ function main() {
   console.log('Written.');
 }
 
-module.exports = { plannedWrites, contactRows, leadershipFor, leadershipLines, replaceSection, NOT_CONFIRMED, loadVerified };
+module.exports = { plannedWrites, loadContacts, NO_PHONE, leadershipFor, leadershipLines, replaceSection, NOT_CONFIRMED, loadVerified };
 
 if (require.main === module) main();

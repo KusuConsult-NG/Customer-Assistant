@@ -32,7 +32,7 @@ Coordinate government policies across all MDAs, serve as Secretariat to the Stat
 
 ## How to Reach It
 - **Office Location**: Old Government House, Fwavei, Rayfield, Jos, Plateau State
-- **Phone**: +2348037042854
+- **Phone**: No phone number is published for this office. The Citizen Contact Centre can take the request and pass it on.
 - **Email**: info.sgs@plateaustate.gov.ng
 - **Website**: https://plateaustate.gov.ng
 

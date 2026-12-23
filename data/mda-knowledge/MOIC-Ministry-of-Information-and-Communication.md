@@ -51,7 +51,7 @@ Formulate information policies, disseminate government programs and accomplishme
 
 ## How to Reach It
 - **Office Location**: Joseph Gomwalk State Secretariat Complex, Jos, Plateau State
-- **Phone**: +2348037042854
+- **Phone**: No phone number is published for this office. The Citizen Contact Centre can take the request and pass it on.
 - **Citizen Contact Centre (Toll-Free)**: +2348000000456 (`https://contact.plateaustate.gov.ng`)
 - **Email**: info@plateaustate.gov.ng
 - **Website**: https://plateaustate.gov.ng

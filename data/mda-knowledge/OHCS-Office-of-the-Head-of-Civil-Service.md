@@ -33,7 +33,7 @@ Manage the human capital of the Plateau State civil service, foster meritocracy 
 
 ## How to Reach It
 - **Office Location**: Joseph Gomwalk State Secretariat, Jos, Plateau State
-- **Phone**: +2348037042854
+- **Phone**: No phone number is published for this office. The Citizen Contact Centre can take the request and pass it on.
 - **Email**: ohcs@plateaustate.gov.ng
 - **Website**: https://plateaustate.gov.ng
 

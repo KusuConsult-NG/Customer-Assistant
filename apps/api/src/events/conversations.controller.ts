@@ -14,7 +14,7 @@ import {
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { AuthUser, MessageSender } from '@ace/shared-types';
 import { prisma } from '@ace/database';
-import { WITHHELD_TEXT, callWithholding, isTranscriptTurnWithheld } from '../common/case-visibility';
+import { WITHHELD_TEXT, callWithholding, isTranscriptTurnWithheld, isLiaison } from '../common/case-visibility';
 import { describeConversationFlow } from '@ace/orchestrator';
 import { WhatsappService } from '../whatsapp/whatsapp.service';
 import { AgentConsoleGateway } from './agent-console.gateway';
@@ -70,6 +70,8 @@ export class ConversationsController {
    */
   @Get()
   async getConversations(@Req() req: { user: AuthUser }) {
+    // A liaison sees cases referred to their MDA, not the State's conversations.
+    if (isLiaison(req.user)) return [];
     const withheld = await callWithholding(req.user);
     const rows = await prisma.conversation.findMany({
       where: { organizationId: req.user.organizationId },
@@ -108,7 +110,7 @@ export class ConversationsController {
     @Param('id') id: string,
     @Query('before') before?: string
   ) {
-    const conv = await this.requireConversation(id, req.user.organizationId);
+    const conv = await this.requireConversation(id, req.user);
 
     // The LAST page, not the first (invariant 5). This queried asc + take, so a
     // thread longer than the page size showed only its BEGINNING — an operator
@@ -157,7 +159,7 @@ export class ConversationsController {
    */
   @Get(':id/flow')
   async getFlow(@Req() req: { user: AuthUser }, @Param('id') id: string) {
-    const conv = await this.requireConversation(id, req.user.organizationId);
+    const conv = await this.requireConversation(id, req.user);
     return describeConversationFlow(conv.flowState);
   }
 
@@ -181,7 +183,7 @@ export class ConversationsController {
     const content = body?.content?.trim();
     if (!content) throw new BadRequestException('Message content cannot be empty');
 
-    const conv = await this.requireConversation(id, req.user.organizationId);
+    const conv = await this.requireConversation(id, req.user);
 
     if (conv.channel === 'WHATSAPP') {
       // Delegates to WhatsappService, which sends over the Cloud API first and only
@@ -253,7 +255,7 @@ export class ConversationsController {
       throw new BadRequestException('handoff must be a boolean');
     }
 
-    const conv = await this.requireConversation(id, req.user.organizationId);
+    const conv = await this.requireConversation(id, req.user);
 
     const updated = await prisma.conversation.update({
       where: { id: conv.id },
@@ -283,8 +285,8 @@ export class ConversationsController {
    * conversation. Missing rows raise 404 rather than the bare `throw new Error(...)`
    * these handlers used to do, which surfaced as an opaque 500.
    */
-  private async requireConversation(id: string, organizationId: string) {
-    const conv = await prisma.conversation.findFirst({ where: { id, organizationId } });
+  private async requireConversation(id: string, viewer: AuthUser) {
+    const conv = isLiaison(viewer) ? null : await prisma.conversation.findFirst({ where: { id, organizationId: viewer.organizationId } });
     if (!conv) throw new NotFoundException('Conversation not found');
     return conv;
   }

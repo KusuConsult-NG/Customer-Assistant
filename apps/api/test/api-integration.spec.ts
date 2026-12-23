@@ -203,7 +203,7 @@ describe('Customer Care Agent API Integration Tests', () => {
       ['get', '/api/knowledge/documents'],
       ['get', '/api/workflows'],
       ['get', '/api/telephony/calls'],
-      ['get', '/api/whatsapp/conversations'],
+      ['get', '/api/conversations'],
     ];
 
     it.each(protectedRoutes)('%s %s requires a token', async (method, path) => {

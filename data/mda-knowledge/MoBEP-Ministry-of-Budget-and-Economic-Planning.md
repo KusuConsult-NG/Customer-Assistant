@@ -37,7 +37,7 @@ Formulating macroeconomic policies, preparing annual state capital and recurrent
 
 ## How to Reach It
 - **Office Location**: 2nd Floor, Joseph Gomwalk State Secretariat, Jos, Plateau State
-- **Phone**: +2348036916250
+- **Phone**: +2348060643825
 - **Email**: info.budget@plateaustate.gov.ng
 - **Website**: https://plateaustate.gov.ng
 

@@ -1,4 +1,3 @@
-#!/usr/bin/env node
 /**
  * Demo readiness check.
  *
@@ -182,12 +181,25 @@ async function probeRedis() {
   }
 }
 
+/** Where files are kept, decided as the API does (apps/api/src/common/object-storage.ts). */
 async function probeStorage() {
   const url = process.env.SUPABASE_URL;
   const key = process.env.SUPABASE_SERVICE_ROLE_KEY;
   if (!url || !key) {
-    return record('File uploads (Supabase Storage)', 'DEGRADED', 'SUPABASE_URL / SUPABASE_SERVICE_ROLE_KEY not set',
-      'Document uploads and selfie capture return an honest 503. Every other feature is unaffected.');
+    const dir = process.env.STORAGE_DIR?.trim();
+    if (!dir) {
+      return record('File uploads', 'DEGRADED', 'STORAGE_DIR not set',
+        'In production, document uploads, selfie capture and call recordings are refused. Every other feature is unaffected.');
+    }
+    try {
+      if (!fs.statSync(dir).isDirectory()) throw new Error('not a directory');
+      fs.accessSync(dir, fs.constants.R_OK | fs.constants.W_OK | fs.constants.X_OK);
+    } catch (err) {
+      return record('File uploads', 'DEGRADED', `STORAGE_DIR (${dir}) cannot be used: ${err.code ?? err.message}`,
+        'Uploads and call recordings fail until that folder exists and the API may write to it.');
+    }
+    return record('File uploads', 'OK', `on this server's disk (${dir})`,
+      'Knowledge-base uploads, selfie capture and call recordings work end to end.');
   }
   const buckets = ['knowledge-documents', 'onboarding-selfies'];
   const missing = [];
@@ -305,7 +317,11 @@ async function main() {
   }
 }
 
-main().catch((err) => {
-  console.error('readiness check crashed:', err);
-  process.exit(1);
-});
+module.exports = { probeStorage, results };
+
+if (require.main === module) {
+  main().catch((err) => {
+    console.error('readiness check crashed:', err);
+    process.exit(1);
+  });
+}

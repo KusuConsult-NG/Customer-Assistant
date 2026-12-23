@@ -67,6 +67,11 @@ export function OfficerPhone() {
           headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
         });
         body = await res.json().catch(() => ({}));
+        // A role that may not answer calls (a viewer) has no phone, not a broken one.
+        if (res.status === 403) {
+          setStatus({ kind: 'off', detail: body?.message ?? 'Not allowed.', blocked: [] });
+          return;
+        }
         if (!res.ok) {
           setStatus({ kind: 'error', detail: body?.message || `Could not get a token (HTTP ${res.status}).` });
           return;

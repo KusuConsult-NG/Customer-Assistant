@@ -118,7 +118,7 @@ Tool count  : 9
 
 6. Ask: *"The hospital is asking me to pay money even though I have my card — what do I do?"*
 
-**Expected:** She explains enrollee rights, says to call 0700-700-1111, and guides how to report the facility
+**Expected:** She explains enrollee rights, says to call 0700-752-8328, and guides how to report the facility
 
 ---
 

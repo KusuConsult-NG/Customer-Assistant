@@ -257,7 +257,10 @@ describe('the agency audit trail', () => {
           ticketNumber: `AUD-${randomBytes(3).toString('hex')}`,
           subject: 'Water supply',
           description: 'No supply for three days.',
-          status: 'OPEN',
+          // Closing needs the outcome on record first (PRD §10).
+          status: 'RESOLVED',
+          caseStage: 'RESOLVED',
+          resolutionOutcome: 'Supply restored.',
         },
       });
 
@@ -271,7 +274,7 @@ describe('the agency audit trail', () => {
         (e) => e.action === 'agency.ticket.status_changed' && e.targetId === ticket.id
       );
       expect(row).toBeDefined();
-      expect(row.previousValue).toMatchObject({ status: 'OPEN' });
+      expect(row.previousValue).toMatchObject({ status: 'RESOLVED' });
       expect(row.newValue).toMatchObject({ status: 'CLOSED' });
     });
 

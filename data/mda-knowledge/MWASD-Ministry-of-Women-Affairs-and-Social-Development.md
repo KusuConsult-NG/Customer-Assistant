@@ -37,7 +37,7 @@ Promote gender equality, advance socioeconomic empowerment of women, protect chi
 
 ## How to Reach It
 - **Office Location**: Joseph Gomwalk State Secretariat, Jos, Plateau State
-- **Phone**: +2348037042854
+- **Phone**: +2348163286923, +2348030432108
 - **Email**: womenaffairs@plateaustate.gov.ng
 - **Website**: https://plateaustate.gov.ng
 

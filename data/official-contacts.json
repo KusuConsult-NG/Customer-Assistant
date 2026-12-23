@@ -1,0 +1,220 @@
+{
+  "_about": "The phone numbers of Plateau State offices, each from a published official source. Applied by `npm run leadership:apply -- --apply`. An office NOT listed has no number published that could be confirmed: callers are told so and the Contact Centre passes the request on. The state directory's filler numbers (+2348030000000 and the like) are never copied. `withdrawn` numbers were given to callers with no source; the checks refuse them anywhere.",
+  "checkedOn": "2026-12-23",
+  "offices": {
+    "MARD": {
+      "phones": [
+        "+2347073804747",
+        "+2348155133532"
+      ],
+      "source": "State directory (plateaustate.gov.ng/mdas), read 23 Dec 2026. The newer entry for this ministry repeats Kurgwi college's number and email, so the older one, which carries the ministry's own email, is used"
+    },
+    "MoBEP": {
+      "phones": [
+        "+2348060643825"
+      ],
+      "source": "State directory (plateaustate.gov.ng/mdas), read 23 Dec 2026"
+    },
+    "MOH": {
+      "phones": [
+        "+2348035990349"
+      ],
+      "source": "State directory (plateaustate.gov.ng/mdas), read 23 Dec 2026"
+    },
+    "MOJ": {
+      "phones": [
+        "+2348138562770"
+      ],
+      "source": "State directory (plateaustate.gov.ng/mdas), read 23 Dec 2026"
+    },
+    "MLSTP": {
+      "phones": [
+        "+2349098634499"
+      ],
+      "source": "plagis.plateaustate.gov.ng/contact-us and the ministry's Facebook page, 23 Dec 2026. The state directory repeats the Ministry of Agriculture's numbers here"
+    },
+    "MLGCA": {
+      "phones": [
+        "+2348065822795",
+        "+2348060855925"
+      ],
+      "source": "State directory (plateaustate.gov.ng/mdas), read 23 Dec 2026"
+    },
+    "MOSTI": {
+      "phones": [
+        "+2348035960069"
+      ],
+      "source": "State directory (plateaustate.gov.ng/mdas), read 23 Dec 2026"
+    },
+    "MOT": {
+      "phones": [
+        "+2348101018911"
+      ],
+      "source": "State directory (plateaustate.gov.ng/mdas), read 23 Dec 2026"
+    },
+    "MWASD": {
+      "phones": [
+        "+2348163286923",
+        "+2348030432108"
+      ],
+      "source": "State directory (plateaustate.gov.ng/mdas), read 23 Dec 2026"
+    },
+    "MYSD": {
+      "phones": [
+        "+2347039733474",
+        "+2348143726643"
+      ],
+      "source": "State directory (plateaustate.gov.ng/mdas), read 23 Dec 2026"
+    },
+    "OAG": {
+      "phones": [
+        "+2348032805371"
+      ],
+      "source": "State directory (plateaustate.gov.ng/mdas), read 23 Dec 2026"
+    },
+    "SAI": {
+      "phones": [
+        "+2348036916250",
+        "+2347086571082"
+      ],
+      "source": "State directory (plateaustate.gov.ng/mdas), read 23 Dec 2026"
+    },
+    "PLASCHEMA": {
+      "phones": [
+        "+2347007528328"
+      ],
+      "source": "State directory (plateaustate.gov.ng/mdas), read 23 Dec 2026; the agency's FAQ page (0700-PLATEAU) and Facebook page give the same"
+    },
+    "PEPSA": {
+      "phones": [
+        "+2347044283993"
+      ],
+      "source": "State directory (plateaustate.gov.ng/mdas), read 23 Dec 2026"
+    },
+    "PSIRS": {
+      "phones": [
+        "+2348031230301",
+        "+2347056990777"
+      ],
+      "source": "State directory (plateaustate.gov.ng/mdas), read 23 Dec 2026; psirs.gov.ng gives the same"
+    },
+    "PLASEMA": {
+      "phones": [
+        "+2348035635311",
+        "+2347070998794"
+      ],
+      "source": "State directory (plateaustate.gov.ng/mdas), read 23 Dec 2026"
+    },
+    "PSDMCMA": {
+      "phones": [
+        "+2348065909268"
+      ],
+      "source": "State directory (plateaustate.gov.ng/mdas), read 23 Dec 2026"
+    },
+    "PLASMEDA": {
+      "phones": [
+        "+2349164825537"
+      ],
+      "source": "State directory (plateaustate.gov.ng/mdas), read 23 Dec 2026"
+    },
+    "PESGL": {
+      "phones": [
+        "+2348062423115"
+      ],
+      "source": "State directory (plateaustate.gov.ng/mdas), read 23 Dec 2026"
+    },
+    "PSSB": {
+      "phones": [
+        "+2348038724158"
+      ],
+      "source": "State directory (plateaustate.gov.ng/mdas), read 23 Dec 2026"
+    },
+    "PSEC": {
+      "phones": [
+        "+2347088923274"
+      ],
+      "source": "State directory (plateaustate.gov.ng/mdas), read 23 Dec 2026"
+    },
+    "PRTVC": {
+      "phones": [
+        "+2348171843002"
+      ],
+      "source": "State directory (plateaustate.gov.ng/mdas), read 23 Dec 2026"
+    },
+    "PSSH": {
+      "phones": [
+        "+2347036120895"
+      ],
+      "source": "State directory (plateaustate.gov.ng/mdas), read 23 Dec 2026"
+    },
+    "HMB": {
+      "phones": [
+        "+2348065302359"
+      ],
+      "source": "State directory (plateaustate.gov.ng/mdas), read 23 Dec 2026"
+    },
+    "PSBS": {
+      "phones": [
+        "+2348037050376"
+      ],
+      "source": "State directory (plateaustate.gov.ng/mdas), read 23 Dec 2026. Its first number there has a digit too many and is left out"
+    },
+    "SDGs-PSU": {
+      "phones": [
+        "+2348065080133"
+      ],
+      "source": "State directory (plateaustate.gov.ng/mdas), read 23 Dec 2026"
+    },
+    "PSTC": {
+      "phones": [
+        "+2348034534215"
+      ],
+      "source": "State directory (plateaustate.gov.ng/mdas), read 23 Dec 2026"
+    },
+    "TSC": {
+      "phones": [
+        "+2349064500882"
+      ],
+      "source": "State directory (plateaustate.gov.ng/mdas), read 23 Dec 2026"
+    },
+    "LGSC": {
+      "phones": [
+        "+2348036073126"
+      ],
+      "source": "State directory (plateaustate.gov.ng/mdas), read 23 Dec 2026"
+    },
+    "PMDC": {
+      "phones": [
+        "+2348037042854",
+        "+2349036472525"
+      ],
+      "source": "State directory (plateaustate.gov.ng/mdas), read 23 Dec 2026"
+    },
+    "CAST": {
+      "phones": [
+        "+2348036075955"
+      ],
+      "source": "State directory (plateaustate.gov.ng/mdas), read 23 Dec 2026"
+    },
+    "CSDA": {
+      "phones": [
+        "+2347067798704"
+      ],
+      "source": "State directory (plateaustate.gov.ng/mdas), read 23 Dec 2026"
+    }
+  },
+  "withdrawn": {
+    "07007001111": "PLASCHEMA; its FAQ page, its Facebook page and the state directory give 0700-752-8328",
+    "07033547890": "Finance, Services Guide",
+    "07035412200": "Health, Services Guide",
+    "07031122334": "Education, Services Guide",
+    "07036200100": "Agriculture, Services Guide",
+    "07040056789": "Works, Services Guide",
+    "08035100345": "PLASCHEMA, Services Guide",
+    "08033501122": "PSIRS, Services Guide",
+    "07033400120": "PITA, Services Guide",
+    "07031100220": "Civil Service Commission, Services Guide",
+    "07033999001": "Office of the Governor, Services Guide",
+    "07033999002": "Deputy Governor's Office, Services Guide"
+  }
+}

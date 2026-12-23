@@ -1,5 +1,5 @@
 /**
- * Refuse to run destructive tooling against a hosted database.
+ * Refuse to run destructive tooling against any database but a local one.
  *
  * Why this exists: the test harness, the probes and the Jest suite create real
  * organizations through the real API — that is precisely why they catch bugs
@@ -8,9 +8,10 @@
  * meant hand-written SQL against the production database.
  *
  * Nothing here inspects credentials or contacts the server. It reads the host
- * out of DATABASE_URL and compares it against the managed-Postgres providers.
- * A local database is the default assumption; anything remote must be opted
- * into out loud.
+ * out of DATABASE_URL and lets only this machine through: localhost, 127.0.0.1,
+ * ::1 or the Postgres socket. Until 23 Dec 2026 it listed the hosting companies
+ * instead and took everything else for local, production included: there the
+ * database is `postgres:5432`, on the server's own compose network.
  *
  * Seeding production IS a legitimate operation, so this is a speed bump and
  * not a wall:
@@ -22,6 +23,7 @@
  *   require('./guard-production-db').assertLocalDatabase('the seed')
  */
 
+// Only to name what was found; what is allowed is decided by isLocal().
 const HOSTED_PROVIDERS = [
   { pattern: /supabase\.(com|co)/i, name: 'Supabase' },
   { pattern: /rds\.amazonaws\.com/i, name: 'Amazon RDS' },
@@ -42,17 +44,24 @@ function maskUrl(url) {
   return String(url).replace(/:\/\/[^@/]*@/, '://***@');
 }
 
-/** The provider this URL points at, or null when it looks local. */
+/** The host Prisma would connect to: `?host=` (a socket) wins over the address. Null when it cannot be read. */
+function hostOf(url) {
+  try {
+    const u = new URL(url);
+    return (u.searchParams.get('host') || u.hostname).replace(/^\[|\]$/g, '');
+  } catch {
+    return null;
+  }
+}
+
+const isLocal = (host) => /^(localhost|127\.0\.0\.1|::1)$/i.test(host ?? '') || /^\/(var\/)?run(\/|$)/.test(host ?? '');
+
+/** What this URL points at when it is not this machine, or null when it is (or no URL is set). */
 function hostedProvider(url) {
   if (!url) return null;
-  let host;
-  try {
-    host = new URL(url).hostname;
-  } catch {
-    host = String(url); // unparseable — match against the raw string instead
-  }
-  if (/^(localhost|127\.0\.0\.1|::1|0\.0\.0\.0)$/i.test(host)) return null;
-  return HOSTED_PROVIDERS.find((p) => p.pattern.test(host))?.name ?? null;
+  const host = hostOf(url);
+  if (isLocal(host)) return null;
+  return HOSTED_PROVIDERS.find((p) => p.pattern.test(host ?? String(url)))?.name ?? (host ? `the server "${host}"` : 'an address that could not be read');
 }
 
 /**
@@ -64,7 +73,7 @@ function assertLocalDatabase(purpose = 'this script') {
   const provider = hostedProvider(url);
   if (!provider) return;
 
-  if (process.env[OVERRIDE]) {
+  if (process.env[OVERRIDE] === '1') {
     console.warn(
       `\n⚠  ${OVERRIDE} is set — running ${purpose} against ${provider}: ${maskUrl(url)}\n`
     );
@@ -72,7 +81,7 @@ function assertLocalDatabase(purpose = 'this script') {
   }
 
   console.error(
-    `\n✗ Refusing to run ${purpose} against a hosted database.\n` +
+    `\n✗ Refusing to run ${purpose} against a database that is not on this machine.\n` +
       `\n  DATABASE_URL → ${provider}: ${maskUrl(url)}\n` +
       `\n  This writes real rows. The harness and probes register organizations\n` +
       `  through the real API; pointed at production once they left 358 test\n` +

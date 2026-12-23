@@ -644,8 +644,10 @@ export class ElevenLabsAgentService implements OnModuleInit, OnModuleDestroy {
       // reconnection.
       try {
         await client.conversationalAi.whatsappAccounts.update(previousWhatsAppId, {
-          agentId: sync.agentId,
-        } as any);
+          // `agentId` is not a field of this request: sent with a cast, it was
+          // ignored and the line stayed on the deleted agent.
+          assignedAgentId: sync.agentId,
+        });
         restored.push(`WhatsApp line ${previousWhatsAppId} re-assigned to the new agent.`);
       } catch (err: any) {
         manualFollowUp.push(

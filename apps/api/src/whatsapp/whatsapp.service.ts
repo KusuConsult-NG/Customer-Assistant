@@ -183,6 +183,31 @@ export class WhatsappService {
    *   "contact not found" check and both attempt .create().
    */
   async processIncomingWebhook(body: any, correlationId: string): Promise<void> {
+    // Meta may put several entries, changes and messages in one delivery, and
+    // does not send again what it got a 200 for. Each is handled on its own, in
+    // the order given; one that fails does not cost the citizens after it.
+    const items: any[] = [];
+    for (const entry of body?.entry ?? []) {
+      for (const change of entry?.changes ?? []) {
+        const { messages, statuses, calls, ...value } = change?.value ?? {};
+        const one = (part: object) => items.push({ ...body, entry: [{ ...entry, changes: [{ ...change, value: { ...value, ...part } }] }] });
+        for (const s of statuses ?? []) one({ statuses: [s] });
+        for (const c of calls ?? []) one({ calls: [c] });
+        for (const m of messages ?? []) {
+          const sender = (value.contacts ?? []).filter((c: any) => c?.wa_id === m?.from);
+          one({ messages: [m], ...(sender.length ? { contacts: sender } : {}) });
+        }
+      }
+    }
+    if (items.length <= 1) return this.processOneWebhookItem(items[0] ?? body, correlationId);
+    let failure: unknown;
+    for (const [i, item] of items.entries()) {
+      await this.processOneWebhookItem(item, `${correlationId}-${i + 1}`).catch((err) => (failure ??= err));
+    }
+    if (failure) throw failure;
+  }
+
+  private async processOneWebhookItem(body: any, correlationId: string): Promise<void> {
     const timer = log.startTimer();
     try {
       const entry = body?.entry?.[0];
@@ -1356,24 +1381,6 @@ export class WhatsappService {
       }
       throw err;
     }
-  }
-
-  async getConversations(organizationId: string) {
-    // messages must be the LAST 50, not the first 50 — with asc+take, any
-    // conversation longer than 50 messages showed only its OLDEST messages
-    // and new activity never appeared in the console. Fetch desc, then
-    // restore chronological order for the UI.
-    const conversations = await prisma.conversation.findMany({
-      where: { organizationId },
-      include: {
-        contact: true,
-        messages: { orderBy: { sentAt: 'desc' }, take: 50 },
-        assignedUser: { select: { id: true, fullName: true, email: true } },
-      },
-      orderBy: { lastMessageAt: 'desc' },
-      take: 100, // paginate: never return unbounded result sets
-    });
-    return conversations.map((c: any) => ({ ...c, messages: [...c.messages].reverse() }));
   }
 
   /**
