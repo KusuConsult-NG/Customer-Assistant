@@ -54,7 +54,7 @@ describe('clear-agent-id', () => {
     const said: string[] = [];
     await clearAgentId(p, false, (l: string) => said.push(l));
     expect(p.hostedAgentConfig.updateMany).not.toHaveBeenCalled();
-    expect(said.join('\n')).toMatch(/Report only.*--apply/s);
+    expect(said.join('\n')).toMatch(/Report only[\s\S]*--apply/);
     await clearAgentId(p, true, () => undefined);
     expect(p.hostedAgentConfig.updateMany).toHaveBeenCalledWith({ where: { organizationId: 'o1' }, data: { agentId: null } });
   });

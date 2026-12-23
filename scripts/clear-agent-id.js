@@ -1,4 +1,3 @@
-#!/usr/bin/env node
 'use strict';
 /**
  * Disconnects the ElevenLabs agent from the contact centre, so a clean one can
