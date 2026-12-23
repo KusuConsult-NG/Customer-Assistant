@@ -198,6 +198,33 @@ function namedTrackedMarket(q: string): boolean {
 const NON_PROJECT_SERVICE_RE =
   /\b(how do i|how does|how can i|how to (?:register|enrol|enroll|apply|pay|renew|get|contact)|opening hours|working hours|office hours|work on saturdays?|phone number|hotline|contact number|email|website|where is|fee|fees|cost to|is bad|are bad|is broken|are broken|is spoilt|is damaged|not working|burst pipe|no water|collapsed|report a|complain)\b/i;
 
+/**
+ * State-wide totals the records state themselves, for a question that asks for one. 23 Dec 2026: "how many kilometres of
+ * road?" was answered "I don't have that information", while the Ministry of Works' own entry gives the lengths, under a
+ * title ("35 ongoing projects with 3 substantially completed…") that no question matches. Read from the records, never copied here.
+ */
+const ASKS_LENGTH_RE = /\b(km|kms|kilomet(?:er|re)s?|total\s+length|how\s+long)\b/i;
+const ASKS_COUNT_RE = /\b(how\s+many|number\s+of|total|count)\b/i;
+let cachedClassrooms: string | null = null;
+function recordedTotals(q: string): string {
+  let totals = '';
+  if (ASKS_LENGTH_RE.test(q) && /\b(roads?|highways?|construction)\b/i.test(q)) {
+    const p = loadTrackedProjects().find((x) => /total length of roads/i.test(x.details));
+    const [report, done] = p?.details.split(/\s*Delivered:\s*/) ?? [];
+    if (p) totals += `State-wide road totals, as the ${p.agency} recorded them (the date of its report is not given): ${report}${done ? ` Delivered: ${done}` : ''} `;
+  }
+  if (ASKS_COUNT_RE.test(q) && /\b(schools?|classrooms?)\b/i.test(q)) {
+    if (cachedClassrooms === null) {
+      const dir = findHubDir();
+      const file = dir && path.join(dir, '..', 'Governor-Caleb-Mutfwang-Projects-and-Achievements.md');
+      const text = file && fs.existsSync(file) ? fs.readFileSync(file, 'utf8').replace(/\*/g, '') : '';
+      cachedClassrooms = /constructed\/renovated ([\d,]+\+? [^,.\n]*classrooms[^,.\n]*)/i.exec(text)?.[1].trim() ?? '';
+    }
+    if (cachedClassrooms) totals += `State-wide: ${cachedClassrooms}, constructed or renovated; the records give no single count of schools, primary or secondary. `;
+  }
+  return totals;
+}
+
 export interface ProjectSearchResult {
   totalMatches: number;
   localMatches: number;
@@ -265,8 +292,11 @@ export function searchTrackedProjects(
   const matchedSectors = SECTOR_FILES.filter((s) => s.keywords.test(sectorQ)).map((s) => s.sector);
   const yearMatch = /\b(202[3-6])\b/.exec(q);
   const targetYear = yearMatch ? Number(yearMatch[1]) : null;
-  const wantCompleted = /\b(completed|finished|delivered)\b/i.test(q);
-  const wantOngoing = /\b(ongoing|in progress|current)\b/i.test(q);
+  const saysCompleted = /\b(completed|finished|delivered)\b/i.test(q);
+  const saysOngoing = /\b(ongoing|in progress|current|under construction)\b/i.test(q);
+  // Both asked for: neither is left out.
+  const wantCompleted = saysCompleted && !saysOngoing;
+  const wantOngoing = saysOngoing && !saysCompleted;
 
   // Need at least one concrete filter (LGA, sector, year, status, or specific keyword) to beat Qdrant
   if (facilityOnly && !targetLga) return null;
@@ -464,7 +494,9 @@ export function searchTrackedProjects(
     `${p.title.replace(/\s+/g, ' ').trim()} (${where ? `${p.isStatewide ? 'statewide' : p.lgas.join(', ')}, ` : ''}${state(p)})`;
   const unnamed = lead.length - top.length - others.length;
 
+  const totals = targetLga || targetYear ? '' : recordedTotals(q);
   const summary =
+    totals +
     `Found ${lead.length} tracked government project${lead.length === 1 ? '' : 's'} ${scopeParts.join(' ')}.${breakdown}` +
     (!wider
       ? ''

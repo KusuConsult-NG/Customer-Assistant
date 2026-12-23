@@ -125,3 +125,40 @@ it('a caller quietly listening to a long answer is not hung up on', async () => 
   expect(l.closed()).toBe(false);
   await l.s.finish('completed');
 }, 15_000);
+
+describe('totals the records hold (a call of 23 Dec 2026 was told there was no information)', () => {
+  it('completed and ongoing asked for together are both given', () => {
+    const r = searchTrackedProjects('How many roads have been completed and how many are ongoing')!;
+    expect(r.summary).toMatch(/Status: .*\bongoing/);
+    expect(r.summary).toMatch(/Status: .*\bcompleted/);
+    // Asked alone, each is still the only one given.
+    expect(searchTrackedProjects('completed roads')!.summary.split('\n')[0]).not.toMatch(/ongoing/);
+  });
+
+  it.each(['How many kilometer of roads have been constructed and completed', 'total length of roads', 'road construction kilometres completed and ongoing', 'how many km of road is still ongoing'])(
+    '"%s" gives the recorded lengths first',
+    (q) => {
+      const first = searchTrackedProjects(q)!.summary.split('\n')[0];
+      expect(first).toMatch(/1,089\.786 km/);
+      expect(first).toMatch(/175\.416 km/);
+      expect(first).toMatch(/21\.36%/);
+    },
+  );
+
+  it('a question about schools built gives the recorded classrooms, and says there is no count of schools', () => {
+    const first = searchTrackedProjects('number of primary and secondary schools renovated or constructed')!.summary.split('\n')[0];
+    expect(first).toMatch(/400\+? .*classrooms/);
+    expect(first).toMatch(/no (single )?count of schools/);
+  });
+
+  it('roads and schools asked together get both totals', () => {
+    const first = searchTrackedProjects('How many kilometres of roads have been completed? And the number of schools renovated or constructed.')!.summary.split('\n')[0];
+    expect(first).toMatch(/1,089\.786 km/);
+    expect(first).toMatch(/400\+? .*classrooms/);
+  });
+
+  it('no State total is given for one place, or for a question that is not about a total', () => {
+    for (const q of ['how many kilometres of roads in Mangu', 'road projects in Jos South', 'completed roads', 'schools renovated in Bokkos'])
+      expect(searchTrackedProjects(q)?.summary ?? '').not.toMatch(/1,089\.786|400\+? /);
+  });
+});
