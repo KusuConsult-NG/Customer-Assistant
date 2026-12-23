@@ -362,8 +362,12 @@ export function lookupLinesEnabled(): boolean {
 export function thanksFillerOn(): boolean {
   return /^(1|on|true|yes)$/i.test(process.env.LOCAL_VOICE_THANKS_FILLER?.trim() ?? '');
 }
-/** Owner, 16 Dec 2026: at most 2 fillers across an entire call (thank-you or lookup). */
-export const MAX_FILLERS_PER_CALL = 2;
+/**
+ * At most 4 fillers across an entire call (owner, 23 Dec 2026; 2 since 16 Dec): a caller who had heard both waited in
+ * silence through every later search and asked "Are you still with me?" (call 25e65ffb). Each language has at least
+ * four different lookup lines, so none repeats.
+ */
+export const MAX_FILLERS_PER_CALL = 4;
 export function maxFillersPerCall(): number {
   const raw = process.env.LOCAL_VOICE_MAX_FILLERS?.trim();
   if (raw === '0' || raw === 'off' || raw === 'false') return 0;
@@ -1750,7 +1754,7 @@ export class VoiceSession {
     this.warmVoice('turn');
     this.turnHoldAt = 0;
     this.armHoldCheck();
-    // Max 2 fillers per call, and at most 1 thank-you (owner, 16 Dec 2026).
+    // Max MAX_FILLERS_PER_CALL per call, and at most 1 thank-you (owner, 16 and 23 Dec 2026).
     if (this.ackTimer) clearTimeout(this.ackTimer);
     const delay = ackAfterMs();
     if (delay <= 0 || this.fillersSaid.length >= maxFillersPerCall()) return;
@@ -1791,7 +1795,7 @@ export class VoiceSession {
    * One lookup line (fillers.ts LOOKUP_LINES), when the reply has not started:
    * `enquiry` at LOCAL_VOICE_ACK_AFTER_MS after a caller's question, `tool` as
    * a lookup tool starts. Owner, 15 Dec 2026. At most one filler per reply,
-   * at most MAX_FILLERS_PER_CALL per call (16 Dec 2026), none on distress,
+   * at most MAX_FILLERS_PER_CALL per call, none on distress,
    * never the same line twice in a call, and only lines already on disk.
    */
   private playLookupLine(trigger: 'enquiry' | 'tool'): void {

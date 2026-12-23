@@ -212,17 +212,17 @@ describe('on a call (after the 30 Nov 2026 revert of #193)', () => {
     }
   });
 
-  it('fillers are capped at 2 per call and at most 1 thank-you, and never repeated (owner, 16 Dec 2026)', async () => {
+  it('fillers are capped at 4 per call and at most 1 thank-you, and never repeated (owner, 23 Dec 2026)', async () => {
     // The answer takes 2 s, past LOCAL_VOICE_ACK_AFTER_MS (1.5 s), so every question would get a line if uncapped.
     const t = await call(2_000, { reply: () => [{ type: 'text', delta: 'It is on Ahmadu Bello Way.' }] });
-    const questions = ['Where is the water board?', 'Where is the ministry of health?', 'Where is the SUBEB office?', 'Where is PLASCHEMA?'];
+    const questions = ['Where is the water board?', 'Where is the ministry of health?', 'Where is the SUBEB office?', 'Where is PLASCHEMA?', 'Where is the ministry of works?'];
     for (const q of questions) {
       t.stt().onFinal(q, true);
       await wait(2_700);
     }
     const said = t.events('voice_local_lookup_line').map((e) => e.data?.text);
-    expect(said).toHaveLength(2);
-    expect(new Set(said).size).toBe(2);
+    expect(said).toHaveLength(4);
+    expect(new Set(said).size).toBe(4);
     await t.cleanup();
   }, 45_000);
 
