@@ -197,9 +197,12 @@ export async function testCall(deps: CallDeps, t: Thresholds = DEFAULTS): Promis
     ended = (await deps.outcome(uuid).catch(() => '')).trim();
     if (!ended || ended === 'pending' || ended === 'unknown') await new Promise((r) => setTimeout(r, 250));
   }
-  stage('outcome', ended !== 'fallback' && ended !== '', ended === 'fallback' ? 'the line handed the call to the backup line' : `the line reports "${ended || 'nothing'}"`, started);
+  stage('outcome', endedProperly(ended), ended === 'fallback' ? 'the line handed the call to the backup line' : `the line reports "${ended || 'nothing'}"`, started);
   return out;
 }
+
+/** The line itself says the call ran to its end; "pending" or "unknown" after the wait is a call it never finished. */
+export const endedProperly = (ended: string): boolean => ended === 'completed' || ended === 'caller_hung_up';
 
 async function main() {
   const api = `http://127.0.0.1:${process.env.PORT || 4000}`;

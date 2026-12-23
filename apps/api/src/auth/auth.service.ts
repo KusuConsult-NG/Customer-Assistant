@@ -422,6 +422,7 @@ export class AuthService {
           organizationId: user.organizationId,
           organizationName: user.organization.name,
           isPlatformAdmin: user.isPlatformAdmin,
+          mdaName: user.mdaName ?? null,
         },
         ...tokens,
       };
@@ -632,6 +633,7 @@ export class AuthService {
         organizationId: updated.organizationId,
         organizationName: user.organization.name,
         isPlatformAdmin: updated.isPlatformAdmin,
+        mdaName: updated.mdaName ?? null,
       },
       ...tokens,
     };

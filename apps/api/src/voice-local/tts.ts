@@ -815,7 +815,10 @@ export class ElevenLabsTts implements SpeechEngine {
 export function isCacheable(text: string, personal: string[] = []): boolean {
   if (/\d/.test(text) || text.length > 400) return false;
   const lower = text.toLowerCase();
-  return !personal.some((p) => p && p.length >= 3 && lower.includes(p.toLowerCase()));
+  if (personal.some((p) => p && p.length >= 3 && lower.includes(p.toLowerCase()))) return false;
+  // Any one part of a name: a returning caller is greeted by the first alone.
+  const said = new Set(lower.split(/[^\p{L}\p{N}'-]+/u));
+  return !personal.some((p) => (p ?? '').toLowerCase().split(/[^\p{L}\p{N}'-]+/u).some((w) => w.length >= 3 && said.has(w)));
 }
 
 /** An engine in front of the SSD cache. */
@@ -918,7 +921,7 @@ export class CachedSpeech {
 
   async speak(
     text: string,
-    opts: { personal?: string[]; signal?: AbortSignal; alwaysCache?: boolean; urgent?: boolean; onChunk?: (slin: Buffer) => void; timing?: SpitchTiming } = {},
+    opts: { personal?: string[]; signal?: AbortSignal; alwaysCache?: boolean; keep?: boolean; urgent?: boolean; onChunk?: (slin: Buffer) => void; timing?: SpitchTiming } = {},
   ): Promise<{ audio: Buffer; cached: boolean; streamed?: boolean; timing?: SpitchTiming }> {
     const cacheable = !!this.cache && (opts.alwaysCache || isCacheable(text, opts.personal));
     const key = cacheable ? this.key(text) : '';
@@ -938,7 +941,8 @@ export class CachedSpeech {
           }
         : undefined,
     });
-    if (cacheable) {
+    // `keep: false`: a clip already on disk may be played, but this one is not added.
+    if (cacheable && opts.keep !== false) {
       // Heard in the background: the caller is not kept waiting for the check.
       const job: Promise<void> = this.keep(key, text, audio)
         .then(() => undefined)
