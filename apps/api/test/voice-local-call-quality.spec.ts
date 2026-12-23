@@ -118,6 +118,40 @@ describe('the flags on a finished call', () => {
   });
 });
 
+describe('what is not a broken rule (calls of 22 Dec 2026)', () => {
+  const at = (t: any, atSecs: number) => ({ ...t, atSecs });
+
+  it('a caller who says thank you and hangs up at once was not left without a reply', () => {
+    const t = [a('Hello.'), u('I need a callback about roads.'), a('Shall I book it?'), at(u('Yes. You can call back. Alright. Thank you.'), 84)];
+    expect(callFlags(t, [], 'en', null, { callerHungUpAt: 85 })).toEqual([]);
+    // Ten seconds of nothing, then they gave up: that is the fault this looks for.
+    expect(callFlags(t, [], 'en', null, { callerHungUpAt: 94 })).toEqual([{ turn: 2, code: 'no_reply' }]);
+    // The line ended the call itself: the caller did not leave.
+    expect(callFlags(t, [])).toEqual([{ turn: 2, code: 'no_reply' }]);
+  });
+
+  it('"anything else?" after each answer is not the same question asked twice', () => {
+    const t = [
+      a('Hello.'),
+      u('Who is the Speaker of the House?'),
+      a('The Speaker is Rt. Hon. A. What else would you like to know, sir?'),
+      u('Who is the Commissioner for Information?'),
+      a('The Commissioner is Rt. Hon. B. What else would you like to know, sir?'),
+      u('And the budget please.'),
+      a('It is on the website. Is there anything else I can help you with today?'),
+      u('The First Lady as well.'),
+      a('She is Mrs. C. Is there anything else I can help you with today?'),
+    ];
+    expect(callFlags(t, [])).toEqual([]);
+  });
+
+  it('asking again because the answer was not heard is not a repeat; asking again without saying so is', () => {
+    const again = (reply: string) => callFlags([a('Hello.'), u('English please.'), a('Where are you calling from?'), u('From here.'), a(reply)], []);
+    expect(again("Sorry, sir, I didn't catch the name of the place. Where are you calling from?")).toEqual([]);
+    expect(again('Okay, sir. Where are you calling from?')).toEqual([{ turn: 2, code: 'repeated_question' }]);
+  });
+});
+
 describe('on the System Health page', () => {
   const now = new Date('2026-12-02T12:00:00Z');
   const snap = (events: any[]): HealthSnapshot => ({

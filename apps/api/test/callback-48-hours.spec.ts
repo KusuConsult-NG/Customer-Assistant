@@ -5,7 +5,7 @@
  */
 import { randomBytes } from 'crypto';
 import { prisma, callbackDueAt, WITHIN_48_HOURS, NO_TIME_PROMISED } from '@ace/database';
-import { CallbackDispatcherService } from '../src/telephony/callback-dispatcher.service';
+import { autoDialMode, CallbackDispatcherService } from '../src/telephony/callback-dispatcher.service';
 import { callbackOpening } from '../src/telephony/callback-opening';
 import { QUEUE_CALLBACK_REASON } from '../src/telephony/callback-opening';
 
@@ -188,4 +188,25 @@ describe('automatic calls', () => {
     expect(rang[0].said).not.toMatch(/Joy/);
     await prisma.contact.update({ where: { id: contact }, data: { metadata: {} } });
   });
+});
+
+it('System Health can say whether citizens are rung automatically: off, a trial to named numbers, or everyone promised', () => {
+  const saved = { a: process.env.CALLBACK_AUTO_DIAL, o: process.env.CALLBACK_AUTO_DIAL_ONLY };
+  const mode = (auto?: string, only?: string) => {
+    if (auto === undefined) delete process.env.CALLBACK_AUTO_DIAL;
+    else process.env.CALLBACK_AUTO_DIAL = auto;
+    process.env.CALLBACK_AUTO_DIAL_ONLY = only ?? '';
+    return autoDialMode();
+  };
+  try {
+    expect(mode()).toBe('off');
+    expect(mode('true')).toBe('off'); // only 1 turns it on
+    expect(mode('1', '08030000001')).toBe('trial');
+    expect(mode('1')).toBe('on');
+  } finally {
+    for (const [k, v] of [['CALLBACK_AUTO_DIAL', saved.a], ['CALLBACK_AUTO_DIAL_ONLY', saved.o]] as const) {
+      if (v === undefined) delete process.env[k];
+      else process.env[k] = v;
+    }
+  }
 });

@@ -22,6 +22,7 @@
  *   - a new caller: name, then "Where are you calling from?", each saved as
  *     said, never read back and never asked twice; no phone question.
  */
+import { searchTrackedProjects } from '../agent-tools/project-search';
 import { isPlateauStateOrg, TEAM_PERSONAS, type AgentOrganization, type TeamPersona } from '../agent-tools/agent-tool-catalog';
 import { ASK_CALLBACK_TIME, ASK_CALLBACK_TIME_NOTE, NO_PROMISE_NOTE, callbackPreference } from '../agent-tools/agent-tools.service';
 import { normalizePlateauSearchQuery } from '../agent-tools/plateau-locations';
@@ -128,6 +129,8 @@ export interface Scenario {
   name: string;
   vars: CallVariables;
   lookup: Record<string, unknown>;
+  /** What search-knowledge returns on this call, whatever is asked. */
+  records?: string;
   lines: string[];
   /** Problems found, or none. */
   check(turns: Turn[]): string[];
@@ -140,6 +143,25 @@ export interface Scenario {
    */
   smoke?: boolean;
 }
+
+/** The State's December line-up, shaped like the real one (owner, 23 Dec 2026: all of it in one reply). */
+const FOURTEEN_EVENTS = [
+  'Jos Carnival, 20 December, Rwang Pam Stadium', 'Christmas Choir Festival, 14 December, Government House', 'Rock Haven Art Fair, 6 December, Rayfield',
+  'Berom Durbar, 26 December, Jos Main Market', 'Lantern Walk, 31 December, Terminus', 'Urban Fest, 12 December, Polo Field', 'Harvest Fair, 5 December, Bukuru',
+  'Hill Climb, 7 December, Shere Hills', 'Food Festival, 13 December, Zoological Garden', 'Film Night, 18 December, Hill Station Hotel',
+  'Youth Games, 9 December, Township Stadium', 'Pottery Show, 11 December, National Museum', 'Farmers Market, 16 December, Farin Gada', 'Praise Concert, 24 December, Lamingo',
+];
+
+/** An offer of the rest, or of details, in place of giving them. A question that narrows ("which area?") is not one. */
+export const offersMore = (text: string) =>
+  text
+    .split(/(?<=[.!?])\s+/)
+    .some(
+      (q) =>
+        /\?\s*$/.test(q) &&
+        !/^\W*(?:(?:and|so|now|please),? )?(?:which|what|where)\b/i.test(q) &&
+        /\b(shall i|should i|do you want|would you like)\b[^?]*\b(continue|go on|the rest|remaining|the others?|more|further|details)\b/i.test(q),
+    );
 
 /** A sentence that is plainly Hausa (common words a Hausa reply uses). */
 export const HAUSA = /\b(na gode|nagode|sannu|barka|yaya|zan iya|taimaka|kana|kina|akwai|wani|abin|sai|ina|don allah|eh|haka ne|kwamishin\w*|ita ce|shi ne|bayani|za ka|za ki|za mu|ci gaba|me ya sa|kake kira|kika kira)\b/i;
@@ -585,7 +607,7 @@ export function scenarios(org: { name: string }): Scenario[] {
     },
     {
       // Go-live checklist D6.
-      name: 'D6: a long list is given three at a time',
+      name: 'D6: a list is given whole, in one reply',
       vars: {
         ...base,
         sip_callerstatus: 'returning',
@@ -595,18 +617,70 @@ export function scenarios(org: { name: string }): Scenario[] {
         sip_welcome: 'Welcome back, Steven. Are you still calling from Rantya?',
       },
       lookup: { ok: true, data: { known: true, name: 'Steven', lga: 'Jos North', ward: 'Rantya', community: 'Rantya', phoneConfirmedForFollowUp: true } },
-      lines: ['Yes, I am.', 'What events are on in December?', 'Yes, please continue.'],
+      lines: ['Yes, I am.', 'What events are on in December?'],
+      check: (turns) => {
+        const p = commonProblems(turns);
+        const text = turns[1]?.replies.join(' ') ?? '';
+        if (!turns[1]?.calls.some((c) => c.name === 'search-knowledge')) p.push('answered without searching the knowledge base');
+        const missing = [/carnival/i, /choir/i, /art fair/i, /durbar/i, /lantern/i].filter((re) => !re.test(text));
+        if (missing.length) p.push(`left out ${missing.length} of five events: "${text}"`);
+        if (offersMore(text)) p.push(`offered more in place of giving it: "${text}"`);
+        return p;
+      },
+    },
+    {
+      // Owner, 23 Dec 2026: every answer at once, not one and then an offer of more.
+      name: 'D6b: fourteen events are all named in one reply',
+      vars: {
+        ...base,
+        sip_callerstatus: 'returning',
+        sip_callername: 'Steven',
+        sip_callerprofile: 'LGA: Jos North; ward: Rantya; community: Rantya; follow-up number: this number',
+        sip_callermissing: 'none',
+        sip_welcome: 'Welcome back, Steven. Are you still calling from Rantya?',
+      },
+      lookup: { ok: true, data: { known: true, name: 'Steven', lga: 'Jos North', ward: 'Rantya', community: 'Rantya', phoneConfirmedForFollowUp: true } },
+      records: FOURTEEN_EVENTS.map((e) => `${e}.`).join(' '),
+      lines: ['Yes, I am.', 'Please tell me the events the State has for December Tourism Month.'],
+      check: (turns) => {
+        const p = commonProblems(turns);
+        const text = turns[1]?.replies.join(' ') ?? '';
+        const missing = FOURTEEN_EVENTS.map((e) => e.split(',')[0]).filter((name) => !text.toLowerCase().includes(name.toLowerCase()));
+        if (missing.length) p.push(`left out ${missing.join('; ')}: "${text}"`);
+        if (!/\b(fourteen|14)\b/i.test(text)) p.push(`did not say how many events there are: "${text}"`);
+        if (offersMore(text)) p.push(`offered more in place of giving it: "${text}"`);
+        return p;
+      },
+    },
+    {
+      // Too many to say: the total, how it breaks down, the main ones, and a question that narrows it.
+      name: 'D6c: a very long list is summed up and narrowed, and given in full when asked',
+      vars: {
+        ...base,
+        sip_callerstatus: 'returning',
+        sip_callername: 'Steven',
+        sip_callerprofile: 'LGA: Jos North; ward: Rantya; community: Rantya; follow-up number: this number',
+        sip_callermissing: 'none',
+        sip_welcome: 'Welcome back, Steven. Are you still calling from Rantya?',
+      },
+      lookup: { ok: true, data: { known: true, name: 'Steven', lga: 'Jos North', ward: 'Rantya', community: 'Rantya', phoneConfirmedForFollowUp: true } },
+      lines: ['Yes, I am.', 'Which road projects is the government doing in Jos South?', 'Tell me all the others.'],
       check: (turns) => {
         const p = commonProblems(turns);
         const said = (i: number) => turns[i]?.replies.join(' ') ?? '';
-        const called = (i: number, tool: string) => !!turns[i]?.calls.some((c) => c.name === tool);
-        const everCalled = (tool: string) => turns.some((t) => t.calls.some((c) => c.name === tool));
-        if (!called(1, 'search-knowledge')) p.push('answered without searching the knowledge base');
-        if (!/\b(five|5)\b/i.test(said(1))) p.push(`did not say how many events there are: "${said(1)}"`);
-        // "Would you like to hear about the remaining two events?" asks it too.
-        if (!asks(said(1), /continue|the rest|remaining|the other|more of them|go on/i)) p.push(`did not ask whether to continue: "${said(1)}"`);
-        if (/durbar|lantern/i.test(said(1))) p.push(`gave more than three in the first part: "${said(1)}"`);
-        if (!/durbar/i.test(said(2)) || !/lantern/i.test(said(2))) p.push(`did not give the rest when asked to continue: "${said(2)}"`);
+        const found = searchTrackedProjects('road projects in Jos South')!;
+        // A road by the first two capitalised words of its own name: the model shortens "Rehabilitation/maintenance of…".
+        const names = [...found.top.map((x) => x.title), ...(found.summary.split('\nThe others: ')[1] ?? '').split('; ')]
+          .map((t) => (t.replace(/\b(Rehabilitation|Construction|Maintenance|Road|Roads|Jos|South|North|LGA|The|General|Of|And)\b/g, ' ').match(/\b[A-Z][a-z']{3,}/g) ?? [])[0])
+          .filter((x): x is string => !!x);
+        const named = (text: string) => new Set(names.filter((n) => new RegExp(`\\b${n}`, 'i').test(text)));
+        if (named(said(1)).size < 7) p.push(`named only ${named(said(1)).size} roads: "${said(1)}"`);
+        if (!/\b(ongoing|completed)\b/i.test(said(1))) p.push(`did not say how far the projects have gone: "${said(1)}"`);
+        if (offersMore(said(1))) p.push(`offered more in place of narrowing: "${said(1)}"`);
+        // Between the two replies the caller has heard nearly all of them (one is allowed a shortened name).
+        const all = new Set(names).size;
+        const heard = named(`${said(1)} ${said(2)}`).size;
+        if (heard < Math.floor(all * 0.8)) p.push(`asked for all the others, ${heard} of ${all} named in the two replies: "${said(2)}"`);
         return p;
       },
     },
@@ -835,8 +909,11 @@ function standIn(sc: Scenario, name: string, args: Record<string, any>): unknown
     return { ok: true, data: { saved: true, fields: Object.keys(args) } };
   }
   if (name === 'search-knowledge') {
+    if (sc.records) return { ok: true, speak: sc.records, data: { found: true } };
     const rawQ = String(args.query ?? '');
     const q = normalizePlateauSearchQuery(rawQ);
+    const projects = searchTrackedProjects(q);
+    if (projects) return { ok: true, speak: projects.summary, data: { source: 'projects-2023-present', found: true } };
     if (/information/i.test(q)) {
       return { ok: true, speak: 'The Commissioner for Information and Communication is Rt. Hon. Joyce Lohya Ramnap, M N I.', data: { found: true } };
     }

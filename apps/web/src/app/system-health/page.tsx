@@ -18,6 +18,7 @@ interface HealthStatus {
     spitch?: { atOnceLimit: number; atOnceNow: number; atOncePeakLastHour: number; busiestMinuteSpeechSeconds: number; speechAllowancePerMinute: number; waitsLastHour: number; longestWaitMsLastHour: number };
   };
   phone: { callsToday: number; failoversLastHour: number; failovers24h: Array<{ reason: string; count: number }>; lastFailover: { at: string; reason: string } | null };
+  callbacks?: { auto: 'off' | 'trial' | 'on'; lineReady: boolean; overdue: number; failed: number };
   queue: {
     waitingNow: number; joined24h: number; admitted24h: number; abandoned24h: number; timedOut24h: number; full24h: number;
     callbacks24h: number; unansweredLastHour: number; longestWaitSeconds24h: number | null; averageWaitSeconds24h: number | null;
@@ -220,6 +221,18 @@ export default function SystemHealthPage() {
                   {status.phone.failovers24h.map((f) => (
                     <Row key={f.reason} label={REASONS[f.reason] ?? f.reason} value={f.count} />
                   ))}
+                </div>
+              )}
+              {status.callbacks && (
+                <div className="pt-1">
+                  <p className="text-xs uppercase tracking-wide text-slate-500">Calling citizens back</p>
+                  <Row
+                    label="Automatic callbacks"
+                    value={{ off: 'Off: staff make the calls', trial: 'Trial: only the test numbers', on: 'On' }[status.callbacks.auto]}
+                  />
+                  <Row label="Phone bridge ready to call out" value={status.callbacks.lineReady ? 'Yes' : 'No'} bad={!status.callbacks.lineReady} />
+                  <Row label="Callbacks overdue" value={status.callbacks.overdue} bad={status.callbacks.overdue > 0} />
+                  <Row label="Could not be reached (24 h)" value={status.callbacks.failed} bad={status.callbacks.failed > 0} />
                 </div>
               )}
               {status.phone.lastFailover && <p className="text-xs text-slate-500">Last: {ago(status.phone.lastFailover.at)} — {status.phone.lastFailover.reason}</p>}

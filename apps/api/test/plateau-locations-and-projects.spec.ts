@@ -87,12 +87,12 @@ describe('Smart 2023-present government project search', () => {
     expect(projects.length).toBeGreaterThanOrEqual(500);
   });
 
-  it('filters by LGA (including ASR spellings), prioritises local projects, and returns concise top-3 summary', () => {
+  it('filters by LGA (including ASR spellings), prioritises local projects, and gives every one of them', () => {
     const waterJosNorth = searchTrackedProjects('What water projects has the government done in Jos North?');
     expect(waterJosNorth).not.toBeNull();
     expect(waterJosNorth!.lga).toBe('Jos North');
     expect(waterJosNorth!.localMatches).toBeGreaterThan(0);
-    expect(waterJosNorth!.top.length).toBeLessThanOrEqual(3);
+    expect(waterJosNorth!.top.length).toBeGreaterThanOrEqual(waterJosNorth!.localMatches);
     expect(waterJosNorth!.top[0].lgas).toContain('Jos North');
 
     const quaanPan = searchTrackedProjects('What projects are in Kwan Pan?');
@@ -137,7 +137,7 @@ describe('Smart 2023-present government project search', () => {
     const res = searchTrackedProjects('I want to know the root project that the governor has done in');
     expect(res).not.toBeNull();
     expect(res!.sector).toBe('Public Works & Roads');
-    expect(res!.top.length).toBe(3);
+    expect(res!.top.length).toBe(10);
     expect(res!.top.every((p) => p.sector === 'Public Works & Roads')).toBe(true);
     expect(res!.top.every((p) => /\b(road|roads|highway|bridge|asphalt|flyover|interchange|culvert|junction)\b/i.test(p.title))).toBe(true);
     expect(res!.summary).not.toMatch(/PEPSA Staff Health Check-up|Solar Grid/i);
@@ -276,7 +276,10 @@ describe('Smart 2023-present government project search', () => {
   it('answers a Jos South water question with water projects, not transformers or electricity (live call, 11 Dec 2026)', () => {
     const r = searchTrackedProjects('Do you know the water project in Jos South under this administration of Caleb Mutfwang?')!;
     expect(r).not.toBeNull();
-    expect(r.top).toHaveLength(3);
+    // The one in Jos South alone, and the five it shares with other local governments, all named.
+    expect(r.totalMatches).toBeGreaterThanOrEqual(3);
+    expect(r.summary.split('Also covering Jos South: ')[1].split('; ')).toHaveLength(r.totalMatches - r.top.length);
+    expect(r.summary).not.toMatch(/toilet|transformer/i);
     for (const p of r.top) {
       expect(p.title).toMatch(/water|borehole|pipeline|wash/i);
       expect(p.title).not.toMatch(/transformer|electricity/i);

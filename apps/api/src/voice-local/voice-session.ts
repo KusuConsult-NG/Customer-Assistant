@@ -1,4 +1,5 @@
 import { FRAME_BYTES, FRAME_MS } from './audiosocket';
+import { FULL_ANSWER_NOTE } from '../agent-tools/full-answers';
 import { BARGE_IN_RMS, CALLER_VOICE_RMS, NoiseFloor, noiseLimitsMode } from './noise';
 import { CallRecorder, forPlayback, rms, silence, StreamingPlaybackEdges, toFrames } from './pcm';
 import { MORE_LINES, holdLinesInOrder, holdNeeded, replyIsComing, ALL_FILLERS, ALL_HAUSA_FILLERS, ALL_PIDGIN_FILLERS, agentAskedSomething, BEFORE_YOU_GO_LINES, CHECK_IN_LINES, FOLLOW_UP_LINES, nextMoreLine, LOOKUP_TOOLS, REPEAT_LINES, isCallerEnquiry, sentencesThatMayAsk, isDistress, lookupPool, pickFiller, thanksPool, withoutEchoedAck } from './fillers';
@@ -1977,7 +1978,9 @@ export class VoiceSession {
 
   private checkSilence(): void {
     if (this.outcome) return;
-    const quietFor = this.now() - this.lastCallerSpeech;
+    // Since anything was last heard on the line, the assistant included: a caller listening to a
+    // three-minute list was hung up on in the middle of it.
+    const quietFor = this.now() - this.lastActivity;
     if (quietFor >= SILENCE_HANGUP_MS) {
       void this.finish('completed');
       return;
@@ -3027,7 +3030,8 @@ export class VoiceSession {
   /** Until everything queued has been heard (bounded, so a stuck queue cannot hold the line). */
   private async drain(maxMs = 30_000): Promise<void> {
     await this.speechChain.catch(() => undefined);
-    const until = this.now() + maxMs;
+    // A long answer has minutes of sound waiting: it is all played before the call ends.
+    const until = this.now() + Math.max(maxMs, this.playQueue.length * FRAME_MS + 5_000);
     while (this.playQueue.length && this.now() < until && !this.outcome) {
       await new Promise((r) => setTimeout(r, FRAME_MS));
     }
@@ -4147,7 +4151,7 @@ export const NOT_FOR_RECORDS_RESULT = {
     'Answer it yourself in one or two sentences (if asked, say honestly that you are the AI assistant), then carry the call on. Do not offer a callback for it.',
 };
 
-/** What the model is told with every knowledge answer on the phone line: lists three at a time, and no answer means a callback offer. */
+/** What the model is told with every knowledge answer on the phone line: all of it at once, and no answer means a callback offer. */
 export function knowledgeGuidance(result: any, opts?: { prefetched?: boolean }): string {
   const found = result?.data?.found !== false && String(result?.speak ?? '').trim() !== '';
   // The owner's rule of 29 Nov 2026 (call-setup KNOWLEDGE_RULE): the index only.
@@ -4159,7 +4163,7 @@ export function knowledgeGuidance(result: any, opts?: { prefetched?: boolean }):
     : 'First verify that this result actually answers the exact office or question the caller asked; if it only mentions a different office or topic, do NOT read it aloud — say plainly that you do not have that information and, in the SAME reply, offer to book a desk-officer callback (request-callback).';
   return (
     `${mismatch} Answer ONLY from this result; add nothing from your own knowledge. ` +
-    'Speak it on the phone: if it lists more than three items (events, offices, programmes, steps), first say how many there are, give the first three, and ask whether to continue; give the rest only if they say yes.'
+    FULL_ANSWER_NOTE
   );
 }
 

@@ -30,6 +30,7 @@ import { speakableHonours } from './spoken-names';
 import { BadRequestException, HttpException, HttpStatus, Injectable, Logger, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
 import { plainSpokenText } from './spoken-text';
 import { SPOKEN_FORM_INSTRUCTION } from './agent-tool-catalog';
+import { FULL_ANSWER_NOTE } from './full-answers';
 import { mergeHybridResults, queryTerms, relevantPassage } from './relevant-passage';
 import { AgentKeyGuard } from './agent-key.guard';
 import { caseClassFor } from './call-report';
@@ -2005,7 +2006,7 @@ export class AgentToolsService implements OnModuleInit, OnModuleDestroy {
           return {
             ok: true,
             speak: lgaFact,
-            data: { source: 'lga-list', instruction: 'Give the number first. Read the names only if the caller asked for them, or offer to.' },
+            data: { source: 'lga-list', instruction: 'If the caller asked how many, give the number. If they asked which, give every name.' },
           };
         }
 
@@ -2025,8 +2026,7 @@ export class AgentToolsService implements OnModuleInit, OnModuleDestroy {
               sector: projectHit.sector,
               year: projectHit.year,
               instruction:
-                'Answer concisely using the top 3 projects listed here (no markdown bullets). ' +
-                'If there are more matching projects, mention the total count and ask if the caller would like to hear more.',
+                `${FULL_ANSWER_NOTE} For each project say its name, its place and whether it is completed or ongoing; the sum or agency only if they asked. No markdown bullets.`,
             },
           };
         }
@@ -2042,7 +2042,7 @@ export class AgentToolsService implements OnModuleInit, OnModuleDestroy {
               acronym: mdaHit.mda.acronym,
               name: mdaHit.mda.name,
               instruction:
-                'Answer concisely and directly from the verified MDA profile here. ' +
+                'Answer directly from the verified MDA profile here: only the part they asked about, and all of that part. ' +
                 'Say every name and title exactly as written. Never invent details not present here.',
             },
           };
@@ -2094,9 +2094,9 @@ export class AgentToolsService implements OnModuleInit, OnModuleDestroy {
             source: combined === faq.answer.trim() ? 'faq' : 'faq+knowledge',
             instruction:
               'Give the agency answer first, then the further details, all of them. Say every name exactly as written here, ' +
-              'with all its titles and honours. For each event, state the event name, who it is organised by, the date, and the venue ' +
-              '(or say if it is to be announced/confirmed) before moving to the next event. ' +
-              'If there are more than three items, say how many, give two or three at a time (keep each spoken turn under 20 seconds so the phone line stays active), and ask whether to continue. ' +
+              'with all its titles and honours. For an event, the name, organiser, date and venue ' +
+              '(or say if it is to be announced/confirmed). ' +
+              `${FULL_ANSWER_NOTE} ` +
               SPOKEN_FORM_INSTRUCTION,
           },
         };
@@ -2111,9 +2111,8 @@ export class AgentToolsService implements OnModuleInit, OnModuleDestroy {
             source: 'knowledge',
             instruction:
               'Say every name exactly as written here, with all its titles before and honours after. Do not shorten or drop any. ' +
-              'Give the caller EVERY item and detail here that answers their question — dates, venues, organisers, offices, numbers. ' +
-              'For each event, state the event name, who it is organised by, the date, and the venue (or say if it is to be announced/confirmed) before moving to the next event. ' +
-              'If there are more than three items, say how many there are, give two or three at a time (keep each spoken turn under 20 seconds so the phone line stays active), and ask whether to continue. ' +
+              'For an event, the name, organiser, date and venue (or say if it is to be announced/confirmed). ' +
+              `${FULL_ANSWER_NOTE} ` +
               SPOKEN_FORM_INSTRUCTION,
           },
         };

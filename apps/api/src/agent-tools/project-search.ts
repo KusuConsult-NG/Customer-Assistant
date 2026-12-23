@@ -1,5 +1,6 @@
 import * as fs from 'fs';
 import * as path from 'path';
+import { MAIN_ONES } from './full-answers';
 import { loadPlateauLocations, normalizePlace, normalizePlateauSearchQuery, resolvePlateauLocation } from './plateau-locations';
 
 export interface TrackedProject {
@@ -72,6 +73,10 @@ function parseMarkdownProjects(md: string, sector: string): TrackedProject[] {
   return out;
 }
 
+const ROAD_TITLE_RE = /\b(roads?|highway|bridge|asphalt|flyover|interchange|culvert|junction|bypass|expressway|corridor)\b/i;
+/** Every match is described up to this many; above it the main ones are, and the others named. */
+const ALL_DESCRIBED = 15;
+const OTHERS_NAMED = 40;
 const WATER_TITLE_RE = /\b(water|borehole|boreholes|hand\s*pumps?|pipe|pipes|pipeline|dam|dams|tank|reservoir|well|wells|wash|treatment)\b/i;
 const ENERGY_TITLE_RE = /\b(electricity|electrification|electric|transformers?|power\s+supply|energy|solar|street\s*lights?|mini-?grid)\b/i;
 
@@ -303,10 +308,11 @@ export function searchTrackedProjects(
     };
   }
 
-  const scored: Array<{ p: TrackedProject; score: number; local: boolean }> = [];
+  const scored: Array<{ p: TrackedProject; score: number; local: boolean; atPlace: boolean }> = [];
   for (const p of projects) {
     let score = 0;
     let local = false;
+    let atPlace = false;
 
     if (named) {
       if (p.agency !== named.agency) continue;
@@ -328,15 +334,17 @@ export function searchTrackedProjects(
     if (normComm && haystack.includes(normComm)) {
       score += 50;
       local = true;
+      atPlace = true;
     } else if (normWard && normWard !== normLga && haystack.includes(normWard)) {
       score += 35;
       local = true;
+      atPlace = !normComm;
     }
 
     if (matchedSectors.length > 0) {
       if (matchedSectors.includes(p.sector)) {
         score += 30;
-        if (asksSpecificallyForRoads && /\b(road|roads|highway|bridge|asphalt|flyover|interchange|culvert|junction|bypass|expressway|corridor)\b/i.test(p.title)) {
+        if (asksSpecificallyForRoads && ROAD_TITLE_RE.test(p.title)) {
           score += 25;
         }
         // Same for water: boreholes and pipelines before toilets or office
@@ -372,7 +380,7 @@ export function searchTrackedProjects(
       else if (re.test(haystack)) score += 12;
     }
 
-    if (score > 0) scored.push({ p, score, local });
+    if (score > 0) scored.push({ p, score, local, atPlace });
   }
 
   const agencyName = named && (/^(?:Plateau|Ministry|Office|Rural)/.test(named.agency) ? `the ${named.agency}` : named.agency);
@@ -388,14 +396,33 @@ export function searchTrackedProjects(
   if (!scored.length) return null;
 
   scored.sort((a, b) => b.score - a.score || (b.p.year ?? 0) - (a.p.year ?? 0));
-  const limit = opts.limit ?? 3;
-  const top = scored.slice(0, limit).map((x) => x.p);
+  // Asked for roads, or for water: those sectors also hold toilets and offices, and every match is now read to the caller.
+  const asksForWater = /\bwater\b/i.test(q) && !/\b(sanitation|toilets?|waste)\b/i.test(q);
+  const only = asksSpecificallyForRoads ? ROAD_TITLE_RE : asksForWater ? WATER_TITLE_RE : null;
+  if (only && scored.some((x) => only.test(x.p.title))) {
+    for (let i = scored.length - 1; i >= 0; i--) if (!only.test(scored[i].p.title)) scored.splice(i, 1);
+  }
   const localMatches = scored.filter((x) => x.local).length;
+
+  // At the place they named, and any wider programme that answers better than all of those; the rest of the
+  // wider ones cover the place too, but are counted apart, so 2 projects in Wase are not told as 90.
+  const best = scored[0].score;
+  const bestLocal = Math.max(...scored.filter((x) => x.local).map((x) => x.score));
+  // A ward or community named: its own projects, when it has any.
+  // A town named like its local government (Wase, Bokkos) means the local government.
+  const wanted = targetCommunity ?? targetWard;
+  const place = wanted && !(normLga && normalizePlace(wanted).startsWith(normLga)) && scored.some((x) => x.atPlace) ? wanted : undefined;
+  const lead = place ? scored.filter((x) => x.atPlace) : targetLga && localMatches > 0 ? scored.filter((x) => x.local || (x.score === best && best > bestLocal)) : scored;
+  const rest = scored.filter((x) => !lead.includes(x)).map((x) => x.p);
+  const wider = rest.length;
+  const limit = opts.limit ?? (lead.length <= ALL_DESCRIBED ? ALL_DESCRIBED : MAIN_ONES);
+  const top = lead.slice(0, limit).map((x) => x.p);
+  const others = lead.slice(limit, limit + OTHERS_NAMED).map((x) => x.p);
 
   const scopeParts = [
     matchedSectors.length === 1 ? matchedSectors[0] : null,
     agencyName ? `by ${agencyName}` : null,
-    targetLga ? `in ${targetLga} LGA` : 'across Plateau State',
+    targetLga ? `in ${place ? `${place}, ` : ''}${targetLga} LGA` : 'across Plateau State',
     targetYear ? `(${targetYear})` : '(2023 to date)',
   ].filter(Boolean);
 
@@ -414,18 +441,43 @@ export function searchTrackedProjects(
       }
     }
     const detailPart =
-      p.details && (scored.length <= 3 || i === 0)
+      p.details && (lead.length <= 3 || i === 0)
         ? `, Details: ${p.details.replace(/\s+/g, ' ').trim().slice(0, 140)}`
         : '';
     return `${i + 1}. ${cleanTitle} — ${p.sector}, ${loc}${agencyPart}, Status: ${statusClean}${sum}${p.year ? `, Year: ${p.year}` : ''}${detailPart}.`;
   });
 
+  const count = (of: TrackedProject[], key: (p: TrackedProject) => string) => {
+    const n = new Map<string, number>();
+    for (const p of of) n.set(key(p), (n.get(key(p)) ?? 0) + 1);
+    return [...n].sort((a, b) => b[1] - a[1]);
+  };
+  const all = lead.map((x) => x.p);
+  const state = (p: TrackedProject) => /completed|ongoing/i.exec(p.status)?.[0].toLowerCase() ?? 'at another stage';
+  const groups = (g: Array<[string, number]>) => g.map(([k, n]) => `${n} ${k}`).join(', ');
+  const sectors = count(all, (p) => p.sector);
+  const breakdown =
+    lead.length > 3
+      ? ` Status: ${groups(count(all, state))}.` + (sectors.length > 1 ? ` By sector: ${groups(sectors)}.` : '')
+      : '';
+  const brief = (p: TrackedProject, where: boolean) =>
+    `${p.title.replace(/\s+/g, ' ').trim()} (${where ? `${p.isStatewide ? 'statewide' : p.lgas.join(', ')}, ` : ''}${state(p)})`;
+  const unnamed = lead.length - top.length - others.length;
+
   const summary =
-    `Found ${scored.length} tracked government project${scored.length === 1 ? '' : 's'} ${scopeParts.join(' ')}` +
-    (localMatches > 0 && targetLga ? ` (${localMatches} directly located in ${targetLga})` : '') +
-    `. Top ${top.length}:\n` +
+    `Found ${lead.length} tracked government project${lead.length === 1 ? '' : 's'} ${scopeParts.join(' ')}.${breakdown}` +
+    (!wider
+      ? ''
+      : place
+        ? ` Another ${wider} are elsewhere in ${targetLga} LGA or cover several local governments.`
+        : ` Another ${wider} cover several local governments or the whole State, ${targetLga} included.`) +
+    `\n${others.length ? 'The main ones' : wider ? `All ${place ?? targetLga} ones` : 'All of them'}:\n` +
     lines.join('\n') +
-    (scored.length > top.length ? `\n(${scored.length - top.length} more projects match — offer to share more if the caller asks.)` : '');
+    (others.length
+      ? `\nThe others: ${others.map((p) => brief(p, !targetLga)).join('; ')}.`
+      : '') +
+    (wider && wider <= ALL_DESCRIBED + 5 && !place ? `\nAlso covering ${targetLga}: ${rest.map((p) => brief(p, true)).join('; ')}.` : '') +
+    (unnamed ? `\n(${unnamed} more match. Ask which place, sector or year, and search again with it.)` : '');
 
   return {
     totalMatches: scored.length,

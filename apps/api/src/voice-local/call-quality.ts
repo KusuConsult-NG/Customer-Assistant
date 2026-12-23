@@ -76,16 +76,32 @@ const CHECK_IN_QUESTIONS = new Set(
 /** Caller asking whether the line is live or to repeat: re-asking the question is expected, not a defect. */
 const LINE_CHECK_CALLER = /^\s*(hello|hallo|hi|hey|pardon|excuse me|come again|say that again|what did you say|can you hear me)\s*[.?!]*\s*$/i;
 
+/** Said after every answer, on purpose: whether they need anything else is a new question each time. */
+const ANYTHING_ELSE = /\b(anything else|any other question|what else would you like|how else (may|can) i|wetin else|wani abu(?: kuma)?|get any other)\b/i;
+
+/** Asked again because the answer was not heard, and said so. */
+const NOT_CAUGHT = /\b(did ?n[o']?t (?:quite )?(?:catch|hear|get)|say (?:it|that) again|ban ji|no hear)\b/i;
+
+/** Hung up within this of their last words, a caller did not wait for a reply. */
+const LEFT_AT_ONCE_SECS = 3;
+
 /** Codes and turns only. `startLanguage` is the call's language before any switch: English unless their saved one is set. */
 export function callFlags(
   transcript: TranscriptTurn[],
   switches: Array<{ atTranscript: number; language: CallLanguage }>,
   startLanguage: CallLanguage = 'en',
   failure?: string | null,
+  /** `callerHungUpAt`: the second of the call at which the CALLER ended it. */
+  opts: { callerHungUpAt?: number } = {},
 ): CallFlag[] {
   const turns = turnsFromTranscript(transcript, switches);
   if (failure && turns.length) turns[turns.length - 1].failed = failure;
-  const flags: CallFlag[] = ruleBreaks(turns, { language: startLanguage }).map((b) => ({ turn: b.turn, code: b.code }));
+  // "Alright. Thank you." and the phone put down (call a9ddf2b7, 22 Dec 2026) is not a caller left without a reply.
+  const last = transcript[transcript.length - 1];
+  const leftAtOnce = opts.callerHungUpAt !== undefined && last?.role === 'user' && opts.callerHungUpAt - last.atSecs <= LEFT_AT_ONCE_SECS;
+  const flags: CallFlag[] = ruleBreaks(turns, { language: startLanguage })
+    .filter((b) => !(b.code === 'no_reply' && b.turn === turns.length && leftAtOnce))
+    .map((b) => ({ turn: b.turn, code: b.code }));
   const asked = new Set<string>();
   turns.forEach((t, i) => {
     if (CALLER_NOT_HEARD.test(t.caller)) flags.push({ turn: i + 1, code: 'caller_not_heard' });
@@ -94,8 +110,9 @@ export function callFlags(
       for (const q of r.match(/[^.?!]*\?/g) ?? []) {
         const k = normalised(q);
         if (k.split(' ').length < 4) continue; // "Is that correct?" is asked more than once by design
+        if (ANYTHING_ELSE.test(q)) continue;
         if (CHECK_IN_QUESTIONS.has(k)) continue; // Silence check-ins repeat twice by design
-        if (asked.has(k) && !callerAskedRepeat) flags.push({ turn: i + 1, code: 'repeated_question' });
+        if (asked.has(k) && !callerAskedRepeat && !NOT_CAUGHT.test(r)) flags.push({ turn: i + 1, code: 'repeated_question' });
         asked.add(k);
       }
     }
