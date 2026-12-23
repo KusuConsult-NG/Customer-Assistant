@@ -73,7 +73,7 @@ class OutgoingCalls {
   request(input: { organizationId: string; to: string; from: string; words?: OutgoingWords | null }): { callId: string } {
     // It goes into a call file on the bridge: digits only.
     if (!/^\+[0-9]{10,15}$/.test(input.to)) throw new BadRequestException(`"${input.to}" is not a phone number that can be rung.`);
-    if (Date.now() - this.bridgeSeenAt > BRIDGE_SILENT_MS) {
+    if (!this.ready()) {
       throw new ServiceUnavailableException(
         'The phone bridge has not asked for calls in the last 20 seconds (it is stopped, being updated, or the voice line is not ready), so the call was NOT placed.',
       );
@@ -90,6 +90,16 @@ class OutgoingCalls {
       answeredAt: null,
     });
     return { callId: `local-${uuid}` };
+  }
+
+  /** The phone bridge is asking for calls, so one requested now would be rung. */
+  ready(): boolean {
+    return Date.now() - this.bridgeSeenAt <= BRIDGE_SILENT_MS;
+  }
+
+  /** This call is still waiting, ringing or being spoken on here. */
+  holds(callSid: string | null | undefined): boolean {
+    return !!callSid?.startsWith('local-') && this.calls.has(callSid.slice('local-'.length));
   }
 
   /** A call is waiting to be placed or being rung, or a citizen we rang is on the line. */

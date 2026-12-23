@@ -116,10 +116,17 @@ export class WorkflowTriggerService {
         runIds.push(run.id);
 
         const q = getQueue();
-        if (q) {
-          await q.add('run', { runId: run.id }, { jobId: run.id });
-        } else {
-          // Redis is unavailable. Rather than silently dropping the automation, mark
+        const taken = q
+          ? await q.add('run', { runId: run.id }, { jobId: run.id }).then(
+              () => true,
+              (err) => {
+                log.warn('workflow_queue_add_failed', { organizationId, runId: run.id, error: String(err?.message ?? err) });
+                return false;
+              },
+            )
+          : false;
+        if (!taken) {
+          // Redis is unavailable, or refused it. Rather than silently dropping the automation, mark
           // the run so it is visible, and let the caller-side inline runner pick it
           // up. Recorded on the run itself so history shows it did not go through
           // the queue.
@@ -145,7 +152,8 @@ export class WorkflowTriggerService {
   async requeue(runId: string, delayMs = 0): Promise<boolean> {
     const q = getQueue();
     if (!q) return false;
-    await q.add('run', { runId }, { jobId: `${runId}:${Date.now()}`, delay: delayMs });
+    // No colon in the id: BullMQ refuses one, which failed every wait and every replay.
+    await q.add('run', { runId }, { jobId: `${runId}-${Date.now()}`, delay: delayMs });
     return true;
   }
 

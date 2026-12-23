@@ -95,19 +95,30 @@ export class ConversationClosingService implements OnModuleInit, OnModuleDestroy
     // one, so a conversation past that is not a candidate at all.
     const windowOpensAfter = new Date(now.getTime() - 24 * 60 * 60 * 1000);
 
+    const where = {
+      channel: 'WHATSAPP',
+      isHumanHandoffActive: false,
+      flowState: { equals: Prisma.DbNull },
+      lastMessageAt: { lte: quietSince, gte: windowOpensAfter },
+    } satisfies Prisma.ConversationWhereInput;
+    // Which of them can be closed at all, first: a chat stays quiet for the rest
+    // of its 24 hours after it is closed, and a hundred of those used to fill
+    // the sweep and leave the next citizen's chat open for good.
+    const quiet = await prisma.conversation.findMany({
+      where,
+      orderBy: { lastMessageAt: 'asc' },
+      take: 5_000,
+      select: { id: true, messages: { orderBy: { sentAt: 'desc' }, take: 1, select: { sender: true, externalId: true, metadata: true } } },
+    });
+    const due = quiet.filter(({ messages: [last] }) => last && last.sender !== MessageSender.CUSTOMER && !isClosingMessage(last)).slice(0, 100);
+
     const candidates = await prisma.conversation.findMany({
-      where: {
-        channel: 'WHATSAPP',
-        isHumanHandoffActive: false,
-        flowState: { equals: Prisma.DbNull },
-        lastMessageAt: { lte: quietSince, gte: windowOpensAfter },
-      },
+      where: { ...where, id: { in: due.map((c) => c.id) } },
       include: {
         contact: true,
         organization: { include: { whatsAppConfigs: { where: { isActive: true }, take: 1 } } },
         messages: { orderBy: { sentAt: 'desc' }, take: 1 },
       },
-      take: 100,
     });
 
     let closed = 0;

@@ -377,7 +377,7 @@ export class CrmService {
     else if (finished) stage = 'REOPENED';
     else if (status === 'IN_PROGRESS' && ticketStatusForStage(from) === 'OPEN') stage = 'ACTION_IN_PROGRESS';
     if (stage !== from) {
-      const problem = caseTransitionProblem(from, stage, { outcome: ticket.resolutionOutcome });
+      const problem = caseTransitionProblem(from, stage, { outcome: from === 'REOPENED' ? null : ticket.resolutionOutcome });
       if (problem) throw new ConflictException(`${problem} Use the Cases page to record it.`);
     }
 
@@ -730,6 +730,8 @@ export class CrmService {
       preferredHospital: meta.preferredHospital || undefined,
       nin: meta.nin,
       photoUrl,
+      // The registration's own status; the card shows none when there is none.
+      status: meta.enrollmentStatus || (contact.tags?.includes('enrolled-active') ? 'ENROLLED_ACTIVE' : undefined),
       dependents: meta.dependents || undefined,
       issuedAt: meta.approvedAt ? new Date(meta.approvedAt).toLocaleDateString('en-NG') : new Date().toLocaleDateString('en-NG'),
       expiresAt: new Date(Date.now() + 365 * 24 * 60 * 60 * 1000).toLocaleDateString('en-NG'),

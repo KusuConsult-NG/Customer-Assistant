@@ -262,6 +262,12 @@ export function diskFree(dir: string): { freePercent: number; freeGb: number } |
   }
 }
 
+/** Midnight in Jos (UTC+1 all year), as an instant. */
+export function startOfLagosDay(now: Date): Date {
+  const hour = 3_600_000;
+  return new Date(Math.floor((now.getTime() + hour) / (24 * hour)) * 24 * hour - hour);
+}
+
 @Injectable()
 export class MonitoringService {
   constructor(
@@ -272,8 +278,7 @@ export class MonitoringService {
   async snapshot(organizationId: string, now = new Date()): Promise<HealthSnapshot> {
     const dayAgo = new Date(now.getTime() - 24 * 3600_000);
     const hourAgo = new Date(now.getTime() - 3600_000);
-    const startOfDay = new Date(now);
-    startOfDay.setUTCHours(0, 0, 0, 0);
+    const startOfDay = startOfLagosDay(now);
 
     const [lastExternal, checks24h, failed24h, failoversLastHour, failoverGroups, lastFailover, lastBackup, callsToday, providerReport, queueEvents, qualityEvents] = await Promise.all([
       prisma.systemEvent.findFirst({ where: { kind: 'external_check' }, orderBy: { createdAt: 'desc' } }),

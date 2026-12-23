@@ -42,8 +42,9 @@ const STALE_RUN_MS = 10 * 60 * 1000;
  *  - A CONDITION that evaluates false prunes its `true` branch (and vice versa);
  *    downstream nodes reached only through the pruned branch are recorded SKIPPED,
  *    so the history shows they were considered and why they did not run.
- *  - A failing ACTION fails the run. The queue retries the whole run; actions are
- *    therefore expected to be idempotent-ish, and each attempt is recorded separately.
+ *  - A failing ACTION fails the run. A retry, and a run resumed after a DELAY, walks the
+ *    graph again but does not repeat a step this run already completed: the citizen who
+ *    was messaged before the wait is not messaged again after it.
  *  - MAX_STEPS_PER_RUN bounds cycles and runaway graphs.
  */
 @Injectable()
@@ -111,6 +112,12 @@ export class WorkflowExecutorService {
     let failure: string | undefined;
     let pausedUntil: Date | undefined;
 
+    // What this run already did, on an earlier attempt or before a DELAY.
+    const done = new Map<string, any>();
+    for (const s of await prisma.workflowRunStep.findMany({ where: { runId, status: { in: ['SUCCEEDED', 'SKIPPED'] } }, orderBy: { startedAt: 'asc' } })) {
+      done.set(s.nodeId, s.output ?? {});
+    }
+
     const visited = new Set<string>();
     const skipped = new Set<string>();
 
@@ -135,7 +142,7 @@ export class WorkflowExecutorService {
 
       // Reached only via a pruned branch.
       if (skipped.has(nodeId)) {
-        await this.recordStep(runId, node, 'SKIPPED', null, { reason: 'Upstream condition did not match.' });
+        if (!done.has(nodeId)) await this.recordStep(runId, node, 'SKIPPED', null, { reason: 'Upstream condition did not match.' });
         this.enqueueNext(queue, edges, nodeId, undefined, skipped, true);
         continue;
       }
@@ -152,9 +159,10 @@ export class WorkflowExecutorService {
       }
 
       if (node.kind === 'CONDITION') {
-        const matched = evaluateCondition(node, payload);
+        const earlier = done.get(nodeId);
+        const matched = typeof earlier?.matched === 'boolean' ? earlier.matched : evaluateCondition(node, payload);
         stepsExecuted++;
-        await this.recordStep(
+        if (!earlier) await this.recordStep(
           runId, node, 'SUCCEEDED',
           { field: node.field, operator: node.operator, value: node.value },
           { matched, actual: node.field }
@@ -168,13 +176,22 @@ export class WorkflowExecutorService {
       if (node.kind === 'DELAY') {
         // Park the run. The caller re-enqueues with this delay; remaining nodes run
         // in the next attempt. Recorded so the history shows why it paused.
-        pausedUntil = new Date(Date.now() + (node.delaySeconds ?? 0) * 1000);
+        const until = done.get(nodeId)?.resumeAt;
+        if (until && new Date(until).getTime() <= Date.now()) {
+          this.enqueueNext(queue, edges, nodeId, undefined, skipped, false);
+          continue;
+        }
+        pausedUntil = until ? new Date(until) : new Date(Date.now() + (node.delaySeconds ?? 0) * 1000);
         stepsExecuted++;
-        await this.recordStep(runId, node, 'SUCCEEDED', { delaySeconds: node.delaySeconds }, { resumeAt: pausedUntil.toISOString() });
+        if (!until) await this.recordStep(runId, node, 'SUCCEEDED', { delaySeconds: node.delaySeconds }, { resumeAt: pausedUntil.toISOString() });
         break;
       }
 
       if (node.kind === 'ACTION') {
+        if (done.has(nodeId)) {
+          this.enqueueNext(queue, edges, nodeId, undefined, skipped, false);
+          continue;
+        }
         const startedAt = new Date();
         try {
           const result = await this.actions.execute(node, ctx);
@@ -197,7 +214,8 @@ export class WorkflowExecutorService {
         error: failure ?? null,
         // A paused run is not finished; the delay job will resume it.
         finishedAt: pausedUntil ? null : new Date(),
-        ...(pausedUntil ? { status: 'QUEUED' as const } : {}),
+        // Waiting is not an attempt: a run looked at while it waits must not use up its retries.
+        ...(pausedUntil ? { status: 'QUEUED' as const, attempt: { decrement: 1 } } : {}),
       },
     });
 

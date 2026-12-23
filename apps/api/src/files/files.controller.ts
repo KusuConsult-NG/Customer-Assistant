@@ -1,6 +1,7 @@
 import { Controller, Get, Param, Query, Req, Res } from '@nestjs/common';
 import type { Request, Response } from 'express';
 import * as fs from 'fs';
+import { pipeline } from 'stream';
 import { openSignedFile } from '../common/object-storage';
 
 /**
@@ -46,6 +47,8 @@ export class FilesController {
     // helmet's same-origin default would block it. The signature is the gate.
     res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
     res.setHeader('Content-Length', String(fs.statSync(file).size));
-    fs.createReadStream(file).pipe(res);
+    // pipeline, not pipe: a read error ends this download rather than the whole
+    // server, and a download abandoned half-way closes its file.
+    pipeline(fs.createReadStream(file), res, () => {});
   }
 }
