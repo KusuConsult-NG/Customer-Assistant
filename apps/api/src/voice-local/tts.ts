@@ -567,7 +567,9 @@ export class SpitchTts implements SpeechEngine {
     const keepCommas = this.keepCommas && noTags.length <= KEEP_COMMAS_MAX_CHARS;
     let clean = noTags
       .replace(/[—–]/g, ' ')
-      .replace(/:\s*$/g, '')
+      // Read aloud as "colon" on the first automatic call (owner, 23 Dec 2026). A comma keeps the pause; 8:30 keeps its own.
+      .replace(/\s*[:;]+\s*$/, '')
+      .replace(/\s*(?:(?<!\d)[:;]+|[:;]+(?!\d))\s*/g, ', ')
       .replace(/(?<!\d)\.(?=\s|$)/g, '');
     if (!keepCommas) clean = clean.replace(/,(?=\s|$)/g, '');
     return clean.replace(/\s+/g, ' ').trim();
