@@ -25,7 +25,7 @@ describe('callbackOpening', () => {
       const line = callbackOpening({ ...base, reason, update: '' });
       expect(line).toContain(reason ? 'concerning details on projects in Qua’an Pan LGA.' : 'about your scheduled callback');
       expect(line).toContain('the information you asked for is not available yet.');
-      expect(line).toContain('We will call you again within the next 48 hours.');
+      expect(line).toContain('Please allow us another 48 hours, and we will call you again.');
       expect(line).not.toContain('Here is the update:');
     }
   });
