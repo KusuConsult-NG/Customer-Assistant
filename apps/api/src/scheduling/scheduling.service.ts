@@ -108,7 +108,7 @@ export class SchedulingService {
           { ticketNumber: { startsWith: 'REF-RS-' } },
         ],
       },
-      include: { contact: true, assignedUser: true },
+      include: { contact: true, assignedUser: { select: { id: true, fullName: true } } },
       orderBy: { createdAt: 'desc' },
     });
   }
@@ -406,6 +406,8 @@ export class SchedulingService {
         where: { id: bookingId },
         data: {
           status: BookingStatus.RESCHEDULED,
+          // Reminders already sent were for the old time; the new one gets its own.
+          ...(booking.notes ? { notes: booking.notes.replace(/\s*\[REMINDED_\d+H\]/g, '').trim() || null } : {}),
           startTime: start,
           endTime: end,
           updatedAt: new Date(),

@@ -74,12 +74,11 @@ export class AgentConsoleGateway
     // next request and did nothing to a console already streaming every
     // citizen message for that tenant. Re-checked on a sweep from here on.
     socketRevalidator.register(client.id, identity, (socketId, reason) => {
-      const sock = this.server?.sockets?.sockets?.get(socketId);
       this.logger.warn(`Revoking agent-console socket ${socketId}: ${reason}`);
       // Said out loud, then dropped. A silent disconnect reads as a network
       // fault, and the officer reconnects and wonders why it keeps happening.
-      sock?.emit('unauthorized', { reason, message: REVOCATION_MESSAGES[reason] });
-      sock?.disconnect(true);
+      client.emit('unauthorized', { reason, message: REVOCATION_MESSAGES[reason] });
+      client.disconnect(true);
     });
 
     // Join the caller's own organization room immediately. There is no client-driven

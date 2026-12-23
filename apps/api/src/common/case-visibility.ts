@@ -132,6 +132,7 @@ export function redactCall<T extends Record<string, any>>(row: T): T & { confide
   return {
     ...row,
     transcript: null,
+    transcriptCorrected: null,
     summary: null,
     sentiment: null,
     recordingUrl: null,

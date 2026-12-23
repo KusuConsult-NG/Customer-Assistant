@@ -186,28 +186,13 @@ export class WhatsappController {
     });
   }
 
-  @UseGuards(JwtAuthGuard)
-  @Get('conversations')
-  async getConversations(@Req() req: { user: AuthUser }) {
-    return this.whatsappService.getConversations(req.user.organizationId);
-  }
-
-  @UseGuards(JwtAuthGuard)
-  @Post('conversations/:id/messages')
-  async sendAgentMessage(
-    @Param('id') id: string,
-    @Req() req: { user: AuthUser },
-    @Body() body: { content: string }
-  ) {
-    if (!body.content?.trim()) throw new BadRequestException('Message content cannot be empty');
-    return this.whatsappService.sendAgentMessage(
-      id,
-      body.content,
-      req.user.userId,
-      req.user.organizationId
-    );
-  }
-
+  // ── Reading and answering threads lives at /api/conversations ────────────
+  //
+  // `GET conversations` and `POST conversations/:id/messages` used to be here
+  // too. They skipped what that controller applies: confidential calls were not
+  // withheld, any member could write to a citizen, and a reply never reached
+  // the other open consoles. One implementation, not two.
+  //
   // ── Handoff lives at PATCH /api/conversations/:id/handoff ────────────────
   //
   // `POST conversations/:id/handoff` used to be here, writing the same three

@@ -525,7 +525,9 @@ export class PlatformService {
         // `platform.*` rows keep their values: a suspension reason and an
         // onboarded agency's name are about agencies, not citizens, and the
         // reason is the point of the record.
-        const isAgencyAction = e.action.startsWith('agency.');
+        // Everything that is not the platform's own act belongs to an agency:
+        // call reviews, cases, erasures and sign-ins are not named `agency.*`.
+        const isAgencyAction = !e.action.startsWith('platform.');
         return {
           ...e,
           previousValue: isAgencyAction ? REDACTED_AGENCY_VALUE : e.previousValue,

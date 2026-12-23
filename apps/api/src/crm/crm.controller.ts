@@ -17,8 +17,8 @@ import { actorFrom } from '../common/actor';
  * citizen's contact record and every lead, deal and ticket attached to it,
  * approve an enrollment, or export the agency's entire contact list.
  *
- * Reading a record, logging a call, raising a ticket and moving a case along
- * are an agent's job and stay open: routing them through an admin means the
+ * Logging a call, raising a ticket and moving a case along are an agent's job
+ * and stay open to agents (a VIEWER is "View Only" and only reads): routing them through an admin means the
  * citizen waits for one. What is restricted is the set an agent has no reason
  * to do and cannot undo — the four DELETEs, the enrollment approval, and the
  * bulk export, which is a different act from reading one citizen's file.
@@ -52,9 +52,10 @@ export class CrmController {
 
   @Get('contacts')
   async getContacts(@Req() req: { user: AuthUser }, @Query('page') page?: string, @Query('limit') limit?: string) {
-    return this.crmService.getContacts(req.user.organizationId, page, limit);
+    return this.crmService.getContacts(req.user.organizationId, page, limit, req.user);
   }
 
+  @Roles('OWNER', 'ADMIN', 'AGENT')
   @Post('contacts')
   async createContact(
     @Req() req: { user: AuthUser },
@@ -68,11 +69,13 @@ export class CrmController {
     return this.crmService.getLeads(req.user.organizationId, page, limit);
   }
 
+  @Roles('OWNER', 'ADMIN', 'AGENT')
   @Post('leads')
   async createLead(@Req() req: { user: AuthUser }, @Body() body: { contactId: string; notes?: string }) {
     return this.crmService.createLead(req.user.organizationId, body.contactId, body.notes);
   }
 
+  @Roles('OWNER', 'ADMIN', 'AGENT')
   @Patch('leads/:id/status')
   async updateLeadStatus(@Req() req: { user: AuthUser }, @Param('id') id: string, @Body() body: { status: LeadStatus }) {
     return this.crmService.updateLeadStatus(id, body.status, req.user.organizationId);
@@ -83,6 +86,7 @@ export class CrmController {
     return this.crmService.getDeals(req.user.organizationId, page, limit);
   }
 
+  @Roles('OWNER', 'ADMIN', 'AGENT')
   @Post('deals')
   async createDeal(
     @Req() req: { user: AuthUser },
@@ -96,6 +100,7 @@ export class CrmController {
     return this.crmService.getTickets(req.user.organizationId, page, limit, req.user);
   }
 
+  @Roles('OWNER', 'ADMIN', 'AGENT')
   @Post('tickets')
   async createTicket(
     @Req() req: { user: AuthUser },
@@ -104,16 +109,19 @@ export class CrmController {
     return this.crmService.createTicket(req.user.organizationId, body);
   }
 
+  @Roles('OWNER', 'ADMIN', 'AGENT')
   @Patch('tickets/:id/status')
   async updateTicketStatus(@Req() req: { user: AuthUser }, @Param('id') id: string, @Body() body: { status: TicketStatus }) {
-    return this.crmService.updateTicketStatus(id, body.status, req.user.organizationId, actorFrom(req));
+    return this.crmService.updateTicketStatus(id, body.status, req.user, actorFrom(req));
   }
 
+  @Roles('OWNER', 'ADMIN', 'AGENT')
   @Patch('deals/:id/stage')
   async updateDealStage(@Req() req: { user: AuthUser }, @Param('id') id: string, @Body() body: { stage: DealStage }) {
     return this.crmService.updateDealStage(id, body.stage, req.user.organizationId);
   }
 
+  @Roles('OWNER', 'ADMIN', 'AGENT')
   @Patch('contacts/:id')
   async updateContact(@Req() req: { user: AuthUser }, @Param('id') id: string, @Body() body: { fullName?: string; phoneNumber?: string; email?: string; tags?: string[]; address?: string; city?: string; state?: string; preferredLanguage?: string | null }) {
     return this.crmService.updateContact(id, body, req.user.organizationId);
@@ -154,7 +162,7 @@ export class CrmController {
 
   @Get('contacts/search')
   async searchContacts(@Req() req: { user: AuthUser }, @Query('q') q: string) {
-    if (!q) return this.crmService.getContacts(req.user.organizationId, 1, 50);
+    if (!q || req.user.mdaName) return this.crmService.getContacts(req.user.organizationId, 1, 50, req.user);
     return this.crmService.searchContacts(req.user.organizationId, q);
   }
 

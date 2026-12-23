@@ -384,7 +384,7 @@ describe('WhatsApp templates and broadcasts', () => {
       // this citizen. Reading is not the privilege.
       await as(token).get('/api/whatsapp/templates').expect(200);
       await as(token).get('/api/whatsapp/broadcasts').expect(200);
-      await as(token).get('/api/whatsapp/conversations').expect(200);
+      await as(token).get('/api/conversations').expect(200);
     });
 
     it('lets an AGENT answer a conversation, which is their job', async () => {
@@ -403,7 +403,7 @@ describe('WhatsApp templates and broadcasts', () => {
       // Replying and taking a thread over are an agent's work. Restricting
       // those to an admin means the citizen waits for one.
       const reply = await as(token)
-        .post(`/api/whatsapp/conversations/${conversation.id}/messages`)
+        .post(`/api/conversations/${conversation.id}/messages`)
         .send({ content: 'Looking into that for you now.' });
       expect(reply.status).not.toBe(403);
 

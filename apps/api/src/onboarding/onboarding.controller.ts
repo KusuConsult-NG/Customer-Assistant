@@ -27,6 +27,7 @@ const CHANNELS: SelfieChannel[] = ['WHATSAPP', 'VOICE', 'WEB'];
 export class OnboardingController {
   constructor(private readonly onboarding: OnboardingService) {}
 
+  @Roles('OWNER', 'ADMIN', 'AGENT')
   @Post('selfie-requests')
   async request(
     @Req() req: { user: AuthUser },
@@ -70,6 +71,7 @@ export class OnboardingController {
   }
 
   // Cancelling creates nothing, so it answers 200 rather than Nest's POST default of 201.
+  @Roles('OWNER', 'ADMIN', 'AGENT')
   @HttpCode(200)
   @Post('selfie-requests/:id/cancel')
   async cancel(@Req() req: { user: AuthUser }, @Param('id') id: string) {

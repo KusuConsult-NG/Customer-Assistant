@@ -1,7 +1,7 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { prisma, recordAgencyAudit, Prisma, type Actor } from '@ace/database';
 import { localRecordingFrom } from '../common/call-recording';
-import { CALL_RECORDING_BUCKET, deleteObject } from '../common/object-storage';
+import { CALL_RECORDING_BUCKET, SELFIE_BUCKET, deleteObject } from '../common/object-storage';
 
 const ERASED = '[erased at the citizen’s request]';
 
@@ -37,14 +37,14 @@ export class DataRightsService {
 
   async export(organizationId: string, contactId: string, actor: Actor) {
     const contact = await this.contact(organizationId, contactId);
-    const [conversations, calls, cases, callbacks, bookings, reservations, notes, consents, leads] = await Promise.all([
+    const [conversations, calls, cases, callbacks, bookings, reservations, notes, consents, leads, photoRequests] = await Promise.all([
       prisma.conversation.findMany({
         where: { organizationId, contactId },
         include: { messages: { orderBy: { sentAt: 'asc' }, select: { sender: true, content: true, mediaType: true, sentAt: true } } },
       }),
       prisma.callLog.findMany({
         where: { organizationId, contactId },
-        select: { direction: true, status: true, startedAt: true, endedAt: true, durationSeconds: true, transcript: true, summary: true },
+        select: { direction: true, status: true, startedAt: true, endedAt: true, durationSeconds: true, transcript: true, transcriptCorrected: true, summary: true },
       }),
       prisma.ticket.findMany({
         where: { organizationId, contactId },
@@ -52,13 +52,14 @@ export class DataRightsService {
       }),
       prisma.callbackRequest.findMany({
         where: { organizationId, contactId },
-        select: { phoneNumber: true, reason: true, status: true, dueAt: true, createdAt: true },
+        select: { phoneNumber: true, reason: true, status: true, dueAt: true, createdAt: true, preferredTime: true, updateNote: true },
       }),
       prisma.booking.findMany({ where: { organizationId, contactId } }),
       prisma.reservation.findMany({ where: { organizationId, contactId } }),
       prisma.note.findMany({ where: { contactId }, select: { content: true, createdAt: true } }),
       prisma.consentRecord.findMany({ where: { organizationId, contactId }, orderBy: { createdAt: 'asc' } }),
       prisma.lead.findMany({ where: { organizationId, contactId } }),
+      prisma.selfieRequest.findMany({ where: { organizationId, contactId }, select: { channel: true, status: true, purpose: true, receivedAt: true, createdAt: true } }),
     ]);
     await recordAgencyAudit(actor, organizationId, {
       action: 'citizen.data_exported',
@@ -85,6 +86,7 @@ export class DataRightsService {
       reservations,
       notes,
       leads,
+      photoRequests,
       consents: consents.map((c) => ({ purpose: c.purpose, granted: c.granted, channel: c.channel, text: c.evidence, at: c.createdAt })),
     };
   }
@@ -107,20 +109,36 @@ export class DataRightsService {
     )
       .map((c) => localRecordingFrom(c.recordingUrl))
       .filter((p): p is string => !!p);
+    const photos = (await prisma.selfieRequest.findMany({ where: { organizationId, contactId }, select: { storagePath: true } }))
+      .map((p) => p.storagePath)
+      .filter((p): p is string => !!p);
+    const callIds = (await prisma.callLog.findMany({ where: { organizationId, contactId }, select: { id: true } })).map((c) => c.id);
 
     const counts = await prisma.$transaction(async (tx) => {
       const messages = await tx.message.updateMany({ where: { conversationId: { in: convIds } }, data: { content: ERASED, mediaUrl: null, metadata: Prisma.DbNull } });
       const calls = await tx.callLog.updateMany({
         where: { organizationId, contactId },
-        data: { transcript: null, summary: ERASED, recordingUrl: null, fromNumber: 'erased', toNumber: 'erased' },
+        data: { transcript: null, transcriptCorrected: null, summary: ERASED, recordingUrl: null, fromNumber: 'erased', toNumber: 'erased' },
       });
-      const cases = await tx.ticket.updateMany({ where: { id: { in: ticketIds } }, data: { subject: ERASED, description: ERASED, summary: null, community: null, ward: null } });
+      const cases = await tx.ticket.updateMany({ where: { id: { in: ticketIds } }, data: { subject: ERASED, description: ERASED, summary: null, community: null, ward: null, resolutionOutcome: null } });
+      await tx.mdaReferral.updateMany({ where: { ticketId: { in: ticketIds } }, data: { note: null, response: null } });
       await tx.caseEvent.updateMany({ where: { ticketId: { in: ticketIds } }, data: { body: ERASED } });
       await tx.callbackRequest.updateMany({
         where: { organizationId, contactId, status: { in: ['PENDING', 'DUE', 'IN_PROGRESS'] } },
         data: { status: 'CANCELLED', failureReason: 'Citizen data erased' },
       });
-      const callbacks = await tx.callbackRequest.updateMany({ where: { organizationId, contactId }, data: { phoneNumber: 'erased', reason: ERASED, preferredTime: null } });
+      const callbacks = await tx.callbackRequest.updateMany({ where: { organizationId, contactId }, data: { phoneNumber: 'erased', reason: ERASED, preferredTime: null, updateNote: null } });
+      await tx.selfieRequest.updateMany({
+        where: { organizationId, contactId },
+        data: { storagePath: null, uploadUrl: null, purpose: null, mimeType: null, sizeBytes: null },
+      });
+      await tx.selfieRequest.updateMany({ where: { organizationId, contactId, status: 'PENDING' }, data: { status: 'CANCELLED', rejectionReason: 'Citizen data erased' } });
+      // The trail keeps who corrected what and when; the words and details it
+      // quoted are the citizen's, and go with the rest.
+      await tx.auditLog.updateMany({
+        where: { organizationId, OR: [{ targetType: 'Contact', targetId: contactId }, { targetType: 'CallLog', targetId: { in: callIds } }] },
+        data: { previousValue: Prisma.DbNull, newValue: { erased: true } },
+      });
       await tx.booking.updateMany({ where: { organizationId, contactId }, data: { notes: null } });
       await tx.reservation.updateMany({ where: { organizationId, contactId }, data: { specialRequests: null } });
       await tx.lead.updateMany({ where: { organizationId, contactId }, data: { notes: null } });
@@ -145,6 +163,7 @@ export class DataRightsService {
       return { messages: messages.count, calls: calls.count, cases: cases.count, callbacks: callbacks.count };
     });
     for (const storagePath of localAudio) await deleteObject(CALL_RECORDING_BUCKET, storagePath);
+    for (const storagePath of photos) await deleteObject(SELFIE_BUCKET, storagePath);
 
     await recordAgencyAudit(actor, organizationId, {
       action: 'citizen.data_erased',

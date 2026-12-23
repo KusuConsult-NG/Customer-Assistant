@@ -37,6 +37,7 @@ jest.mock('../src/common/mailer', () => ({
 }));
 
 import { AppointmentReminderService } from '../src/scheduling/appointment-reminder.service';
+import { SchedulingService } from '../src/scheduling/scheduling.service';
 
 describe('appointment reminders', () => {
   jest.setTimeout(60000);
@@ -208,5 +209,19 @@ describe('appointment reminders', () => {
     await service.checkAndSendReminders();
 
     expect(await notesOf(booking.id)).not.toContain('[REMINDED_24H]');
+  });
+
+  it('reminds a citizen whose appointment was moved, even if the old time had been reminded', async () => {
+    const email = uniqueEmail();
+    const booking = await makeBooking({ hours: 200, email });
+    await prisma.booking.update({ where: { id: booking.id }, data: { notes: 'bring ID [REMINDED_72H] [REMINDED_48H]' } });
+    sendMock.mockResolvedValue({ ok: true } as any);
+    const scheduling = new SchedulingService({} as any, { emitAsync: () => {} } as any, { dispatch: async () => {} } as any);
+    await scheduling.rescheduleBooking(orgId, booking.id, at(72).toISOString());
+    const row = await prisma.booking.findUnique({ where: { id: booking.id } });
+    expect(row!.status).toBe('RESCHEDULED');
+    expect(row!.notes).toBe('bring ID');
+    await service.checkAndSendReminders();
+    expect(sendsTo(email)).toBe(1);
   });
 });

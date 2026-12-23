@@ -31,7 +31,9 @@ export class FaqService {
 
     return prisma.faqEntry.update({
       where: { id },   // Prisma requires unique field only in where for update
-      data,
+      // Named fields: the body is whatever was posted, and passing it whole let
+      // an entry be moved into another agency.
+      data: { question: data.question, answer: data.answer, category: data.category },
     });
   }
 
