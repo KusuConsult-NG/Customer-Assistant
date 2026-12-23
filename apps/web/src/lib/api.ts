@@ -467,6 +467,12 @@ export const api = {
       const res = await apiFetch(`${API_URL}/api/budget/projects/${id}/approve`, { method: "POST", headers: getHeaders() });
       return handleResponse(res);
     },
+    withdrawProject: async (id: string, reason: string) => {
+      const res = await apiFetch(`${API_URL}/api/budget/projects/${id}/withdraw`, {
+        method: "POST", headers: getHeaders(), body: JSON.stringify({ reason }),
+      });
+      return handleResponse(res);
+    },
     observations: async () => {
       const res = await apiFetch(`${API_URL}/api/budget/observations`, { headers: getHeaders() });
       return handleResponse(res);

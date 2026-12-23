@@ -639,3 +639,17 @@ test.describe('Knowledge and workflows', () => {
     await expect(page.getByRole('heading', { name: 'First step w2' })).toBeVisible();
   });
 });
+
+test('a published project can be withdrawn, with a reason', async ({ page }) => {
+  let sent: any = null;
+  const project = { id: 'p1', name: 'Test road', responsibleMda: 'Works', status: 'ONGOING', publicationStatus: 'APPROVED', _count: { observations: 0 } };
+  await open(page, '/budget', {
+    'GET /api/budget/projects': { body: [project] },
+    'POST /api/budget/projects/p1/withdraw': (r) => { sent = r.request().postDataJSON(); return json(r, { ...project, publicationStatus: 'WITHDRAWN' }); },
+  });
+  await page.getByRole('tab', { name: /project/i }).or(page.getByRole('button', { name: /^projects/i })).first().click();
+  page.on('dialog', (d) => d.accept('Wrong location'));
+  await page.getByRole('button', { name: 'Withdraw' }).click();
+  await expect.poll(() => sent?.reason).toBe('Wrong location');
+  await expect(page.getByText(/Withdrawn\. The assistant/)).toBeVisible();
+});
