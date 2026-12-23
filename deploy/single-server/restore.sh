@@ -37,6 +37,7 @@ say "Replacing the uploaded files"
 dc run --rm --no-deps -T --entrypoint sh api -c 'find /data/files -mindepth 1 -delete && tar xzf - -C /data' < "$dir/files.tar.gz"
 
 say "Replacing the knowledge base vectors (Qdrant)"
+[ ! -f "$dir/NO-KNOWLEDGE-BASE" ] || echo "WARNING: $(cat "$dir/NO-KNOWLEDGE-BASE") Afterwards, re-index the knowledge base."
 if ls "$dir"/qdrant/*.snapshot > /dev/null 2>&1; then
   dc up -d qdrant
   wait_healthy qdrant

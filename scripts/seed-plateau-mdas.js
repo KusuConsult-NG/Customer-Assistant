@@ -16,6 +16,10 @@
  *
  *   curl -sS 'https://plsgov-api-7254c9d5c242.herokuapp.com/api/v1/mda?page=1' -o p1.json
  *
+ * NOT for the State's contact centre (`plaschema`), 23 Dec 2026: its documents
+ * carry the same titles, so --apply would replace the verified leaders and
+ * phone numbers with the old portal's. It may still be read there without it.
+ *
  * ── Where this content comes from, and why that matters ─────────────────────
  *
  * From the Plateau State Government's own portal — not from a model, and not
@@ -276,6 +280,12 @@ async function fetchAll() {
 }
 
 (async () => {
+  if (APPLY && SLUG === 'plaschema') {
+    require('./lib/retired').retired(
+      'seed-plateau-mdas.js --apply for plaschema',
+      "The old portal's leaders and phone numbers would replace the verified ones callers are given."
+    );
+  }
   if (!SLUG) {
     console.error(
       'Usage: node scripts/seed-plateau-mdas.js <org-slug> [--apply] [--out <dir>]\n\n' +

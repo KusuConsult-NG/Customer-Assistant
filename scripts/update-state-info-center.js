@@ -292,6 +292,14 @@ function stateDocuments() {
   ];
 }
 
+/**
+ * The documents step 2 deletes: exact titles of ones we wrote and have since
+ * replaced, never one a member of staff added. Until 23 Dec 2026 this took any
+ * document with "MDA Directory" in its title, staff uploads included.
+ */
+const OBSOLETE_TITLES = ['December_Tourism_Month_2026_Events_Lineup'];
+const obsoleteDocuments = (organizationId) => ({ organizationId, createdByUserId: null, title: { in: OBSOLETE_TITLES } });
+
 async function main() {
   console.log('Connecting to database...');
 
@@ -323,13 +331,7 @@ async function main() {
   // 2. Remove obsolete / conflicting placeholder documents
   console.log('\n2. Cleaning up obsolete or conflicting placeholder documents...');
   const obsoleteDocs = await prisma.knowledgeDocument.findMany({
-    where: {
-      organizationId: org.id,
-      OR: [
-        { title: { contains: 'MDA Directory', mode: 'insensitive' } },
-        { title: 'December_Tourism_Month_2026_Events_Lineup' },
-      ],
-    },
+    where: obsoleteDocuments(org.id),
     select: { id: true, title: true },
   });
 
@@ -371,7 +373,7 @@ async function main() {
   console.log('======================================================\n');
 }
 
-module.exports = { organizationUpdate, STATE_PERSONA_PROMPT, STATE_WELCOME_MESSAGE, documentFor, stateDocuments, chunkText };
+module.exports = { obsoleteDocuments, organizationUpdate, STATE_PERSONA_PROMPT, STATE_WELCOME_MESSAGE, documentFor, stateDocuments, chunkText };
 
 // Only when run as a script: loading this file to read its persona must not
 // rewrite a database.

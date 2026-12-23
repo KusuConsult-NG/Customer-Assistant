@@ -205,6 +205,8 @@ jobs:
           sudo apt-get update -q && sudo apt-get install -y -q rclone
       - name: backup.sh keeps a backup when a recording is written mid-call, and fails on anything else
         run: bash deploy/single-server/tests/backup-tar-test.sh
+      - name: backup.sh fails when the knowledge base is missing, and keeps the database and recordings
+        run: bash deploy/single-server/tests/backup-qdrant-test.sh
       - name: Back up, lose the server, restore from the off-site copy
         run: bash deploy/single-server/tests/dr-drill.sh
       - name: Deploy keeps the previous images; rollback restores them

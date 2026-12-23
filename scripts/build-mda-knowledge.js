@@ -14,7 +14,14 @@
  * - data/plateau-mdas-knowledge-base.json
  * - docs/plateau-state-mdas-comprehensive-knowledge.md
  * - data/mda-knowledge/*.md
+ *
+ * RETIRED 23 Dec 2026: the catalogue below is older than the records. A run put
+ * back 6 heads the records mark unconfirmed and 46 old phone numbers.
  */
+require('./lib/retired').retired(
+  'build-mda-knowledge.js',
+  'It rebuilds the agency records from an old list written inside it, with old leaders and phone numbers.'
+);
 
 const fs = require('fs');
 const path = require('path');

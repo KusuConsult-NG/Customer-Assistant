@@ -13,14 +13,21 @@ export REPO_ROOT="$(cd ../.. && pwd)" DEPLOY_GITHUB_REPO="owner/repo" GITHUB_API
 SHA="$(git -C "$REPO_ROOT" rev-parse HEAD)"
 source ./release.sh
 
-# A stand-in GitHub: the answer for this commit is whatever $T/answer holds.
+# A stand-in GitHub: the answer for this commit is whatever $T/answer holds, narrowed to one check when asked for
+# one (check_name), as GitHub does, and cut to its first page of per_page.
 cat > "$T/github.py" <<'PY'
-import http.server, sys, os
+import http.server, sys, os, json
+from urllib.parse import urlparse, parse_qs
 root = sys.argv[1]
 class H(http.server.BaseHTTPRequestHandler):
     def do_GET(self):
         body = open(os.path.join(root, "answer"), "rb").read()
         code = int(open(os.path.join(root, "status")).read() or 200)
+        q = parse_qs(urlparse(self.path).query)
+        try:
+            runs = [r for r in json.loads(body)["check_runs"] if r["name"] in q.get("check_name", [r["name"]])]
+            body = json.dumps({"total_count": len(runs), "check_runs": runs[:int(q.get("per_page", ["30"])[0])]}).encode()
+        except (ValueError, KeyError): pass
         self.send_response(code); self.send_header("Content-Type", "application/json"); self.end_headers(); self.wfile.write(body)
     def log_message(self, *a): pass
 http.server.HTTPServer(("127.0.0.1", int(sys.argv[2])), H).serve_forever()
@@ -38,6 +45,24 @@ answer 200 "$(run "$ok")"
 [ "$(ci_state)" = green ] || fail "all checks passed, read as: $(ci_state)"
 answer 200 "$(run "$ok,{\"name\":\"check\",\"status\":\"completed\",\"conclusion\":\"failure\"}")"
 [ "$(ci_state)" = green ] || fail "a red production-monitor check run should not fail CI, read as: $(ci_state)"
+answer 200 "$(run "$ok,{\"name\":\"ping\",\"status\":\"completed\",\"conclusion\":\"failure\"}")"
+[ "$(ci_state)" = green ] || fail "a red 30-minute ping should not fail CI, read as: $(ci_state)"
+answer 200 "$(run "$ok,{\"name\":\"ping\",\"status\":\"in_progress\",\"conclusion\":null}")"
+[ "$(ci_state)" = green ] || fail "a ping still running should not hold a deploy, read as: $(ci_state)"
+# Both CI jobs must be there and have passed: anything less is not green.
+answer 200 "$(run '{"name":"build-and-test","status":"completed","conclusion":"success"}')"
+[ "$(ci_state)" = "pending:disaster-recovery-drill" ] || fail "the drill has no result, read as: $(ci_state)"
+answer 200 "$(run '{"name":"ping","status":"completed","conclusion":"success"},{"name":"check","status":"completed","conclusion":"success"}')"
+[ "$(ci_state)" = "pending:no CI results yet" ] || fail "only the monitors ran, read as: $(ci_state)"
+answer 200 "$(run '{"name":"build-and-test","status":"completed","conclusion":"success"},{"name":"disaster-recovery-drill","status":"completed","conclusion":"skipped"}')"
+[ "$(ci_state)" = "red:disaster-recovery-drill" ] || fail "a skipped drill is not a passed one, read as: $(ci_state)"
+# A commit days on main has more monitor runs than one page holds: CI's own results must still be found.
+many="$(for _ in $(seq 150); do printf '{"name":"check","status":"completed","conclusion":"success"},'; done)"
+answer 200 "$(run "$many$ok")"
+[ "$(ci_state)" = green ] || fail "CI's results behind 150 monitor runs, read as: $(ci_state)"
+answer 200 "$(run "$many{\"name\":\"build-and-test\",\"status\":\"completed\",\"conclusion\":\"failure\"},{\"name\":\"disaster-recovery-drill\",\"status\":\"completed\",\"conclusion\":\"success\"}")"
+[ "$(ci_state)" = "red:build-and-test" ] || fail "a red CI behind 150 monitor runs, read as: $(ci_state)"
+for j in $CI_JOBS; do grep -q "^  $j:$" "$REPO_ROOT/.github/workflows/ci.yml" || fail "ci.yml has no job '$j', so no deploy could ever pass the CI gate"; done
 answer 200 "$(run '{"name":"build-and-test","status":"completed","conclusion":"failure"},{"name":"disaster-recovery-drill","status":"completed","conclusion":"success"}')"
 [ "$(ci_state)" = "red:build-and-test" ] || fail "a failed check, read as: $(ci_state)"
 answer 200 "$(run '{"name":"build-and-test","status":"in_progress","conclusion":null},{"name":"disaster-recovery-drill","status":"completed","conclusion":"success"}')"
@@ -108,6 +133,23 @@ grep -q -- "run --rm --no-deps -T api sh -c node apps/api/dist/voice-local/prere
 post_deploy_call
 grep -q -- "exec -T api node apps/api/dist/voice-local/post-deploy-call.js" "$T/dc" || fail "test call ran: $(cat "$T/dc")"
 
+# 5c2. What :previous is: the image the RUNNING container was made from, not the last build. A deploy that stopped at
+# a gate after building leaves its rejected build as :latest (a stand-in docker; release-test.sh uses a real one).
+docker() {
+  case "$1 $2" in
+    "image inspect") case "${!#}" in ace-api:latest|ace-web:latest|sha256:running-api) return 0 ;; *) return 1 ;; esac ;;
+    "inspect -f") [ "${!#}" = c-api ] && echo sha256:running-api ;;
+    "tag "*) echo "$2 $3" >> "$T/tags" ;;
+  esac
+}
+dc() { [ "$1" = ps ] && [ "${!#}" = api ] && echo c-api; return 0; }
+( RELEASE_IMAGES="ace-api ace-web ace-bridge"; save_previous_images ) > "$T/kept"
+grep -qx 'sha256:running-api ace-api:previous' "$T/tags" || fail "the running api was not kept as :previous: $(cat "$T/tags")"
+! grep -q 'ace-api:latest ' "$T/tags" || fail "the last build, not the running image, was kept as :previous"
+grep -qx 'ace-web:latest ace-web:previous' "$T/tags" || fail "with no container, the last build should be kept: $(cat "$T/tags")"
+[ "$(tr '\n' ' ' < "$T/kept")" = "ace-api ace-web " ] || fail "said it kept: $(cat "$T/kept")"
+unset -f docker dc
+
 # 5d. What a test call's result does (verify_with_test_call), with stand-ins for the call and rollback.sh.
 die() { echo "ERROR: $*" >&2; exit 1; }   # as lib.sh's
 say() { echo "==> $*"; }
@@ -127,6 +169,28 @@ rm -f "$T/rolled"; echo 1 > "$T/rollback-exit"
 out="$( ( verify_with_test_call ) 2>&1 )" && fail "a failed rollback let the deploy succeed"
 grep -q 'AND the rollback failed' <<< "$out" || fail "a failed rollback was not reported: $out"
 rm -f "$T/rolled"
+# A release that never becomes healthy is not left live: the previous one is put back, and the deploy still fails.
+wait_healthy() { [ "$1" = api ] || return 1; [ -z "${API_DOWN:-}" ] || die "api did not become healthy"; }
+dc() { echo "$*" >> "$T/up"; [ -z "${UP_FAILS:-}" ]; }
+( start_release "ace-api " ) > /dev/null 2>&1 || fail "a healthy release failed the deploy"
+grep -qx 'up -d --remove-orphans' "$T/up" || fail "the release was not started: $(cat "$T/up")"
+[ ! -e "$T/rolled" ] || fail "a healthy release was rolled back"
+for how in API_DOWN UP_FAILS; do
+  echo 0 > "$T/rollback-exit"; rm -f "$T/rolled" "$T/releases.log"
+  out="$( ( export $how=1; start_release "ace-api " ) 2>&1 )" && fail "$how: the deploy succeeded"
+  [ "$(cat "$T/rolled" 2>/dev/null)" = "--yes" ] || fail "$how: the previous release was not put back: $out"
+  grep -q ' not-healthy commit=' "$T/releases.log" || fail "$how: not recorded"
+  grep -q 'previous release was put back' <<< "$out" || fail "$how: the rollback was not reported: $out"
+done
+echo 1 > "$T/rollback-exit"
+out="$( ( API_DOWN=1; start_release "ace-api " ) 2>&1 )" && fail "a failed rollback let the deploy succeed"
+grep -q 'AND the rollback failed' <<< "$out" || fail "a failed rollback was not reported: $out"
+# A first install has nothing to go back to: it stops, and says so.
+rm -f "$T/rolled"
+out="$( ( API_DOWN=1; start_release "" ) 2>&1 )" && fail "a first install that never started succeeded"
+[ ! -e "$T/rolled" ] || fail "a first install was rolled back to nothing"
+grep -q 'no earlier release' <<< "$out" || fail "a failed first install said: $out"
+rm -f "$T/rolled"; unset -f wait_healthy dc
 out="$( ( DEPLOY_SKIP_TEST_CALL=1 verify_with_test_call ) 2>&1 )" && fail "skipping the test call without a reason was allowed"
 ( DEPLOY_SKIP_TEST_CALL=1 DEPLOY_SKIP_REASON='bridge down for maintenance' verify_with_test_call ) > /dev/null 2>&1 || fail "a skip with a reason failed"
 grep -q 'test call SKIPPED commit=.* reason=bridge down for maintenance' "$T/releases.log" || fail "a skipped test call was not recorded"
@@ -148,16 +212,26 @@ unset -f dc say
 [ "$(grep -c '^ *check_live_facts$' deploy.sh)" = 2 ] || fail "both success paths must check what callers are told"
 source ./release.sh
 
+# 5f. Caddy reads its Caddyfile only when it starts: one newer than the running container is checked, then applied.
+touch "$T/Caddyfile"; export CADDYFILE="$T/Caddyfile"
+docker() { [ "$1" = inspect ] && echo "$STARTED"; }
+dc() { case "$1" in ps) [ -z "${NO_CADDY:-}" ] && echo c-caddy ;; *) echo "$*" >> "$T/caddy" ;; esac; return 0; }
+STARTED="$(date -u -d '1 hour ago' +%Y-%m-%dT%H:%M:%S.123456789Z)"; caddyfile_changed || fail "a Caddyfile newer than the container was not noticed"
+STARTED="$(date -u -d '1 hour' +%Y-%m-%dT%H:%M:%S.123456789Z)"; ! caddyfile_changed || fail "an unchanged Caddyfile was taken for a new one"
+STARTED=""; NO_CADDY=1 caddyfile_changed && fail "with no caddy running, 'up' starts it with the new file already"
+check_caddyfile; grep -q 'run --rm --no-deps -T caddy caddy validate --config /etc/caddy/Caddyfile' "$T/caddy" || fail "the Caddyfile was not checked: $(cat "$T/caddy")"
+unset -f docker dc; unset CADDYFILE STARTED
+
 # 6. deploy.sh makes these checks before the backup, and the model check before the restart.
 d="$(cat deploy.sh)"
 before() { local a b; a="$(grep -n -m1 -F -- "$1" deploy.sh | cut -d: -f1 || true)"; b="$(grep -n -m1 -F -- "$2" deploy.sh | cut -d: -f1 || true)"; [ -n "$a" ] && [ -n "$b" ] && [ "$a" -lt "$b" ] || fail "deploy.sh: '$1' must come before '$2' (found at lines '${a:-none}' and '${b:-none}')"; }
 before 'unreadable_backups' './backup.sh'
 before 'require_green_ci' './backup.sh'
-before 'model_check ||' 'dc up -d --remove-orphans'
-before 'save_container_logs' 'dc up -d --remove-orphans'
+before 'model_check ||' 'start_release'
+before 'save_container_logs' 'start_release'
 before 'model_check ||' 'prerender_clips ||'
 before 'model_check ||' 'replay_check ||'
-before 'replay_check ||' 'dc up -d --remove-orphans'
+before 'replay_check ||' 'start_release'
 # Old builds are pruned only after a deploy succeeded, and never the named images rollback.sh needs.
 [ "$(grep -c '^ *prune_old_builds$' deploy.sh)" = 2 ] || fail "both success paths must prune old builds"
 before 'record_release deployed' 'prune_old_builds'
@@ -165,11 +239,14 @@ grep -q 'docker image prune -f >' release.sh && ! grep -qE 'image prune (-a|--al
 grep -q 'builder prune -af --filter "until=' release.sh || fail "the build cache prune must use -a and keep recent layers"
 grep -q 'DEPLOY_SKIP_REPLAY=1 needs DEPLOY_SKIP_REASON' deploy.sh || fail "skipping the call replay must need a reason"
 grep -q 'replay gate SKIPPED commit=' deploy.sh || fail "a skipped call replay must be recorded in the release log"
-before 'prerender_clips ||' 'dc up -d --remove-orphans'
+before 'prerender_clips ||' 'start_release'
 # The test call after the restart, before the release is recorded as deployed, on both paths; a failure rolls back.
 [ "$(grep -c '^ *verify_with_test_call$' deploy.sh)" = 2 ] || fail "both success paths must place the test call"
-before 'dc up -d --remove-orphans' '  verify_with_test_call'
+before 'start_release' '  verify_with_test_call'
+before 'save_previous_images' 'dc build'
+before 'check_caddyfile ||' 'start_release'
+before 'start_release' 'dc up -d --no-deps --force-recreate caddy'
 [ "$(grep -B1 -c '^ *record_release deployed$' deploy.sh)" -ge 2 ] && ! grep -B1 '^ *record_release deployed$' deploy.sh | grep -v -e verify_with_test_call -e '^--$' -e 'record_release deployed' | grep -q . || fail "every 'record_release deployed' must follow the test call"
 grep -q 'save_container_logs' rollback.sh || fail "rollback.sh does not keep the logs"
 grep -q 'require_green_ci' rollback.sh && fail "a rollback (the emergency path) must not wait for CI"
-echo "PASS: CI gate (green/red/running/unknown, override), root-only backups stop the deploy first, logs kept before a restart, model check, the call replay and the fixed clips before the restart, the test call after it with rollback on failure"
+echo "PASS: CI gate (green/red/running/unknown, override), root-only backups stop the deploy first, logs kept before a restart, model check, the call replay and the fixed clips before the restart, a release that never starts or fails its test call rolled back, :previous is what was running, a changed Caddyfile applied"

@@ -70,15 +70,10 @@ export DATABASE_URL DIRECT_URL REDIS_URL
 # Loud, because this script runs `prisma db push`. The test harness and probes
 # create real organizations through the real API — pointed at production once,
 # they left 358 test organizations and ~13,900 contacts in the live CRM.
-case "$DATABASE_URL" in
-  *supabase.com*|*rds.amazonaws.com*|*neon.tech*|*render.com*)
-    printf "${RED}  ✗${OFF} %s\n" "DATABASE_URL points at a hosted database:"
-    printf "      %s\n" "$(printf '%s' "$DATABASE_URL" | sed 's|://[^@]*@|://***@|')"
-    printf "      %s\n" "This script runs 'prisma db push'. Point .env at a LOCAL database first."
-    printf "      %s\n" "Move the hosted one aside: mv .env .env.production.backup && cp .env.example .env"
-    exit 1
-    ;;
-esac
+# Both are checked: the app writes through DATABASE_URL, `db push` through DIRECT_URL.
+for url in "$DATABASE_URL" "${DIRECT_URL:-}"; do
+  DATABASE_URL="$url" node scripts/guard-production-db.js "the local setup ('prisma db push')" || exit 1
+done
 # Prisma reads both: pooled for the app, direct for migrations. Locally they
 # point at the same database, but neither may be missing.
 [ -n "${DIRECT_URL:-}" ] || die "DIRECT_URL is not set in .env — Prisma needs it alongside DATABASE_URL (point both at the same database locally)"

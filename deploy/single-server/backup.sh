@@ -14,11 +14,12 @@ dir="backups/$stamp"
 # Reported to the system health page however this ends: success, or the exit
 # code of a failure. The report itself can never fail the backup.
 offsite=false
+problem=""
 report_backup() {
   local st=$? result=ok
   [ "$st" = 0 ] || result=failed
   dc exec -T api node apps/api/dist/monitoring/record-event.js backup "$result" \
-    "{\"stamp\":\"$stamp\",\"offsite\":$offsite,\"exit\":$st,\"error\":\"$([ "$st" = 0 ] || echo "backup.sh exited $st: see journalctl -u ace-backup")\"}" \
+    "{\"stamp\":\"$stamp\",\"offsite\":$offsite,\"exit\":$st,\"error\":\"$([ "$st" = 0 ] || echo "backup.sh exited $st${problem:+ ($problem)}: see journalctl -u ace-backup")\"}" \
     > /dev/null 2>&1 || true
   exit "$st"
 }
@@ -53,8 +54,18 @@ tar tzf "$dir/files.tar.gz" > /dev/null || die "the files archive in $dir could 
 say "Knowledge base vectors (Qdrant, one snapshot per collection)"
 QKEY="$(env_get QDRANT_API_KEY)"
 qcurl() { dc exec -T api curl -fsS -H "api-key: $QKEY" "$@"; }
-collections="$(qdrant_backup "$dir")" || die "the Qdrant snapshot failed — this backup has no knowledge base"
-echo "$collections collection(s)"
+# A failure here fails the backup, but only at the end: the database and the
+# recordings already taken are still checksummed, encrypted and copied off.
+if collections="$(qdrant_backup "$dir")"; then
+  echo "$collections collection(s)"
+else
+  problem="the knowledge base is missing from it"
+  echo "ERROR: the Qdrant snapshot failed: this backup has no whole knowledge base. Keeping the database and files." >&2
+  echo "The Qdrant snapshot failed on $stamp: the knowledge base vectors here are missing or incomplete." > "$dir/NO-KNOWLEDGE-BASE"
+fi
+finish() {
+  [ -z "$problem" ] || die "backup $stamp holds the database and files, but $problem. Check Qdrant, then run ./backup.sh again."
+}
 
 (cd "$dir" && sha256sum database.dump files.tar.gz $(ls qdrant/*.snapshot 2>/dev/null) > SHA256SUMS)
 echo "$(du -sh "$dir" | cut -f1) in $HERE/$dir"
@@ -79,14 +90,18 @@ if [ -n "$ENC_KEY" ]; then
     || die "the encrypted archive could not be decrypted and read back"
 fi
 
-say "Keeping $KEEP days on this server"
-find backups -mindepth 1 -maxdepth 1 -type d -mtime +"$KEEP" -exec rm -rf {} +
+# Older backups go only when this one is whole: they may hold the last good knowledge base.
+if [ -z "$problem" ]; then
+  say "Keeping $KEEP days on this server"
+  find backups -mindepth 1 -maxdepth 1 -type d -mtime +"$KEEP" -exec rm -rf {} +
+fi
 
 finish_offsite() { [ "$upload" = "$dir" ] || { mv "$upload/backup.tar.gz.enc" "$dir/" && rm -rf "$upload"; }; }
 
 if [ -z "$REMOTE" ]; then
   finish_offsite
   echo "WARNING: BACKUP_REMOTE is empty — this backup is on THIS server only and is lost with its disk."
+  finish
   exit 0
 fi
 say "Copying off this server to $REMOTE/$stamp$([ "$upload" = "$dir" ] || echo ' (encrypted archive only)')"
@@ -94,4 +109,5 @@ rclone copy "$upload" "$REMOTE/$stamp" --retries 5 || die "copy to $REMOTE faile
 rclone check "$upload" "$REMOTE/$stamp" --one-way || die "the copy at $REMOTE/$stamp does not match"
 offsite=true
 finish_offsite
+finish
 say "Backup $stamp done and copied off the server"

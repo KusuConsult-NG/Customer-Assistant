@@ -51,11 +51,13 @@ exten => s,1,NoOp(Inbound from Alphatech: caller=${CALLERID(num)} dialled=${EXTE
  ; only noise: the assistant spoke and never heard a word.
  same => n,Dial(AudioSocket/127.0.0.1:${AUDIOSOCKET_PORT}/${LV:3}/c(slin),,g)
  ; The local leg ended. "fallback" means it failed (the caller is still on
- ; the line): hand them to the ElevenLabs agent. Anything else: hang up.
+ ; the line): hand them to the ElevenLabs agent. So does no answer at all:
+ ; the API itself died during the call. Anything else: hang up.
  same => n,Set(LVO=${CURL(http://127.0.0.1:${API_PORT}/api/voice-local/outcome/${LV:3}?secret=${LOCAL_VOICE_SECRET})})
  same => n,NoOp(voice-local outcome: ${LVO})
  same => n,GotoIf($["${LVO}" = "fallback"]?elevenlabs)
  same => n,GotoIf($["${LVO}" = "unknown"]?elevenlabs)
+ same => n,GotoIf($["${LVO}" = ""]?elevenlabs)
  same => n,Hangup()
 
  ; ── ElevenLabs (the original path, and the fallback) ─────────────────────
