@@ -33,6 +33,7 @@ import { SPOKEN_FORM_INSTRUCTION } from './agent-tool-catalog';
 import { mergeHybridResults, queryTerms, relevantPassage } from './relevant-passage';
 import { AgentKeyGuard } from './agent-key.guard';
 import { caseClassFor } from './call-report';
+import { canSendPhotoLink } from './photo-link';
 import { checkedGender, genderFrom } from '../voice-local/voice-gender';
 import { callReferenceText } from '../common/call-case-link';
 import { FILLER_INPUT, heardPlace, nameLooksWrong } from './plateau-vocabulary';
@@ -58,7 +59,7 @@ import {
 } from './agent-tool-catalog';
 import { QUEUE_CALLBACK_REASON } from '../telephony/callback-opening';
 import { EMERGENCY_PREFIX } from '../telephony/handoff-callback';
-import { prisma, normalizePhoneNumber, phoneNumberVariants, ensureContactForPhone, isPlaceholderContactName, loadServiceCatalogue, locationsInLga, resolveLocation, resolveLga, upsertEnrollee, findAvailableSlots, serviceHoursFrom, formatLagos, BUSY_BOOKING_STATUSES, callbackReference, bookingReference, newReference, bestFaqMatch, combineFaqAndKnowledge, stitchChunks, nextServiceTime, outboundContactHoursFrom, OPEN_CALLBACK_STATUSES, wantsAnonymity, WITHIN_48_HOURS, callbackPromise, callbackDueAt, CALL_PROMISES, withCitizenCallbackLock } from '@ace/database';
+import { prisma, normalizePhoneNumber, phoneNumberVariants, recordKnowledgeGap, ensureContactForPhone, isPlaceholderContactName, loadServiceCatalogue, locationsInLga, resolveLocation, resolveLga, upsertEnrollee, findAvailableSlots, serviceHoursFrom, formatLagos, BUSY_BOOKING_STATUSES, callbackReference, bookingReference, newReference, bestFaqMatch, combineFaqAndKnowledge, stitchChunks, nextServiceTime, outboundContactHoursFrom, OPEN_CALLBACK_STATUSES, wantsAnonymity, WITHIN_48_HOURS, callbackPromise, callbackDueAt, CALL_PROMISES, withCitizenCallbackLock } from '@ace/database';
 import { TicketPriority } from '@ace/shared-types';
 import { SchedulingService } from '../scheduling/scheduling.service';
 import { ElevenLabsApi } from './elevenlabs-client';
@@ -240,6 +241,30 @@ export function callbackPromisedText(minutes: number): string {
   if (minutes <= 240) return 'Later today';
   if (minutes <= 36 * 60) return 'Tomorrow';
   return `In ${Math.round(minutes / 1440)} days`;
+}
+
+// Whole words: "mob" is not "mobile", "raid" is not "afraid", "armed" is not
+// "farmed", "stab" is not "stable", and a labour office is nobody in labour.
+const SECURITY =
+  /(?<!heart )\battack\w*|\b(?:gunm[ae]n|bandit\w*|kidnap\w*|abduct\w*|shoot\w*|shot|kill\w*|robber\w*|robb(?:ed|ing)|armed|raid\w*|riot\w*|violen\w*|clash\w*|mob|assault\w*|rap(?:e|ed|es|ing|ist|ists)|stab(?:s|bed|bing)?|burn(?:ed|t) down|arson\w*|invad\w*|invasion)\b/i;
+const FIRE = /\bfires?\b(?!\s+(?:service|station|department|brigade|safety|extinguishers?|certificate))|\bburning\b|\bexplo(?:sions?|ded?|ding)\b|\bgas leak\w*|\binferno\b/i;
+const DISASTER = /\b(?:flood\w*|collaps\w*|landslides?|mudslides?|(?:wind|rain|thunder)?storms?|erosion)\b/i;
+const MEDICAL =
+  /\b(?:bleeding|unconscious|not breathing|in(?:to)? labou?r|labou?r pains?|accidents?|crash\w*|injur\w*|dying|poison\w*|snake ?bit\w*|heart attack)\b/i;
+
+/** The kind of emergency the caller's words describe, or null. */
+export function incidentKind(text: string): 'security' | 'fire' | 'disaster' | 'medical' | null {
+  return SECURITY.test(text) ? 'security' : FIRE.test(text) ? 'fire' : DISASTER.test(text) ? 'disaster' : MEDICAL.test(text) ? 'medical' : null;
+}
+
+// "Refuse has not been collected" is about rubbish and "my payment was not
+// received" is about a pension: neither accuses an officer of anything.
+const INTEGRITY =
+  /\b(?:extort\w*|brib(?:e|es|ed|ery|ing)|mistreat\w*|maltreat\w*|stock ?outs?)\b|\billegal(?:ly)?\s+(?:fees?|charg\w*|lev(?:y|ies)|payments?|collect\w*|demand\w*)\b|\b(?:demand\w*|ask\w*|collect\w*|request\w*|want\w*|forc\w*|charg\w*|insist\w*)\b[^.?!]{0,50}\b(?:money|cash|pay|payment|naira|\d[\d,]{2,})\b|\brefus(?:ed|es|ing|al)\b|\brefuse\s+to\b|\bden(?:y|ied|ies|ying)\b/i;
+
+/** Whether a report is about being asked for money, refused a service or mistreated. */
+export function isIntegrityReport(text: string, category: string): boolean {
+  return category === 'misconduct' || INTEGRITY.test(text);
 }
 
 @Injectable()
@@ -922,7 +947,11 @@ export class AgentToolsService implements OnModuleInit, OnModuleDestroy {
         ]
           .filter(Boolean)
           .join(', ');
-        if (composedAddress) {
+        // A place they are calling from is not their home address: it fills an empty
+        // one, or replaces one this line itself put together from an earlier place.
+        const fromPlace = [prevMeta.community, prevMeta.ward ? `Ward: ${prevMeta.ward}` : null].filter(Boolean).join(', ');
+        const addressIsOurs = !contact.address || contact.address === fromPlace || contact.address === prevMeta.community;
+        if (composedAddress && (body.homeAddress?.trim() || addressIsOurs)) {
           updateData.address = composedAddress;
         }
         if (body.occupation?.trim()) {
@@ -1416,7 +1445,8 @@ export class AgentToolsService implements OnModuleInit, OnModuleDestroy {
         const existing = await tx.callbackRequest.findFirst({
           where: {
             organizationId,
-            phoneNumber: { in: phoneNumberVariants(input.phoneNumber) },
+            // By person, not only by number: one booked on another number they gave is still theirs.
+            OR: [{ contactId: contact.id }, { phoneNumber: { in: phoneNumberVariants(shown ? input.phoneNumber : targetNumber) } }],
             status: { in: [...OPEN_CALLBACK_STATUSES] },
           },
           orderBy: { dueAt: 'asc' },
@@ -1562,19 +1592,7 @@ export class AgentToolsService implements OnModuleInit, OnModuleDestroy {
       // A citizen reporting an attack, fire, flood or injury needs two things a
       // callback does not give them: the right emergency number NOW, and a
       // record an officer can act on without phoning back to ask "where?".
-      const SECURITY = /attack|gunmen|gunman|bandit|kidnap|abduct|shoot|shot |killed|killing|robber|armed|raid|riot|violence|clash|mob|assault|rape|stab|burn(ed|t) down|arson|invad/i;
-      const FIRE = /\bfire\b|explosion|gas leak|inferno/i;
-      const DISASTER = /flood|collapse|landslide|storm|windstorm|rainstorm|erosion/i;
-      const MEDICAL = /bleeding|unconscious|not breathing|labou?r|accident|crash|injur|dying|poison|snake ?bite/i;
-      const wordsSay = SECURITY.test(text)
-        ? 'security'
-        : FIRE.test(text)
-        ? 'fire'
-        : DISASTER.test(text)
-        ? 'disaster'
-        : MEDICAL.test(text)
-        ? 'medical'
-        : null;
+      const wordsSay = incidentKind(text);
       const ongoing = yes(input.isOngoing);
 
       // The words alone are not enough once the agent has named the area
@@ -1660,7 +1678,7 @@ export class AgentToolsService implements OnModuleInit, OnModuleDestroy {
       // wording is gone. What the citizen is told names no scheme, no card and
       // no helpline the agency may not have.
       const isIntegrityComplaint =
-        !kind && /extortion|illegal|bribe|demand|money|cash|pay|refus|deny|denied|stockout|mistreat/i.test(text);
+        !kind && isIntegrityReport(text, cls.category);
 
       const priority = kind || isIntegrityComplaint ? TicketPriority.URGENT : TicketPriority.HIGH;
       const subject = kind
@@ -1676,6 +1694,8 @@ export class AgentToolsService implements OnModuleInit, OnModuleDestroy {
       const where = [community, ward ? `${ward} ward` : null, lga].filter(Boolean).join(', ');
       const urgentMedical = yes(input.urgentMedicalAttention);
 
+      const anonymous = yes(input.anonymous) || wantsAnonymity(text);
+
       const details = [
         input.description,
         `Sector / Classification: ${sector}`,
@@ -1690,7 +1710,11 @@ export class AgentToolsService implements OnModuleInit, OnModuleDestroy {
         urgentMedical ? 'Somebody needs URGENT medical attention.' : null,
         kind ? `Still ongoing: ${ongoing ? 'YES' : 'no / unknown'}` : null,
         input.victimsOrInjuries ? `Victims / injuries: ${input.victimsOrInjuries}` : null,
-        shown
+        // The case names nobody when the caller asked for that: the number stays on
+        // the contact, which only those allowed to identify the reporter can open.
+        anonymous
+          ? null
+          : shown
           ? `Reported by phone: ${input.phoneNumber}${followUpPhone !== input.phoneNumber ? ` (Follow-up phone: ${followUpPhone})` : ''}`
           : `Reported by phone: calling number not shown; reachable on ${reachOn} (given and confirmed on the call)`,
       ]
@@ -1699,7 +1723,6 @@ export class AgentToolsService implements OnModuleInit, OnModuleDestroy {
 
       // Classified (above) the way the WhatsApp engine classifies, so a report
       // counts under the same category whichever way it arrived.
-      const anonymous = yes(input.anonymous) || wantsAnonymity(text);
       const stage = cls.category === 'other' ? 'RECEIVED' : 'CLASSIFIED';
 
       const ticket = await this.crm.createTicket(organizationId, {
@@ -2096,6 +2119,17 @@ export class AgentToolsService implements OnModuleInit, OnModuleDestroy {
         };
       }
 
+      // Nothing in the FAQ or the documents: the projects at a place they named, if that is what a bare noun meant.
+      const lastResort = searchTrackedProjects(searchQ, { lastResort: true });
+      if (lastResort) {
+        return {
+          ok: true,
+          speak: speakableHonours(lastResort.summary),
+          data: { source: 'projects-2023-present', totalMatches: lastResort.totalMatches, instruction: 'These are government projects there. If the caller asked about something else, say you do not have that information and offer a call back.' },
+        };
+      }
+      // On the list staff answer from, as a WhatsApp question without an answer already is.
+      void recordKnowledgeGap(prisma, organizationId, query, 'VOICE');
       this.log.log(`knowledge_search_miss org=${organizationId} query=${JSON.stringify(searchQ.slice(0, 120))}`);
       return {
         ok: true,
@@ -2433,18 +2467,23 @@ export class AgentToolsService implements OnModuleInit, OnModuleDestroy {
       });
 
       const refId = enrolled.refId;
+      // Promised only when something here can actually send it to this number.
+      const linkCanBeSent = canSendPhotoLink(input.phoneNumber);
+      const photoLine = linkCanBeSent
+        ? 'Right after this call we will send you a secure link to add your photograph.'
+        : 'Your photograph is still needed: our team will tell you how to add it.';
       const firstName = input.fullName.split(' ')[0];
 
       if (isEquity) {
         return {
           ok: true,
-          speak: `You are registered, ${firstName}. I have recorded you in ${input.lga}, with ${selectedFacility} as your chosen location, and there is no payment required for this. Your reference number is ${refId} — please keep it safe. Right after this call we will text you a secure link to add your photograph. Our team will review your eligibility and contact you on this number. Is there anything else I can help you with?`,
+          speak: `You are registered, ${firstName}. I have recorded you in ${input.lga}, with ${selectedFacility} as your chosen location, and there is no payment required for this. Your reference number is ${refId} — please keep it safe. ${photoLine} Our team will review your eligibility and contact you on this number. Is there anything else I can help you with?`,
           data: {
             contactId: contact.id,
             refId,
             selfieRequestId: selfieResult.id,
             uploadUrl: selfieResult.uploadUrl,
-            postCallSmsScheduled: true,
+            postCallSmsScheduled: linkCanBeSent,
             isEquity: true,
           },
         };
@@ -2452,13 +2491,13 @@ export class AgentToolsService implements OnModuleInit, OnModuleDestroy {
 
       return {
         ok: true,
-        speak: `You are registered, ${firstName}. Your ${normalizedPlan} record has been created in ${input.lga}, with ${selectedFacility} as your chosen location. Your reference is ${refId} — please keep it safe. Right after this call we will text you a link to add your photograph. Our team will take it from there and contact you on this number. Is there anything else I can help you with today?`,
+        speak: `You are registered, ${firstName}. Your ${normalizedPlan} record has been created in ${input.lga}, with ${selectedFacility} as your chosen location. Your reference is ${refId} — please keep it safe. ${photoLine} Our team will take it from there and contact you on this number. Is there anything else I can help you with today?`,
         data: {
           contactId: contact.id,
           refId,
           selfieRequestId: selfieResult.id,
           uploadUrl: selfieResult.uploadUrl,
-          postCallSmsScheduled: true,
+          postCallSmsScheduled: linkCanBeSent,
         },
       };
     } catch (e) {

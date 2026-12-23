@@ -60,7 +60,7 @@ describe('recreating the ElevenLabs agent', () => {
     jest.spyOn(prisma.hostedAgentConfig, 'update').mockResolvedValue({} as any);
 
     const r = await service.recreateAgent('org1', { confirmReplacesAgent: true });
-    expect(updateWhatsApp).toHaveBeenCalledWith('wa_line_1', { agentId: 'agent_new' });
+    expect(updateWhatsApp).toHaveBeenCalledWith('wa_line_1', { assignedAgentId: 'agent_new' });
     expect(r.restored.join(' ')).toContain('wa_line_1');
     expect(r.manualFollowUp).toHaveLength(0);
   });

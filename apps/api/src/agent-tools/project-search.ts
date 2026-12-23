@@ -140,6 +140,23 @@ function namedAgency(q: string): { agency: string; rest: string } | null {
   return { agency, rest: q.replace(name, ' ').replace(/\s+/g, ' ').trim() };
 }
 
+/** Words that ask about government building or spending, whatever else is said. */
+const PROJECT_WORD_RE =
+  /\b(projects?|public works|road works?|water schemes?|achievements?|done in|built|construct\w*|rehabilitat\w*|renovat\w*|refurbish\w*|upgrad\w*|contracts?|completion|percentage|accountability|electrification)\b/i;
+/**
+ * A place people use, named without any of those words, is usually about using
+ * it: "free medical care at the hospital", "school resumption date". Those go to
+ * the FAQ and the documents first, and to the projects only if nothing else
+ * answers and a place is named (`lastResort`).
+ */
+const FACILITY_RE = /\b(schools?|classrooms?|hospitals?|phcs?)\b/i;
+const WORKS_NOUN_RE = /\b(roads?|streets?|bridges?|boreholes?|solar|transformers?|fertilizers?|tractors?|raamp|rural\s+access)\b/i;
+const ROAD_USE_RE = /\broad\s+(?:tax|worthiness|safety|licen[cs]e|users?)\b|\b(?:road|vehicle)\s+(?:permit|papers)\b/i;
+const BOTH_LANGTANGS_RE = /\blangtang\b(?![\s-]+(?:north|south))/i;
+
+const GOVERNOR_DID_RE =
+  /\bwhat\s+(?:has|have|did)\s+(?:the\s+)?(?:(?:governor|gov\.?)\s+)?(?:caleb\s+)?(?:manasseh\s+)?(?:mutfwang|governor|plateau\s+state\s+government|state\s+government|government|administration)\s+(?:done|achieved|accomplished|delivered|built)\b/i;
+
 const PROJECT_QUERY_RE =
   /\b(project|projects|public works|road works?|road|roads|street|bridge|borehole|water scheme|school|classroom|hospital|phc|solar|transformer|electrification|fertilizer|tractor|achievement|achievements|done in|built in|constructed|rehabilitat|contract|completion|percentage|accountability)\b|\bwhat\s+(?:has|have|did)\s+(?:the\s+)?(?:(?:governor|gov\.?)\s+)?(?:caleb\s+)?(?:manasseh\s+)?(?:mutfwang|governor|plateau\s+state\s+government|state\s+government|government|administration)\s+(?:done|achieved|accomplished|delivered|built)\b/i;
 
@@ -194,37 +211,46 @@ export interface ProjectSearchResult {
  */
 export function searchTrackedProjects(
   query: string,
-  opts: { callerLga?: string | null; callerWard?: string | null; limit?: number; anyAgency?: boolean } = {},
+  opts: { callerLga?: string | null; callerWard?: string | null; limit?: number; anyAgency?: boolean; lastResort?: boolean } = {},
 ): ProjectSearchResult | null {
   const whole = normalizePlateauSearchQuery(query);
   // RAAMP is itself a project, so its name alone asks about one.
-  if (!whole || !(PROJECT_QUERY_RE.test(whole) || /\bRAAMP\b|\brural\s+access\b/i.test(whole) || namedTrackedMarket(whole))) return null;
+  if (!whole || !(PROJECT_QUERY_RE.test(whole) || /\bRAAMP\b|\brural\s+access\b/i.test(whole) || namedTrackedMarket(whole) || PROJECT_WORD_RE.test(whole) || FACILITY_RE.test(whole))) return null;
   const named = opts.anyAgency ? null : namedAgency(whole);
   // Who runs an agency, or where it is: the directory of offices answers that.
   if (named && AGENCY_ITSELF_RE.test(whole) && !/\b(projects?|contracts?)\b/i.test(whole)) return null;
   const q = opts.anyAgency ? namedAgency(whole)?.rest ?? whole : named?.rest ?? whole;
   if (NON_PROJECT_SERVICE_RE.test(q) && !/\b(project|projects|contract|accountability)\b/i.test(q)) return null;
 
+  const asksForProjects = PROJECT_WORD_RE.test(whole) || GOVERNOR_DID_RE.test(whole);
+  if (ROAD_USE_RE.test(q) && !asksForProjects) return null;
+  const facilityOnly = FACILITY_RE.test(q) && !WORKS_NOUN_RE.test(q) && !asksForProjects && !named && !namedTrackedMarket(whole);
+  if (facilityOnly && !opts.lastResort) return null;
+
   const projects = loadTrackedProjects();
   if (!projects.length) return null;
 
   const resolved = resolvePlateauLocation(q, opts.callerLga);
   const locData = loadPlateauLocations();
-  const explicitLga =
+  // "Langtang" alone is two local governments: both are searched, and named, rather than one picked.
+  const bothLangtangs = BOTH_LANGTANGS_RE.test(q) && !/\blangtang[\s-]+(?:north|south)\b/i.test(q);
+  const explicitLga = bothLangtangs ? null :
     resolved.kind === 'unique'
       ? resolved.match.lga
       : resolved.kind === 'lga_only'
         ? resolved.lga
         : null;
   const asksMyArea = /\b(my area|my lga|my ward|my community|our area|our lga|here)\b/i.test(q);
-  const targetLga = explicitLga ?? (asksMyArea ? opts.callerLga ?? null : null);
+  const targetLga = bothLangtangs ? 'Langtang North and Langtang South' : explicitLga ?? (asksMyArea ? opts.callerLga ?? null : null);
   const targetWard =
-    resolved.kind === 'unique'
+    bothLangtangs
+      ? null
+      : resolved.kind === 'unique'
       ? resolved.match.ward
       : asksMyArea
         ? opts.callerWard ?? null
         : null;
-  const targetCommunity = resolved.kind === 'unique' ? resolved.match.community : undefined;
+  const targetCommunity = !bothLangtangs && resolved.kind === 'unique' ? resolved.match.community : undefined;
 
   // A named market (Kugiya, Terminus, Kabong Satellite) was built under Public
   // Works, General Programs or Agriculture: "market" must not narrow the search
@@ -238,7 +264,9 @@ export function searchTrackedProjects(
   const wantOngoing = /\b(ongoing|in progress|current)\b/i.test(q);
 
   // Need at least one concrete filter (LGA, sector, year, status, or specific keyword) to beat Qdrant
+  if (facilityOnly && !targetLga) return null;
   const normLga = targetLga ? normalizePlace(targetLga) : null;
+  const wantedLgas = bothLangtangs ? ['Langtang North', 'Langtang South'].map(normalizePlace) : [normLga];
   const normWard = targetWard ? normalizePlace(targetWard) : null;
   const normComm = targetCommunity ? normalizePlace(targetCommunity) : null;
 
@@ -258,7 +286,7 @@ export function searchTrackedProjects(
     .toLowerCase()
     .replace(/[^a-z0-9\s]+/g, ' ')
     .split(/\s+/)
-    .filter((w) => w.length >= 4 && !stopWords.has(w) && !locData.lgas.some((l) => normalizePlace(l.name) === w));
+    .filter((w) => w.length >= 4 && !stopWords.has(w) && !(bothLangtangs && w === 'langtang') && !locData.lgas.some((l) => normalizePlace(l.name) === w));
   const asksSpecificallyForRoads = /\b(road|roads|highway|bridge|asphalt|flyover|interchange)\b/i.test(q) && !/\b(solar|grid|street\s*light)\b/i.test(q);
 
   if (!named && !normLga && matchedSectors.length === 0 && !targetYear && !wantCompleted && !wantOngoing && queryTerms.length === 0) {
@@ -286,7 +314,7 @@ export function searchTrackedProjects(
     }
 
     if (normLga) {
-      const lgaHit = p.lgas.some((l) => normalizePlace(l) === normLga);
+      const lgaHit = p.lgas.some((l) => wantedLgas.includes(normalizePlace(l)));
       if (!lgaHit) continue;
       if (!p.isStatewide && p.lgas.length <= 4) {
         score += 40;

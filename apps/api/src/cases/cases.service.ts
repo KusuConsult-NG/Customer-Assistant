@@ -10,7 +10,7 @@ import {
   type Actor,
   type CaseStageName,
 } from '@ace/database';
-import { mayHearCall, mayIdentifyReporter, visibleCasesWhere } from '../common/case-visibility';
+import { mayHearCall, mayIdentifyReporter, withoutReporterLine, visibleCasesWhere } from '../common/case-visibility';
 import { CALL_RECORDED_EVENT, callLogIdFrom } from '../common/call-case-link';
 import { recordingPlayable } from '../common/call-recording';
 import type { AuthUser } from '@ace/shared-types';
@@ -69,6 +69,7 @@ export class CasesService {
     }
     if (hideReporter) {
       out.contactId = null;
+      if (c.description) out.description = withoutReporterLine(c.description);
       out.contact = c.contact ? { id: null, fullName: 'Anonymous reporter', phoneNumber: null, email: null } : null;
     }
     if (this.isLiaison(user) && Array.isArray(c.events)) {

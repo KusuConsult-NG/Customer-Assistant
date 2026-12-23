@@ -1,7 +1,7 @@
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { randomBytes } from 'crypto';
 import { prisma, countContactRelations, describeContactRelation, normalizePhoneNumber, createTicketWithUniqueNumber, recordAgencyAudit, caseTransitionProblem, ticketStatusForStage, type CaseStageName, type Actor } from '@ace/database';
-import { isLiaison, mayIdentifyReporter, visibleCasesOfContactWhere, visibleCasesWhere, type Viewer } from '../common/case-visibility';
+import { isLiaison, mayIdentifyReporter, visibleCasesOfContactWhere, visibleCasesWhere, withoutReporterLine, type Viewer } from '../common/case-visibility';
 import { SELFIE_BUCKET, signedUrl } from '../common/object-storage';
 import { resolvePaging, pageEnvelope, STABLE_DESC } from '../common/pagination';
 import { WebhookDispatcherService } from '../webhooks/webhook-dispatcher.service';
@@ -229,7 +229,7 @@ export class CrmService {
     ]);
     const data = rows.map((t: any) =>
       as && !mayIdentifyReporter(as, t)
-        ? { ...t, contactId: null, contact: { id: null, fullName: 'Anonymous reporter', phoneNumber: null, email: null } }
+        ? { ...t, description: withoutReporterLine(t.description), contactId: null, contact: { id: null, fullName: 'Anonymous reporter', phoneNumber: null, email: null } }
         : t,
     );
     return pageEnvelope(data, total, paging);
@@ -406,7 +406,7 @@ export class CrmService {
       newValue: { status: updated.status, ticketNumber: updated.ticketNumber },
     });
 
-    return updated;
+    return mayIdentifyReporter(viewer, ticket) ? updated : { ...updated, description: withoutReporterLine(updated.description) };
   }
 
   async updateDealStage(dealId: string, stage: DealStage, organizationId: string) {
