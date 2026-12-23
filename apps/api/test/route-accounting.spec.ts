@@ -149,6 +149,10 @@ const MACHINE_FACING: Array<{ method: string; path: string; calledBy: string }> 
   { method: 'POST', path: '/api/agent-tools/register-enrollee', calledBy: 'ElevenLabs agent (webhook tool)' },
   { method: 'POST', path: '/api/agent-tools/handoff', calledBy: 'ElevenLabs agent (webhook tool)' },
 
+  // Closed to the public; opened with PUBLIC_SIGNUP=on for the first account on
+  // an empty server and for the test tools. No screen offers it.
+  { method: 'POST', path: '/api/auth/register', calledBy: 'scripts/certify-mvp.js, scripts/agent-parity.js, e2e-validation' },
+
   // ── Post-call ingestion ────────────────────────────────────────────────
   //
   // Two routes, one per workspace kind. The tenant-scoped one has no env

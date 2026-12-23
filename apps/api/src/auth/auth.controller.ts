@@ -1,4 +1,4 @@
-import { Controller, Post, Get, Body, UseGuards, Req } from '@nestjs/common';
+import { Controller, Post, Get, Body, UseGuards, Req, ForbiddenException } from '@nestjs/common';
 import { JwtAuthGuard } from './jwt-auth.guard';
 import { AuthUser } from '@ace/shared-types';
 import { Throttle } from '@nestjs/throttler';
@@ -44,10 +44,18 @@ import {
 export class AuthController {
   constructor(private authService: AuthService, private readonly mfa: MfaService) {}
 
-  // Account creation writes two rows and sends an email — abuse is costly.
+  /**
+   * Closed to the public (owner, 23 Dec 2026). An agency is created by the
+   * platform operator (POST /api/platform/agencies) and its staff by invitation.
+   * `PUBLIC_SIGNUP=on` opens it, for the first account on an empty server and
+   * for the test tools; anything else, or nothing, keeps it closed.
+   */
   @Throttle({ default: { limit: 5, ttl: 60_000 } })
   @Post('register')
   async register(@Body() body: RegisterDto) {
+    if (process.env.PUBLIC_SIGNUP !== 'on') {
+      throw new ForbiddenException('Accounts are created by invitation. Ask your administrator to invite you.');
+    }
     return this.authService.registerOrganization(body);
   }
 

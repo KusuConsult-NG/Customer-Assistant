@@ -85,6 +85,36 @@ describe('the authentication lifecycle', () => {
   const whoAmI = (token: string) =>
     request(app.getHttpServer()).get('/api/organizations/me').set('Authorization', `Bearer ${token}`);
 
+  describe('POST /api/auth/register', () => {
+    // Owner's decision, 23 Dec 2026: agencies are created by the platform
+    // operator, and staff by invitation. Nobody opens an account from outside.
+    const signUp = () => {
+      const email = `outsider.${randomBytes(5).toString('hex')}@lifecycle.test`;
+      return {
+        email,
+        res: request(app.getHttpServer()).post('/api/auth/register').send({
+          organizationName: `Outsider ${email}`, industry: 'GOVERNMENT', fullName: 'Out Sider', email, password: PASSWORD,
+        }),
+      };
+    };
+    const before = process.env.PUBLIC_SIGNUP;
+    afterEach(() => {
+      if (before === undefined) delete process.env.PUBLIC_SIGNUP;
+      else process.env.PUBLIC_SIGNUP = before;
+    });
+
+    it.each([undefined, '', 'off', 'true'])('is closed and creates nothing when PUBLIC_SIGNUP is %p', async (value) => {
+      if (value === undefined) delete process.env.PUBLIC_SIGNUP;
+      else process.env.PUBLIC_SIGNUP = value;
+      const { email, res } = signUp();
+      const answer = await res;
+      expect(answer.status).toBe(403);
+      expect(answer.body.message).toMatch(/invitation/i);
+      expect(await prisma.user.findUnique({ where: { email } })).toBeNull();
+      expect(await prisma.organization.count({ where: { name: `Outsider ${email}` } })).toBe(0);
+    });
+  });
+
   describe('POST /api/auth/refresh', () => {
     it('exchanges a refresh token for a working pair', async () => {
       const user = await makeUser();

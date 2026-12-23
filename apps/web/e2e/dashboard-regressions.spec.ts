@@ -653,3 +653,11 @@ test('a published project can be withdrawn, with a reason', async ({ page }) => 
   await expect.poll(() => sent?.reason).toBe('Wrong location');
   await expect(page.getByText(/Withdrawn\. The assistant/)).toBeVisible();
 });
+
+test('nobody is offered an account from outside', async ({ page }) => {
+  await open(page, '/register', {}, { signedIn: false });
+  await expect(page.getByRole('heading', { name: 'Accounts are by invitation' })).toBeVisible();
+  await expect(page.locator('input')).toHaveCount(0);
+  await page.getByRole('link', { name: 'Go to sign in' }).click();
+  await expect(page).toHaveURL(/\/login/);
+});
