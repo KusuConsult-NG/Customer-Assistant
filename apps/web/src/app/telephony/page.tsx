@@ -575,7 +575,7 @@ export default function TelephonyPage() {
                     </span>
                   </td>
                   <td className="px-5 py-4 text-xs text-slate-500 dark:text-slate-400">
-                    {log.startedAt ? new Date(log.startedAt).toLocaleString('en-NG', { day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit', hour12: true }) : '—'}
+                    {log.startedAt ? new Date(log.startedAt).toLocaleString('en-NG', { day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit', hourCycle: 'h12' }) : '—'}
                   </td>
                   <td className="px-5 py-4">
                     <div className="flex items-start justify-end gap-2">

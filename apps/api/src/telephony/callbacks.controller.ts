@@ -40,7 +40,7 @@ import { outboundLineFor, INFOBIP_RETIRED_REASON } from './outbound-line';
  */
 /** "Wed 23 Dec, 12:00 pm", in Plateau State. */
 const atLagos = (d: Date) =>
-  d.toLocaleString('en-NG', { timeZone: 'Africa/Lagos', weekday: 'short', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit', hour12: true });
+  d.toLocaleString('en-NG', { timeZone: 'Africa/Lagos', weekday: 'short', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit', hourCycle: 'h12' });
 
 /** The reference the citizen holds: their five digits, or the older CB- form. */
 async function referenceOf(id: string): Promise<string> {

@@ -91,7 +91,7 @@ const PLAIN = 'border border-slate-200 dark:border-slate-700 bg-white dark:bg-sl
 
 /** "Fri 25 Dec, 2:03 pm" in Plateau State, whatever the computer is set to: read at a glance, no seconds. */
 const when = (iso: string) =>
-  new Date(iso).toLocaleString('en-NG', { timeZone: 'Africa/Lagos', weekday: 'short', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit', hour12: true });
+  new Date(iso).toLocaleString('en-NG', { timeZone: 'Africa/Lagos', weekday: 'short', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit', hourCycle: 'h12' });
 
 export default function CallbacksPage() {
   const toast = useToast();
