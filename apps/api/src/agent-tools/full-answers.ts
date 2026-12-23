@@ -33,4 +33,4 @@ export const FULL_ANSWER_RULE =
 
 /** The reminder that travels with each search result. */
 export const FULL_ANSWER_NOTE =
-  'Follow COMPLETE ANSWERS (for projects with no local government area named: the total, the three newest, then ask which area): otherwise give every item here that answers the question in this one reply, or, when there are too many to say, the total, how it breaks down and the main ones with one narrowing question. Never offer the others or more details in place of giving them.';
+  'Follow COMPLETE ANSWERS: give every item here that answers the question in this one reply, or, when there are too many to say, the total, how it breaks down and the main ones with one narrowing question. Never offer the others or more details in place of giving them. The one exception is projects with no local government area named: the total, the three newest, then ask which area.';
