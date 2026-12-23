@@ -381,7 +381,7 @@ export default function CallbacksPage() {
                     <Fact label={r.overdue ? 'Overdue since' : 'Due'} tone={r.overdue ? 'bad' : undefined}>{when(r.dueAt)}</Fact>
                     <Fact label="Promised">{r.promisedText}</Fact>
                     {r.preferredTime && <Fact label="Prefers">{r.preferredTime}</Fact>}
-                    {r.attempts > 0 && <Fact label="Attempts">{r.attempts} of {r.maxAttempts}</Fact>}
+                    {r.attempts > 0 && <Fact label="Attempts">{r.attempts}</Fact>}
                   </dl>
 
                   {r.updateNote && (

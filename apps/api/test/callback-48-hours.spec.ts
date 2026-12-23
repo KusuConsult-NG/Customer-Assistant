@@ -139,18 +139,17 @@ describe('automatic calls', () => {
     await dispatcher().sweep(new Date(Date.now() + 60_000));
     expect((await get(row.id)).status).toBe('COMPLETED');
   });
-  it('nobody spoke, or it never connected: tried again, not counted as told', async () => {
+  it('picked up and nobody heard: staff ring them; never connected: one more try. Neither counts as told', async () => {
     const quiet = await book();
     const refused = await book();
     await dispatcher().sweep();
     await ended(quiet.phoneNumber, { transcript: 'Agent: Good morning.' });
     await ended(refused.phoneNumber, { status: 'FAILED', durationSeconds: 0, transcript: null });
     await dispatcher().sweep(new Date(Date.now() + 60_000));
-    for (const r of [quiet, refused]) {
-      const after = await get(r.id);
-      expect(after).toMatchObject({ status: 'PENDING', attempts: 1, noUpdateCalls: 0 });
-      expect(after.dueAt.getTime() - Date.now()).toBeLessThan(2 * H);
-    }
+    expect(await get(quiet.id)).toMatchObject({ status: 'FAILED', attempts: 1, noUpdateCalls: 0 });
+    const after = await get(refused.id);
+    expect(after).toMatchObject({ status: 'PENDING', attempts: 1, noUpdateCalls: 0 });
+    expect(after.dueAt.getTime() - Date.now()).toBeLessThan(2 * H);
   });
   it.each(['The number you are calling is switched off.', 'Please leave a message after the tone.'])('an announcement is not the citizen: %s', async (said) => {
     const row = await book({ updateNote: 'Your pension is approved' });

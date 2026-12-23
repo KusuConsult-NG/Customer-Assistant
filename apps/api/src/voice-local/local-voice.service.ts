@@ -623,10 +623,10 @@ export class LocalVoiceService implements OnModuleInit, OnModuleDestroy {
     }
   }
 
-  /** They answered and the line could not start the conversation: the call failed, so the callback is tried again. */
+  /** They answered and the line could not start the conversation: the call failed, and staff ring them (a length says they picked up). */
   private async outgoingBroke(uuid: string): Promise<void> {
     outgoingCalls.done(uuid);
-    await prisma.callLog.updateMany({ where: { callSid: `local-${uuid}`, endedAt: null }, data: { status: 'FAILED', endedAt: new Date() } }).catch(() => undefined);
+    await prisma.callLog.updateMany({ where: { callSid: `local-${uuid}`, endedAt: null }, data: { status: 'FAILED', endedAt: new Date(), durationSeconds: 1 } }).catch(() => undefined);
   }
 
   async record(reg: Registration, session: VoiceSession): Promise<void> {
@@ -644,7 +644,7 @@ export class LocalVoiceService implements OnModuleInit, OnModuleDestroy {
       data: {
         agent_id: 'local-voice',
         conversation_id: conversationId,
-        // Nobody takes over a call WE placed: one that broke down is a failed call, and the citizen is rung again.
+        // Nobody takes over a call WE placed: one that broke down is a failed call, and staff ring the citizen.
         status: handedOver && reg.outgoing ? 'failed' : 'done',
         has_audio: false,
         transcript: session.transcript.map((t) => ({

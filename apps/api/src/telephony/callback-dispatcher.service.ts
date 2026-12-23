@@ -2,9 +2,8 @@ import { Injectable, OnModuleDestroy, OnModuleInit, Optional } from '@nestjs/com
 import { ModuleRef } from '@nestjs/core';
 import {
   prisma,
-  MAX_NETWORK_FAILURES,
+  MAX_AUTOMATIC_CALLS,
   nextAttemptAt,
-  nextNetworkRetryAt,
   nextServiceTime,
   outboundContactHoursFrom,
   mayContactNow,
@@ -39,14 +38,19 @@ export function autoDialMode(): 'off' | 'trial' | 'on' {
 
 /**
  * Whether the assistant rings this one by itself when its time comes, else staff must (owner, 22 Dec 2026): somebody
- * promised a call, or with an update to tell them. Bookings from before the rule stay with staff.
+ * promised a call, or with an update to tell them, and not rung twice already. Bookings from before the rule stay with staff.
  */
-export function ringsItself(row: { promisedText: string; updateNote: string | null; phoneNumber: string }): boolean {
+export function ringsItself(row: { promisedText: string; updateNote: string | null; phoneNumber: string; attempts: number; networkFailures: number }): boolean {
   if (autoDialMode() === 'off') return false;
   if (!CALL_PROMISES.includes(row.promisedText) && !row.updateNote) return false;
+  // Rows from before 23 Dec 2026 counted the network's refusals apart.
+  if (row.attempts + row.networkFailures >= MAX_AUTOMATIC_CALLS) return false;
   const only = trialNumbers();
   return !only.length || only.includes(normalizePhoneNumber(row.phoneNumber));
 }
+
+/** Rung as often as the assistant may: staff take it from here. A row's own limit can only be lower. */
+const usedUp = (attempts: number, maxAttempts: number) => attempts >= Math.min(maxAttempts, MAX_AUTOMATIC_CALLS);
 
 /** A network or voicemail announcement, not the citizen. */
 const ANNOUNCEMENT = /switched off|not reachable|cannot be reached|not available at the moment|currently unavailable|leave (?:a|your) message|after the (?:tone|beep)|voice ?mail/i;
@@ -75,7 +79,7 @@ export function citizenAnswered(transcript: string | null): boolean {
  *
  * ── Why a failure is recorded rather than retried forever ───────────────────
  *
- * `maxAttempts` is on the row. When it is used up the record goes FAILED with
+ * `maxAttempts` is on the row, and the assistant never rings more than MAX_AUTOMATIC_CALLS. When either is used up the record goes FAILED with
  * the carrier's own reason attached, because the officer who picks it up has
  * to tell the citizen why nobody reached them — "we tried" is not an answer,
  * and an infinitely retried row is one nobody ever looks at.
@@ -282,9 +286,17 @@ export class CallbackDispatcherService implements OnModuleInit, OnModuleDestroy 
         orderBy: { startedAt: 'desc' },
       });
       if (!call) continue;
-      const status = call.status === 'COMPLETED' && !citizenAnswered(call.transcript) ? 'NO_ANSWER' : call.status;
-      if (call.networkFailure) await this.notConnected(row, call.networkFailure, now);
-      else await this.settle(row, status, call.durationSeconds, now);
+      // Picked up, but nothing was heard from them or the line broke: ringing again plays them the same silence.
+      // An announcement ("switched off") is not a person: that is no answer, and has the second try.
+      const unheard = call.status === 'COMPLETED' && !citizenAnswered(call.transcript);
+      const announcement = unheard && ANNOUNCEMENT.test(call.transcript ?? '');
+      const pickedUp = (unheard && !announcement) || (call.status === 'FAILED' && call.durationSeconds > 0);
+      const why = call.networkFailure
+        ? `The phone network could not connect the call (${call.networkFailure}), so their phone may not have rung.`
+        : pickedUp
+          ? 'They picked up, but we heard nothing from them or the call dropped. Please ring them.'
+          : undefined;
+      await this.settle(row, pickedUp ? 'FAILED' : announcement ? 'NO_ANSWER' : call.status, call.durationSeconds, now, { why, toStaff: pickedUp });
     }
   }
 
@@ -327,7 +339,7 @@ export class CallbackDispatcherService implements OnModuleInit, OnModuleDestroy 
       const reason =
         'The carrier never reported what happened to this call, so whether the citizen was ' +
         'reached is unknown.';
-      const exhausted = row.attempts >= row.maxAttempts;
+      const exhausted = usedUp(row.attempts, row.maxAttempts);
       const hours = exhausted ? null : await outboundContactHoursFrom(prisma, row.organizationId);
 
       // Conditional, like the claim: a status callback arriving while this runs
@@ -388,47 +400,12 @@ export class CallbackDispatcherService implements OnModuleInit, OnModuleDestroy 
     return this.settle(row, status, durationSeconds);
   }
 
-  /**
-   * The phone network did not connect the call (owner, 23 Dec 2026): it uses up none of their tries and is made again
-   * within minutes. After MAX_NETWORK_FAILURES in a row staff are asked to ring them.
-   */
-  private async notConnected(
-    row: { id: string; reference: string | null; organizationId: string; contactId: string; attempts: number; networkFailures: number },
-    answered: string,
-    now: Date,
-  ): Promise<void> {
-    this.telling.delete(row.id);
-    const failures = row.networkFailures + 1;
-    const giveUp = failures >= MAX_NETWORK_FAILURES;
-    const reason = giveUp
-      ? `The phone network could not connect ${failures} calls in a row (${answered}), so their phone may not have rung. Please ring them from another phone.`
-      : `The phone network could not connect the call (${answered}), so their phone may not have rung. This does not count as a try.`;
-    const { count } = await prisma.callbackRequest.updateMany({
-      where: { id: row.id, status: 'IN_PROGRESS' },
-      data: {
-        attempts: Math.max(0, row.attempts - 1),
-        networkFailures: failures,
-        failureReason: reason,
-        ...(giveUp ? { status: 'FAILED' as const } : { status: 'PENDING' as const, dueAt: nextNetworkRetryAt(failures, await outboundContactHoursFrom(prisma, row.organizationId), now) }),
-      },
-    });
-    if (!count) return;
-    log.warn('callback_not_connected', { organizationId: row.organizationId, reference: callbackReference(row), answered, failures, givenToStaff: giveUp });
-    if (giveUp) {
-      await this.workflows.emitAsync(row.organizationId, 'CALLBACK_FAILED', {
-        callbackId: row.id,
-        reference: callbackReference(row),
-        contactId: row.contactId,
-        reason,
-      });
-    }
-  }
-
   private async settle(
     row: { id: string; reference: string | null; organizationId: string; contactId: string; attempts: number; maxAttempts: number; callHadUpdate: boolean | null; dueAt: Date },
     status: string,
     durationSeconds?: number,
     now: Date = new Date(),
+    outcome: { why?: string; toStaff?: boolean } = {},
   ): Promise<boolean> {
     // They were told there is no update yet and that we will call again within 48 hours (owner, 22 Dec 2026): that call
     // is booked here. A time they chose during the call (request-callback moved dueAt) is kept.
@@ -481,18 +458,18 @@ export class CallbackDispatcherService implements OnModuleInit, OnModuleDestroy 
       return true;
     }
 
-    const reason =
-      status === 'BUSY'
+    const reason = outcome.why ??
+      (status === 'BUSY'
         ? 'The line was engaged (busy) when we rang.'
         : status === 'NO_ANSWER'
           ? 'The citizen did not answer when we rang.'
-          : `The carrier reported the call as ${status.toLowerCase()}.`;
+          : `The carrier reported the call as ${status.toLowerCase()}.`);
 
-    const exhausted = row.attempts >= row.maxAttempts;
+    const exhausted = outcome.toStaff || usedUp(row.attempts, row.maxAttempts);
     if (exhausted) {
       await prisma.callbackRequest.update({
         where: { id: row.id },
-        data: { status: 'FAILED', failureReason: reason, networkFailures: 0 },
+        data: { status: 'FAILED', failureReason: reason },
       });
       log.warn('callback_failed_unreached', {
         organizationId: row.organizationId,
@@ -514,7 +491,6 @@ export class CallbackDispatcherService implements OnModuleInit, OnModuleDestroy 
       where: { id: row.id },
       data: {
         status: 'PENDING',
-        networkFailures: 0,
         failureReason: reason,
         dueAt: nextAttemptAt(row.attempts, hours, now),
       },
@@ -640,7 +616,7 @@ export class CallbackDispatcherService implements OnModuleInit, OnModuleDestroy 
       // The carrier's own words, not a generic apology: this is what the
       // officer reads when they have to explain the missed call.
       const reason = String(err?.message ?? err).slice(0, 500);
-      const exhausted = attempts >= row.maxAttempts;
+      const exhausted = usedUp(attempts, row.maxAttempts);
 
       if (exhausted) {
         await prisma.callbackRequest.update({

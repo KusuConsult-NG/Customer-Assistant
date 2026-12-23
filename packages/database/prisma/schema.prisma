@@ -631,7 +631,7 @@ model CallbackRequest {
   callHadUpdate  Boolean?
   /// Calls answered with "not available yet" so far.
   noUpdateCalls  Int               @default(0)
-  /// Calls in a row the phone network did not connect. They use up no attempt.
+  /// Refused by the phone network and counted apart, before 23 Dec 2026: such a call is an attempt now.
   networkFailures Int              @default(0)
   createdAt      DateTime          @default(now())
   updatedAt      DateTime          @updatedAt

@@ -335,6 +335,8 @@ export class CallbacksController {
       data: {
         dueAt: new Date(body.dueAt),
         status: 'PENDING',
+        // A time agreed with the citizen is a fresh start: used up, the assistant would never ring at it.
+        attempts: 0,
         networkFailures: 0,
         ...(body.preferredTime !== undefined ? { preferredTime: body.preferredTime?.slice(0, 200) || null } : {}),
       },

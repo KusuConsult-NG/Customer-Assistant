@@ -542,10 +542,10 @@ describe('Callback queue', () => {
       expect(dials).toBe(1);
     });
 
-    it('stops after maxAttempts instead of ringing forever', async () => {
+    it('stops after two calls instead of ringing forever', async () => {
       const row = await seedCallback(agency.orgId, contactId, {
         dueAt: new Date(Date.now() - 60_000),
-        maxAttempts: 2,
+        maxAttempts: 3, // An officer has three; the assistant never rings more than twice (owner, 23 Dec 2026).
       });
       const d = dispatcherWith({
         initiateOutboundCall: async () => { throw new Error('carrier busy'); },
