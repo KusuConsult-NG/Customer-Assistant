@@ -21,7 +21,7 @@ describe('December Tourism Month 2026 events', () => {
   it.each([
     ['When is the New Year crossover and fireworks?', /31 December 2026 to 1 January 2027[\s\S]*Secretariat Flyover Bridge/],
     ['Where is the Jos Food Festival?', /Jos Food Festival[\s\S]*Christmas Market, Jos/],
-    ['When does the Jos Family Christmas Festival hold?', /18 to 28 December 2026 — Jos Family Christmas Festival[\s\S]*Jonah Jang Way/],
+    ['When does the Jos Family Christmas Festival hold?', /18 to 31 December 2026 — Jos Family Christmas Festival[\s\S]*Jonah Jang Way/],
     ['Tell me about Urban Fest', /22 to 27 December 2026 — Urban Fest[\s\S]*Azi Nyako Youth Centre/],
     ['When is the Plateau Cultural Carnival?', /10 to 12 December 2026 — Plateau Cultural Carnival/],
     ['When is PLAFEST?', /March 2027 — PLAFEST/],
@@ -77,16 +77,20 @@ describe('December Tourism Month 2026 events', () => {
     expect(DOC).toMatch(/do not guess one/);
   });
 
-  it('marks what has already taken place as concluded (30 Nov 2026), and the rest as ongoing or upcoming', () => {
-    const line = (name: string) => DOC.split('\n').find((l) => l.includes(name)) ?? '';
-    for (const done of ['2nd Plateau Youth Tourism Roundtable', 'TinCity Fashion Week', 'ONE PLATEAU FEST launch', 'Unity Carols and Praise Festival']) {
+  it('marks what is over as concluded (23 Dec 2026), and what is on now as ongoing', () => {
+    const line = (name: string) => DOC.split('\n').find((l) => l.startsWith('- **') && l.includes(name)) ?? '';
+    for (const done of ['2nd Plateau Youth Tourism Roundtable', 'TinCity Fashion Week', 'ONE PLATEAU FEST launch', 'Enchanting Plateau Exhibition', 'Unity Carols and Praise Festival', 'Christmas Tree Lighting', 'Plateau Cultural Carnival', 'Jos Food Festival', 'Plateau Unity Lunch', 'ONE Movie Fest']) {
       expect({ done, line: /CONCLUDED/.test(line(done)) }).toEqual({ done, line: true });
     }
-    expect(line('Enchanting Plateau Exhibition')).toMatch(/ONGOING: it ends on 1 December 2026/);
-    for (const ahead of ['Plateau Cultural Carnival', 'Jos Family Christmas Festival', 'Urban Fest', 'New Year Crossover']) {
-      expect({ ahead, concluded: /CONCLUDED/.test(line(ahead)) }).toEqual({ ahead, concluded: false });
-    }
+    for (const now of ['Jos Family Christmas Festival', 'Urban Fest']) expect({ now, line: /ONGOING/.test(line(now)) }).toEqual({ now, line: true });
+    expect(line('New Year Crossover')).not.toMatch(/CONCLUDED|ONGOING/);
     expect(line('Unity Carols and Praise Festival')).toMatch(/27 to 29 November 2026[\s\S]*Ten Commandments Prayer Ground, Du/);
     expect(DOC).toMatch(/tell a caller so, and do not invite them to attend/);
+  });
+
+  it('gives the Christmas Festival programme up to its last day, 31 December', () => {
+    const passage = relevantPassage([DOC], 'What is happening at the Jos Family Christmas Festival?', SEARCH_KNOWLEDGE_PASSAGE_CHARS)!;
+    expect(passage).toMatch(/24 December: bonfire night[\s\S]*31 December: medals and fireworks/);
+    expect(DOC).not.toMatch(/18 to 28 December/);
   });
 });

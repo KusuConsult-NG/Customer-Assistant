@@ -122,6 +122,28 @@ function extractEmbeddedLga(raw: string, data: PlateauLocationsData): PlateauLga
 }
 
 /**
+ * Every local government named in a question, in the order said, each with the question asked of it alone: the others' names
+ * are taken out. "Jos North and South" is two. One road "from Mangu to Bokkos" is one question, so it is not split.
+ */
+export function splitByLga(query: string): Array<{ lga: string; query: string }> {
+  const full = (t: string) => t.replace(/\b(jos|langtang)([\s-]+)(north|south|east)((?:\s*,\s*|\s+)(?:and\s+)?)(north|south|east)\b/gi, '$1 $3$4$1 $5');
+  const q = full(full(query));
+  const names = loadPlateauLocations()
+    .lgas.flatMap((l) => [l.name, ...l.aliases].map((n) => ({ lga: l.name, n })))
+    // "Langtang" alone is both of them, searched together.
+    .concat({ lga: 'Langtang North and Langtang South', n: 'Langtang' })
+    .filter((x) => x.n.length >= 4)
+    .sort((a, b) => b.n.length - a.n.length);
+  const re = new RegExp(`\\b(?:${names.map((x) => x.n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/['’]/g, "['’]?")).join('|')})\\b`, 'gi');
+  const plain = (t: string) => t.toLowerCase().replace(/['’]/g, '');
+  const lgaOf = (said: string) => names.find((x) => plain(x.n) === plain(said))?.lga;
+  const lgas = [...new Set([...q.matchAll(re)].map((m) => lgaOf(m[0])).filter((l): l is string => !!l))];
+  const oneRoad = /\b(?:from|between)\b.*\b(?:to|and)\b/i.test(q) && /\b(?:roads?|highway)\b/i.test(q);
+  if (lgas.length < 2 || oneRoad) return [];
+  return lgas.map((lga) => ({ lga, query: q.replace(re, (m) => (lgaOf(m) === lga ? m : ' ')).replace(/\s+/g, ' ').trim() }));
+}
+
+/**
  * Resolve any Plateau State community, polling unit, ward, ASR alias, or 6-digit
  * NIPOST postal code into its canonical Ward + LGA.
  */

@@ -23,7 +23,7 @@ describe('looking the question up before ringing', () => {
       ask: async (p) => (prompts.push(p), replies.shift() ?? ''),
     }).then((answer) => ({ answer, searched, prompts }));
   };
-  const QUESTIONS = JSON.stringify({ about: 'new secondary schools and PAYE collections', personal: false, questions: ['How many new secondary schools were built?', 'How much PAYE was collected in 2026?'] });
+  const QUESTIONS = JSON.stringify({ about: 'new secondary schools and PAYE collections', staff: null, questions: ['How many new secondary schools were built?', 'How much PAYE was collected in 2026?'] });
 
   it('searches each thing they asked, and gives what the records now hold and what they still do not', async () => {
     const { answer, searched, prompts } = await run([QUESTIONS, JSON.stringify({ update: '55 new secondary schools were built: 35 junior and 20 senior.', missing: 'the 2026 PAYE collections' })]);
@@ -47,9 +47,33 @@ describe('looking the question up before ringing', () => {
     expect(prompts[1]).toMatch(/already been told[\s\S]*55 were built/);
   });
   it('their own case is for staff: nothing is searched', async () => {
-    const { answer, searched } = await run([JSON.stringify({ about: 'your complaint', personal: true, questions: ['Has my complaint been resolved?'] })]);
+    const { answer, searched } = await run([JSON.stringify({ about: 'your complaint', questions: [], staff: 'an answer on your complaint' })]);
     expect(searched).toEqual([]);
     expect(answer?.update).toBeNull();
+  });
+  it('part of it is for staff: the rest is still looked up, and the staff part stays owed (23 Dec 2026)', async () => {
+    const plan = JSON.stringify({ about: 'projects in Bokkos and help from PLASMEDA', questions: ['Which projects are in Bokkos?'], staff: 'an answer on your request for help from PLASMEDA' });
+    const { answer, searched, prompts } = await run([plan, JSON.stringify({ update: '55 were built.', missing: null })]);
+    expect(prompts[0]).toMatch(/even when another part of the request is for staff/);
+    expect(searched).toEqual(['Which projects are in Bokkos?']);
+    expect(answer).toEqual({ about: 'projects in Bokkos and help from PLASMEDA', update: '55 were built.', missing: 'an answer on your request for help from PLASMEDA' });
+  });
+  it('a missing figure and a staff part are both still owed', async () => {
+    const plan = JSON.stringify({ about: 'schools', questions: ['How many schools?'], staff: 'an answer on your application' });
+    const { answer } = await run([plan, JSON.stringify({ update: '55 were built.', missing: 'the 2026 PAYE collections.' })]);
+    expect(answer?.missing).toBe('the 2026 PAYE collections or an answer on your application');
+  });
+  it('an answer that runs too long is given up to its last whole sentence, not thrown away (23 Dec 2026)', async () => {
+    const { answer, prompts } = await run([QUESTIONS, JSON.stringify({ update: '55 new secondary schools were built. '.repeat(40), missing: null })]);
+    expect(prompts[1]).toMatch(/at most 700 characters/);
+    expect(answer?.update?.length).toBeGreaterThan(800);
+    expect(answer?.update?.length).toBeLessThanOrEqual(900);
+    expect(answer?.update).toMatch(/were built\.$/);
+    expect((await run([QUESTIONS, JSON.stringify({ update: 'schools and '.repeat(100), missing: null })])).answer?.update).toBeNull();
+  });
+  it('a long record reaches the model whole: the second local government comes after the first', async () => {
+    const { prompts } = await run([QUESTIONS, JSON.stringify({ update: null, missing: null })], { default: `${'Jos North project. '.repeat(500)}LAST OF JOS SOUTH` });
+    expect(prompts[1]).toContain('LAST OF JOS SOUTH');
   });
   it('nothing found, or a reply that cannot be read, gives no update', async () => {
     expect((await run([QUESTIONS, JSON.stringify({ update: null, missing: 'all of it' })])).answer?.update).toBeNull();

@@ -320,3 +320,56 @@ describe('Market questions name the market the state built', () => {
     expect(searchTrackedProjects(q)).toBeNull();
   });
 });
+
+describe('Several local governments named in one question', () => {
+  // 22 and 23 Dec 2026: "projects in Bokkos, Namu ward and Qua'an Pan" searched one of them, and nothing said the other was left out.
+  it.each([
+    ["Which projects are there in Bokkos and Qua'an Pan?", ['Bokkos', "Qua'an Pan"]],
+    ['road projects in Mangu, Jos East and Riyom', ['Mangu', 'Jos East', 'Riyom']],
+    ['projects in Jos North and Jos South', ['Jos North', 'Jos South']],
+    ['road projects in Wase, Kanam and Langtang', ['Wase', 'Kanam', 'Langtang North and Langtang South']],
+    ['projects in Jos South, East and North', ['Jos South', 'Jos East', 'Jos North']],
+    ['ongoing projects in Jos North and South', ['Jos North', 'Jos South']],
+  ])('%s answers each', (q, lgas) => {
+    const r = searchTrackedProjects(q)!;
+    for (const lga of lgas) {
+      expect(r.summary).toMatch(new RegExp(`Found \\d+ tracked[^\\n]*in ${lga} LGA`));
+      expect(r.top.some((p) => p.lgas.some((l) => lga.includes(l)))).toBe(true);
+    }
+  });
+  it('all of it fits what the phone line passes on (12,000 characters), so the last one named is not cut off', () => {
+    for (const q of ['projects in Jos North and Jos South', 'projects in Jos North, Jos South and Mangu', 'projects in Jos North, Jos South, Mangu, Bokkos and Pankshin']) {
+      expect(searchTrackedProjects(q)!.summary.length).toBeLessThan(10_500);
+    }
+  });
+  it('none is read twice', () => {
+    expect(searchTrackedProjects('projects in Jos South, East and North')!.summary.match(/Found \d+ tracked/g)).toHaveLength(3);
+  });
+  it('the kind asked for is kept for each, and a ward stays with its own local government', () => {
+    expect(searchTrackedProjects('road projects in Mangu, Jos East and Riyom')!.top.every((p) => p.sector === 'Public Works & Roads')).toBe(true);
+    const r = searchTrackedProjects("projects in Bokkos, Namu ward and Qua'an Pan")!;
+    expect(r.summary).toMatch(/in Bokkos LGA/);
+    expect(r.summary).toMatch(/in Namu, Qua'an Pan LGA/);
+  });
+  it('one with nothing of that kind is said, not left out', () => {
+    const r = searchTrackedProjects('water projects of 2026 in Jos East and Mangu')!;
+    expect(r.summary).toMatch(/list no such project in Jos East LGA/);
+    expect(r.summary).toMatch(/in Mangu LGA/);
+  });
+  it('a road between two of them is one road, and one local government is searched as before', () => {
+    expect(searchTrackedProjects('the road from Mangu to Bokkos')!.summary.match(/Found \d+ tracked/g)).toHaveLength(1);
+    expect(searchTrackedProjects('projects in Mangu')!.summary.match(/Found \d+ tracked/g)).toHaveLength(1);
+  });
+});
+
+describe('"Interventions" asks for projects when it says of what kind', () => {
+  // 22 Dec 2026: "What interventions have been completed in agriculture?" was told there was no information.
+  it('finds the agriculture projects', () => {
+    const r = searchTrackedProjects('What interventions have been completed in the area of agriculture?')!;
+    expect(r.top.length).toBeGreaterThan(0);
+    expect(r.top.every((p) => p.sector === 'Agriculture' && /completed/i.test(p.status))).toBe(true);
+  });
+  it('leaves what the project records do not cover to the documents', () => {
+    expect(searchTrackedProjects('civil service reform interventions by the state government')).toBeNull();
+  });
+});

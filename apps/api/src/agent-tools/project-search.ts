@@ -2,7 +2,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { ASKS_TEACHERS_RE, recordedTotal } from './recorded-totals';
 import { MAIN_ONES, PROJECTS_FIRST } from './full-answers';
-import { loadPlateauLocations, normalizePlace, normalizePlateauSearchQuery, resolvePlateauLocation } from './plateau-locations';
+import { loadPlateauLocations, normalizePlace, normalizePlateauSearchQuery, resolvePlateauLocation, splitByLga } from './plateau-locations';
 
 export interface TrackedProject {
   code: string;
@@ -159,6 +159,8 @@ function namedAgency(q: string): { agency: string; rest: string } | null {
 /** Words that ask about government building or spending, whatever else is said. */
 const PROJECT_WORD_RE =
   /\b(projects?|public works|road works?|water schemes?|achievements?|done in|built|construct\w*|rehabilitat\w*|renovat\w*|refurbish\w*|upgrad\w*|contracts?|completion|percentage|accountability|electrification)\b/i;
+/** "What interventions have been completed in agriculture?" is about projects; of the civil service, or of nothing named, it may be a policy. */
+const asksInterventions = (q: string) => /\binterventions?\b/i.test(q) && SECTOR_FILES.some((s) => s.sector !== 'Administration' && s.keywords.test(q));
 /**
  * A place people use, named without any of those words, is usually about using
  * it: "free medical care at the hospital", "school resumption date". Those go to
@@ -252,11 +254,27 @@ export interface ProjectSearchResult {
  */
 export function searchTrackedProjects(
   query: string,
-  opts: { callerLga?: string | null; callerWard?: string | null; limit?: number; anyAgency?: boolean; lastResort?: boolean } = {},
+  opts: { callerLga?: string | null; callerWard?: string | null; limit?: number; othersNamed?: number; anyAgency?: boolean; lastResort?: boolean } = {},
 ): ProjectSearchResult | null {
   const whole = normalizePlateauSearchQuery(query);
+  // Several local governments named: each is answered (22 Dec 2026: only one was, and nothing said the others were left out).
+  const each = splitByLga(whole);
+  if (each.length) {
+    const found = each.map((x) => searchTrackedProjects(x.query, { ...opts, limit: Math.max(PROJECTS_FIRST, Math.floor(ALL_DESCRIBED / each.length)), othersNamed: Math.floor(OTHERS_NAMED / each.length) }));
+    const hits = found.filter((r): r is ProjectSearchResult => !!r);
+    if (!hits.length) return null;
+    return {
+      totalMatches: hits.reduce((n, r) => n + r.totalMatches, 0),
+      localMatches: hits.reduce((n, r) => n + r.localMatches, 0),
+      lga: each.map((x) => x.lga).join(', '),
+      sector: hits[0].sector,
+      year: hits[0].year,
+      top: hits.flatMap((r) => r.top),
+      summary: found.map((r, i) => r?.summary ?? `The records list no such project in ${each[i].lga} LGA.`).join('\n\n'),
+    };
+  }
   // RAAMP is itself a project, so its name alone asks about one.
-  if (!whole || !(PROJECT_QUERY_RE.test(whole) || ASKS_TEACHERS_RE.test(whole) || /\bRAAMP\b|\brural\s+access\b/i.test(whole) || namedTrackedMarket(whole) || PROJECT_WORD_RE.test(whole) || FACILITY_RE.test(whole))) return null;
+  if (!whole || !(PROJECT_QUERY_RE.test(whole) || ASKS_TEACHERS_RE.test(whole) || /\bRAAMP\b|\brural\s+access\b/i.test(whole) || namedTrackedMarket(whole) || PROJECT_WORD_RE.test(whole) || FACILITY_RE.test(whole) || asksInterventions(whole))) return null;
   const named = opts.anyAgency ? null : namedAgency(whole);
   // Who runs an agency, or where it is: the directory of offices answers that.
   if (named && AGENCY_ITSELF_RE.test(whole) && !/\b(projects?|contracts?)\b/i.test(whole)) return null;
@@ -319,7 +337,7 @@ export function searchTrackedProjects(
     'what', 'which', 'where', 'when', 'whose', 'whom', 'are', 'the', 'in', 'for', 'of', 'to', 'from', 'since', 'date',
     'plateau', 'state', 'government', 'governor', 'mutfwang', 'caleb', 'manasseh', 'administration', 'projects', 'project',
     'achievement', 'achievements', 'overview', 'summary', 'done', 'has', 'have', 'did', 'does', 'doing', 'achieved',
-    'accomplished', 'delivered', 'built', 'made', 'make', 'local', 'area', 'lga', 'ward', 'tell', 'me', 'about', 'list',
+    'accomplished', 'delivered', 'built', 'made', 'make', 'intervention', 'interventions', 'local', 'area', 'lga', 'ward', 'tell', 'me', 'about', 'list',
     'all', 'give', 'details', 'any', 'there', 'is', 'want', 'know', 'that', 'this', 'they', 'them', 'their', 'with',
     'been', 'were', 'will', 'would', 'could', 'should', 'please', 'kindly', 'hear', 'find', 'show', 'some', 'more',
     'many', 'much', 'most', 'very', 'just', 'also', 'only', 'into', 'onto', 'over', 'under', 'road', 'roads', 'water',
@@ -474,7 +492,7 @@ export function searchTrackedProjects(
   const wider = rest.length;
   const limit = opts.limit ?? (lead.length <= ALL_DESCRIBED ? ALL_DESCRIBED : MAIN_ONES);
   const top = lead.slice(0, limit).map((x) => x.p);
-  const others = lead.slice(limit, limit + OTHERS_NAMED).map((x) => x.p);
+  const others = lead.slice(limit, limit + (opts.othersNamed ?? OTHERS_NAMED)).map((x) => x.p);
 
   const scopeParts = [
     matchedSectors.length === 1 ? matchedSectors[0] : null,
