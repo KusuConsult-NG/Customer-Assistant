@@ -25,7 +25,8 @@ import type { SttEvents } from '../src/voice-local/stt';
 import type { SpeechEngine } from '../src/voice-local/tts';
 
 const SECRET = 'outgoing-test-secret-0123456789';
-const LINE = '+2348000000456';
+// Not the real toll-free number: voice-local.spec runs beside this one on the same database, and rings that number.
+const LINE = '+2348000009456';
 const CITIZEN = '+2348030000001';
 const saved = { ...process.env };
 const realFetch = global.fetch;
