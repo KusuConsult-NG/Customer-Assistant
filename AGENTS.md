@@ -23,6 +23,7 @@ Treat this codebase as **critical government production infrastructure**, not an
 4. **Asset Preservation:**
    - Do **not** silently delete, truncate, or replace citizen records, call recordings (`/data/files`), transcripts, tickets, the 200 configured Plateau State caller personas (100 male, 100 female), the 82 indexed official documents (369 Qdrant vector chunks), or the 545 tracked government projects.
    - Never run destructive database migrations (`DROP TABLE`, `TRUNCATE`, irreversible column drops) without a verified backup and rollback plan.
+5. **Public sign-up is closed (owner, 23 Dec 2026).** `POST /api/auth/register` refuses everyone unless `PUBLIC_SIGNUP` is exactly `on`; never set it in production. The platform operator creates an agency and staff are invited. Tested in `auth-lifecycle.spec.ts`.
 
 ---
 
