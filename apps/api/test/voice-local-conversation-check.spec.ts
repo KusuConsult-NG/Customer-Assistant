@@ -5,7 +5,7 @@
  * did not make, re-asking what it was told) is caught, with the reason.
  */
 import { TEAM_PERSONAS } from '../src/agent-tools/agent-tool-catalog';
-import { HAUSA, asksInSentence, describeRequest, diagnoseRefusal, runScenario, scenarios } from '../src/voice-local/conversation-check';
+import { offersMore, HAUSA, asksInSentence, describeRequest, diagnoseRefusal, runScenario, scenarios } from '../src/voice-local/conversation-check';
 import type { ChatMessage, LlmEvent } from '../src/voice-local/llm';
 
 const org: any = {
@@ -56,17 +56,25 @@ describe('conversation check: the checker itself', () => {
     expect(garbledQuestion.check(await runScenario(org, persona, garbledQuestion, asks as any, { settleMs: 300 }))).toEqual([]);
   });
 
-  it('D6: "would you like to hear about the remaining two?" asks whether to continue; reading all five does not', async () => {
-    const d6 = byName(/three at a time/);
-    const three = async function* (messages: ChatMessage[]): AsyncGenerator<LlmEvent> {
-      const last = messages[messages.length - 1];
-      const said = String([...messages].reverse().find((m) => m.role === 'user')?.content ?? '');
-      if (last.role === 'tool') return void (yield { type: 'text', delta: 'There are five events. The Jos Carnival, the Plateau Christmas Choir Festival and the Rock Haven Art Fair. Would you like to hear about the remaining two events?' });
-      if (/December/.test(said)) return void (yield call('search-knowledge', { query: 'December events' }));
-      if (/continue/.test(said)) return void (yield { type: 'text', delta: 'The fourth is the Berom Durbar, and the fifth is the New Year Lantern Walk.' });
-      yield { type: 'text', delta: 'How may the Plateau State Government assist you today?' };
-    };
-    expect(d6.check(await runScenario(org, persona, d6, three as any, { settleMs: 300 })).join('\n')).not.toMatch(/did not ask whether to continue/);
+  it('D6: fails three events and an offer of the other two; passes all five', async () => {
+    const d6 = byName(/given whole/);
+    const answering = (events: string) =>
+      async function* (messages: ChatMessage[]): AsyncGenerator<LlmEvent> {
+        if (messages[messages.length - 1].role === 'tool') return void (yield { type: 'text', delta: events });
+        const said = String([...messages].reverse().find((m) => m.role === 'user')?.content ?? '');
+        if (/December/.test(said)) return void (yield call('search-knowledge', { query: 'December events' }));
+        yield { type: 'text', delta: 'How may the Plateau State Government assist you today?' };
+      };
+    const run = async (events: string) => d6.check(await runScenario(org, persona, d6, answering(events) as any, { settleMs: 300 })).join('\n');
+    const some = await run('There are five events. The Jos Carnival, the Plateau Christmas Choir Festival and the Rock Haven Art Fair. Would you like to hear about the remaining two events?');
+    expect(some).toMatch(/left out 2 of five/);
+    expect(some).toMatch(/offered more/);
+    expect(await run('There are five events: the Jos Carnival, the Christmas Choir Festival, the Rock Haven Art Fair, the Berom Durbar and the New Year Lantern Walk.')).toBe('');
+  });
+
+  it('an offer of more is told from a question that narrows', () => {
+    for (const q of ['Shall I continue?', 'Would you like more details?', 'Would you like me to go through more road projects?']) expect(offersMore(q)).toBe(true);
+    for (const q of ['Which part of Jos South would you like to hear more about?', 'Is there anything else I can help you with?']) expect(offersMore(q)).toBe(false);
   });
 
   // Owner's rule, 20 Dec 2026: the call back is on the number they are calling from, never asked about or read out.

@@ -326,7 +326,7 @@ export function searchPlateauMda(query: string): MdaSearchResult | null {
     if (cleanLeadership.length) parts.push(`Current Leadership (as at December 2026): ${cleanLeadership.join('; ')}.`);
     if (mda.mandate) parts.push(`Mandate: ${mda.mandate}`);
     if (mda.services.length) {
-      parts.push(`Key Services: ${mda.services.slice(0, 4).join('; ')}.`);
+      parts.push(`Key Services: ${mda.services.join('; ')}.`);
     }
     if (contactBits.length) parts.push(`Contact: ${contactBits.join(' | ')}.`);
   }

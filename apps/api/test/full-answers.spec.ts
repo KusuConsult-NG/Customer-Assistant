@@ -1,0 +1,127 @@
+import { agentPromptFor, TEAM_PERSONAS } from '../src/agent-tools/agent-tool-catalog';
+import { loadPlateauMdas, searchPlateauMda } from '../src/agent-tools/mda-search';
+import { searchTrackedProjects } from '../src/agent-tools/project-search';
+import { CachedSpeech } from '../src/voice-local/tts';
+import { SentenceSplitter, type LlmEvent } from '../src/voice-local/llm';
+import { knowledgeGuidance, VoiceSession } from '../src/voice-local/voice-session';
+import { callSystemPrompt } from '../src/voice-local/call-setup';
+
+/** The old rule, in any of the words it was given in. */
+const MORE_LATER = /three (?:items )?at a time|two or three at a time|first three|ask whether to continue|top 3|\bTop \d+:|offer to share more|like to hear more|most important thing/i;
+
+/**
+ * Owner, 23 Dec 2026: "it should pull up all the responses instead of saying
+ * one and then asking if the caller wants more details." The project search
+ * handed over three of 48 and told the assistant to offer more, which a second
+ * search could not give.
+ */
+describe('project answers hold every project that answers', () => {
+  it('names every one of a short list, and offers nothing', () => {
+    const r = searchTrackedProjects('projects in Kanke')!;
+    expect(r.localMatches).toBeGreaterThan(3);
+    expect(r.top.length).toBe(r.localMatches);
+    for (const p of r.top) expect(r.summary).toContain(p.title.replace(/\s+/g, ' ').trim());
+    expect(r.summary).not.toMatch(MORE_LATER);
+  });
+
+  it('says how a long list breaks down, describes ten and names the rest', () => {
+    const r = searchTrackedProjects('road projects in Jos South')!;
+    expect(r.localMatches).toBeGreaterThan(15);
+    expect(r.top).toHaveLength(10);
+    expect(r.summary).toMatch(/\d+ (?:ongoing|completed)/);
+    expect(r.summary.split('\nThe others:')[1].split(';').length).toBeGreaterThan(5);
+    expect(r.summary).not.toMatch(MORE_LATER);
+    // The whole answer reaches the model: a tool result is cut at 12,000 characters.
+    expect(r.summary.length).toBeLessThan(9_000);
+  });
+
+  it('a road question is answered with roads', () => {
+    for (const p of searchTrackedProjects('road projects in Jos South')!.top) {
+      expect(p.title).toMatch(/\b(roads?|highway|bridge|asphalt|flyover|interchange|culvert|junction|bypass|expressway|corridor)\b/i);
+    }
+  });
+
+  it('does not count projects for the whole State as being in one LGA', () => {
+    const r = searchTrackedProjects('completed projects in Wase')!;
+    expect(r.localMatches).toBe(2);
+    expect(r.top).toHaveLength(2);
+    expect(r.summary).toMatch(/2 .*in Wase LGA/);
+    expect(r.summary).toMatch(/Another \d+ cover several local governments or the whole State/);
+  });
+});
+
+it('a ward or community is answered with its own projects, not the whole local government', () => {
+  const r = searchTrackedProjects('projects in Rantya')!;
+  expect(r.summary).toMatch(/^Found \d+ tracked government projects? .*in Rantya, Jos South LGA/);
+  const found = Number(/^Found (\d+)/.exec(r.summary)![1]);
+  expect(found).toBeLessThan(30);
+  for (const p of r.top) expect(`${p.title} ${p.ward} ${p.details}`).toMatch(/rantya/i);
+  expect(r.summary).toMatch(/Another \d+ are elsewhere in Jos South LGA/);
+  // A town named like its local government: the caller means the local government.
+  expect(searchTrackedProjects('school projects in Bokkos')!.summary).toMatch(/^Found \d+ .* in Bokkos LGA/);
+});
+
+it.each([
+  ['Work runs from D. B. Zang Junction through Gyel. Next is Bukuru.', ['Work runs from D. B. Zang Junction through Gyel.', 'Next is Bukuru.']],
+  ['The route goes through F. S. Atahiru Drive in Rantya. It is complete.', ['The route goes through F. S. Atahiru Drive in Rantya.', 'It is complete.']],
+  ['The address ends with dot N G. Is there anything else?', ['The address ends with dot N G.', 'Is there anything else?']],
+])('initials in a road\'s name are not the end of a sentence: %s', (text, pieces) => {
+  const s = new SentenceSplitter();
+  const out = [...text].flatMap((c) => s.push(c));
+  expect([...out, s.flush()].filter(Boolean)).toEqual(pieces);
+});
+
+it('an office profile gives all its services', () => {
+  const mda = loadPlateauMdas().find((m) => m.services.length > 4)!;
+  const r = searchPlateauMda(`What services does ${mda.name} offer?`)!;
+  expect(r.mda.name).toBe(mda.name);
+  for (const s of mda.services) expect(r.summary).toContain(s);
+});
+
+describe('one rule for how much to say', () => {
+  const org = { name: 'Plateau State Government Citizen Contact Centre', slug: 'plaschema', timezone: 'Africa/Lagos', welcomeMessage: null, aiPersonaPrompt: null } as any;
+  const local = (o: any) => callSystemPrompt(o, TEAM_PERSONAS.nanpan as any, {} as any, new Date('2026-12-23T09:00:00Z'));
+  it.each([
+    ['the agency script', () => agentPromptFor(org)],
+    ['the phone line', () => local(org)],
+    ['a search result', () => knowledgeGuidance({ ok: true, speak: 'Five events', data: { found: true } })],
+  ])('%s says all at once, and never a few and then more', (_name, text) => {
+    expect(text()).toMatch(/COMPLETE ANSWERS/);
+    expect(text()).not.toMatch(MORE_LATER);
+  });
+});
+
+/** A line whose clock can be moved on, playing whatever is spoken as `ms` of sound. */
+async function line(ms: number, llm: () => AsyncGenerator<LlmEvent> = async function* () {}) {
+  let offset = 0;
+  let stt: any = null;
+  let closed = false;
+  let sent = 0;
+  const s = new VoiceSession(
+    {
+      sendAudio: (f: Buffer) => void (sent += f.some((b) => b !== 0) ? 1 : 0),
+      close: () => (closed = true),
+      stt: async (ev: any) => ((stt = ev), { send: () => undefined, close: () => undefined }),
+      assistantVoice: new CachedSpeech({ name: 't', synthesize: async () => Buffer.alloc(ms * 16, 1) } as any, null),
+      governorVoice: null,
+      now: () => Date.now() + offset,
+      llm,
+      tools: [],
+      runTool: async () => ({ ok: true }),
+      log: () => undefined,
+    } as any,
+    { systemPrompt: 'test', opening: 'Hello.', personal: [] },
+  );
+  await s.start();
+  return { s, forward: (by: number) => (offset += by), closed: () => closed, sent: () => sent, stt: () => stt };
+}
+
+it('a caller quietly listening to a long answer is not hung up on', async () => {
+  const l = await line(8_000);
+  await new Promise((r) => setTimeout(r, 300));
+  l.forward(200_000); // over three minutes since the caller last spoke, and the assistant is still speaking
+  await new Promise((r) => setTimeout(r, 1_500));
+  expect(l.sent()).toBeGreaterThan(20);
+  expect(l.closed()).toBe(false);
+  await l.s.finish('completed');
+}, 15_000);

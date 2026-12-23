@@ -265,7 +265,7 @@ describe('the instructions', () => {
   it('say: ask again, never suggest a topic; use the caller\'s spelling; short in every language', () => {
     expect(prompt).toMatch(/never suggest a topic, office or person they did not mention/);
     expect(prompt).toMatch(/When a caller spells a word letter by letter, use exactly their spelling/);
-    expect(prompt).toMatch(/Keep replies short in Hausa and Pidgin exactly as in English/);
+    expect(prompt).toMatch(/The same in Hausa and Pidgin: one or two sentences and one question when taking details/);
   });
   it('the conversation check has the garbled-answer call (C9)', () => {
     const c9 = scenarios({ name: 'Plateau' }).find((s) => /^C9:/.test(s.name))!;

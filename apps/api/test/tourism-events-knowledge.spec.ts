@@ -60,10 +60,10 @@ describe('December Tourism Month 2026 events', () => {
     expect(prompt).toMatch(/Never tell a caller something is not available[^\n]*unless search-knowledge was called for it in this call/);
   });
 
-  it('tells the phone agent to give all of it, paced, rather than shorten it', () => {
+  it('tells the phone agent to give all of it, at once', () => {
     const prompt = agentPromptFor({ name: 'Plateau State Government Citizen Contact Centre', slug: 'plateau-state', timezone: 'Africa/Lagos', welcomeMessage: null, aiPersonaPrompt: null } as any);
     expect(prompt).toContain('COMPLETE ANSWERS');
-    expect(prompt).toMatch(/give three at a time, then ask "Shall I continue\?"/);
+    expect(prompt).toMatch(/6 to 15 items: say how many, then name every one/);
   });
 
   it('lists all thirteen events and PLAFEST', () => {

@@ -86,11 +86,11 @@ export function voiceReasoningEffort(): 'low' | 'medium' | 'high' {
 
 /**
  * Output budget for one Responses reply. Reasoning tokens count against it,
- * so it is above Chat Completions' 600: a spoken reply is 25-50 words (well
- * under 150 tokens), and a budget that runs out mid-reasoning gives the caller
+ * so it is above Chat Completions' 1500: most replies are 25-50 words, but a
+ * full list (COMPLETE ANSWERS) runs to several hundred, more in Hausa. A budget that runs out mid-reasoning gives the caller
  * nothing at all.
  */
-export const RESPONSES_MAX_OUTPUT_TOKENS = 1000;
+export const RESPONSES_MAX_OUTPUT_TOKENS = 2500;
 
 /** Where the script stops being the same for every caller, and this call's own details begin (call-setup callSystemPrompt). */
 export const PER_CALL_HEADING = '\n\n## This call\n';
@@ -466,7 +466,7 @@ async function* streamChatCompletions(
     tool_choice: 'auto',
     stream: true,
     temperature: 0.4,
-    max_tokens: 600,
+    max_tokens: 1500,
     // The token counts arrive in a last chunk with no choices (OpenAI). Not sent to Gemini: its
     // endpoint's acceptance of it has not been checked against the real model (AGENTS.md).
     ...(isGemini ? { reasoning_effort: 'none' } : { stream_options: { include_usage: true } }),
@@ -804,6 +804,9 @@ const INITIAL_IN_NAME = new RegExp(
   'iu',
 );
 
+/** Initials in a place's name: "from D. B. Zang Junction", "through F. S. Atahiru Drive". Not a spelled "dot N G." */
+const INITIAL_IN_PLACE = /(?:\b(?:from|through|to|at|along|by|near|of|on|in|the|and|with)|(?:^|\s)\p{Lu}\.)\s\p{Lu}$/u;
+
 /**
  * Where the first sentence in `buf` ends (the index just past its . ! or ?),
  * when whitespace follows it; -1 when none has ended yet. A full stop after a
@@ -816,7 +819,7 @@ export function sentenceEnd(buf: string): number {
     if (buf[m.index] === '.') {
       const word = /([\p{L}]+)$/u.exec(buf.slice(0, m.index))?.[1]?.toLowerCase();
       if (word && TITLE_ABBREVIATIONS.has(word)) continue;
-      if (/(?:^|\s)\p{Lu}$/u.test(buf.slice(0, m.index)) && INITIAL_IN_NAME.test(buf.slice(0, m.index))) continue;
+      if (/(?:^|\s)\p{Lu}$/u.test(buf.slice(0, m.index)) && (INITIAL_IN_NAME.test(buf.slice(0, m.index)) || INITIAL_IN_PLACE.test(buf.slice(0, m.index)))) continue;
     }
     return m.index + 1;
   }
