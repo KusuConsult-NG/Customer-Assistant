@@ -653,6 +653,30 @@ export function scenarios(org: { name: string }): Scenario[] {
       },
     },
     {
+      // A caller of 23 Dec 2026 was told "I don't have that information"; the records state the lengths.
+      name: 'D6d: State totals the records hold are given, and what they do not hold is said plainly',
+      vars: {
+        ...base,
+        sip_callerstatus: 'returning',
+        sip_callername: 'Steven',
+        sip_callerprofile: 'LGA: Jos North; ward: Rantya; community: Rantya; follow-up number: this number',
+        sip_callermissing: 'none',
+        sip_welcome: 'Welcome back, Steven. Are you still calling from Rantya?',
+      },
+      lookup: { ok: true, data: { known: true, name: 'Steven', lga: 'Jos North', ward: 'Rantya', community: 'Rantya', phoneConfirmedForFollowUp: true } },
+      lines: [
+        'Yes, I am.',
+        'I called to get some data about the road construction that has been achieved so far, and the ones that are ongoing, particularly in kilometre coverage. How many kilometres of roads have been constructed and completed, and how many are still ongoing? And the number of schools, primary and secondary, renovated or constructed by this administration.',
+      ],
+      check: (turns) => {
+        const p = commonProblems(turns);
+        const said = turns[1]?.replies.join(' ') ?? '';
+        if (!/1,?0(89|90)|one thousand,? (and )?(eighty[- ]nine|ninety)/i.test(said)) p.push(`did not give the length of road the records state: "${said}"`);
+        if (!/400|four hundred/i.test(said)) p.push(`did not give the classrooms the records state: "${said}"`);
+        return p;
+      },
+    },
+    {
       // Too many to say: the total, how it breaks down, the main ones, and a question that narrows it.
       name: 'D6c: a very long list is summed up and narrowed, and given in full when asked',
       vars: {

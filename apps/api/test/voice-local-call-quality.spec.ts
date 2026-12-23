@@ -150,6 +150,16 @@ describe('what is not a broken rule (calls of 22 Dec 2026)', () => {
     expect(again("Sorry, sir, I didn't catch the name of the place. Where are you calling from?")).toEqual([]);
     expect(again('Okay, sir. Where are you calling from?')).toEqual([{ turn: 2, code: 'repeated_question' }]);
   });
+
+  it('a caller who adds to the question while it is being looked up was answered; one left asking whether we are there was not', () => {
+    const looking = (first: string, next: string) => callFlags([
+      a('Hello.'), u('English please.'), a('How may we help?'), u(first), { ...a(''), toolCalls: [{ name: 'search-knowledge', arguments: '{}' }] } as any,
+      u(next), a('Here is what the records say.'),
+    ], []);
+    expect(looking('How many kilometres of road are complete?', 'And the number of schools renovated.')).toEqual([]);
+    expect(looking('How many kilometres of road are complete?', 'Hello?')).toEqual([{ turn: 2, code: 'no_reply' }]);
+    expect(looking('What was collected in tax? Are you still with me?', 'And for this year.')).toEqual([{ turn: 2, code: 'caller_not_heard' }]);
+  });
 });
 
 describe('on the System Health page', () => {

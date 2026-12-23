@@ -24,7 +24,7 @@ export interface CallFlag {
 
 /** The caller telling the line it has failed them. */
 const CALLER_NOT_HEARD =
-  /\b(you (did ?n[o']?t|do ?n[o']?t|are ?n[o']?t|aren'?t) (hear|understand|listen|get)\w*|can you hear me|are you (still )?(there|hearing me)|i (already )?(said|told you)|you'?re not (hearing|listening)|listen to me)\b/i;
+  /\b(you (did ?n[o']?t|do ?n[o']?t|are ?n[o']?t|aren'?t) (hear|understand|listen|get)\w*|can you hear me|are you (still )?(there|hearing me|with me|on the line)|i (already )?(said|told you)|you'?re not (hearing|listening)|listen to me)\b/i;
 
 /**
  * The transcript as turns: each caller turn with what the assistant said and
@@ -40,7 +40,8 @@ export function turnsFromTranscript(
   transcript.forEach((e, i) => {
     const cur = turns[turns.length - 1];
     if (e.role === 'user') {
-      if (cur && !cur.replies.length && !cur.calls.length) {
+      // Added to while it was being looked up: one turn, answered together (call 028db762, 23 Dec 2026).
+      if (cur && !cur.replies.length && (!cur.calls.length || !(LINE_CHECK_CALLER.test(e.message) || CALLER_NOT_HEARD.test(e.message)))) {
         cur.caller = `${cur.caller} ${e.message}`.trim();
         cur.lastIndex = i;
       } else turns.push({ caller: e.message, replies: [], calls: [], lastIndex: i });
