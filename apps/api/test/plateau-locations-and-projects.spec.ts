@@ -111,11 +111,11 @@ describe('Smart 2023-present government project search', () => {
     expect(barkinRoads!.lga).toBe('Barkin Ladi');
     expect(barkinRoads!.top.every((p) => p.sector === 'Public Works & Roads')).toBe(true);
 
-    // Broad overview query returns a crisp 15-second highlight + guided LGA/sector menu.
+    // Everything the government has done: the total, the three newest, and which local government.
     const overview = searchTrackedProjects("What projects has Governor Mutfwang done in Plateau State?");
     expect(overview).not.toBeNull();
     expect(overview!.totalMatches).toBeGreaterThanOrEqual(500);
-    expect(overview!.summary).toContain('Would you like to hear projects in a specific Local Government Area, or by sector');
+    expect(overview!.summary).toMatch(/Which local government area/);
   });
 
   it('normalizes phone-ASR mishearings (Pigda/DG of Pidgin/Datang/Pampa) before knowledge lookup', () => {
@@ -130,7 +130,7 @@ describe('Smart 2023-present government project search', () => {
     expect(res).not.toBeNull();
     expect(res!.totalMatches).toBeGreaterThan(200);
     expect(res!.summary).toMatch(/Local Government Area/i);
-    expect(res!.summary).toMatch(/roads, health, water, education, or agriculture/i);
+    expect(res!.summary).toMatch(/Which local government area/);
   });
 
   it('normalizes phone-ASR "root project" to "road project" and ranks real roads first (live call 7 Dec 2026)', () => {

@@ -1,6 +1,7 @@
 import { agentPromptFor, TEAM_PERSONAS } from '../src/agent-tools/agent-tool-catalog';
 import { loadPlateauMdas, searchPlateauMda } from '../src/agent-tools/mda-search';
 import { searchTrackedProjects } from '../src/agent-tools/project-search';
+import { FULL_ANSWER_NOTE, FULL_ANSWER_RULE } from '../src/agent-tools/full-answers';
 import { normalizePlateauSearchQuery } from '../src/agent-tools/plateau-locations';
 import { revenueFigures } from '../src/agent-tools/recorded-totals';
 import { CachedSpeech } from '../src/voice-local/tts';
@@ -49,6 +50,65 @@ describe('project answers hold every project that answers', () => {
     expect(r.top).toHaveLength(2);
     expect(r.summary).toMatch(/2 .*in Wase LGA/);
     expect(r.summary).toMatch(/Another \d+ cover several local governments or the whole State/);
+  });
+});
+
+describe('projects are read newest first, three and then "which local government?" (owner, 23 Dec 2026)', () => {
+  const years = (r: any) => r.top.map((p: any) => p.year ?? 0);
+  const newestFirst = (ys: number[]) => ys.every((y, i) => i === 0 || ys[i - 1] >= y);
+  it.each(['road projects by Ministry of Works in the state', 'projects by RAAMP', 'completed road maintenance agency projects', 'road projects in Jos South', 'projects in Kanke', 'ongoing projects in Mangu', 'health projects', 'water projects', 'projects in Jos North', 'agriculture projects'])(
+    '"%s" goes 2026, 2025, 2024, 2023',
+    (q) => {
+      const r = searchTrackedProjects(q)!;
+      expect(newestFirst(years(r))).toBe(true);
+      expect(years(r)[0]).toBe(2026);
+    },
+  );
+
+  it('with no place named: three to say, the question about the local government, and the rest kept for later', () => {
+    const r = searchTrackedProjects('road projects by Ministry of Works in the state')!;
+    const [now, later] = r.summary.split('\nIf they want more without naming a place');
+    expect(now.match(/^\d+\. /gm)).toHaveLength(3);
+    expect(now).toMatch(/ask which local government area/);
+    expect(later).toMatch(/\n4\. /);
+  });
+
+  it('a local government already named is not asked for again: its projects are all there', () => {
+    for (const q of ['road projects in Jos South', 'projects in Kanke']) expect(searchTrackedProjects(q)!.summary).not.toMatch(/ask which local government area/);
+  });
+
+  it('three or fewer are simply given, and a question about a total is answered with the total', () => {
+    const few = searchTrackedProjects('Bisichi Fan Mangu Halle road')!;
+    expect(few.summary).toMatch(/Mangu Halle/);
+    expect(searchTrackedProjects('How many schools have been constructed?')!.summary).not.toMatch(/ask which local government area/);
+  });
+
+  it('what they asked for comes first, newest first among those', () => {
+    const solar = searchTrackedProjects('solar projects')!.top.map((p) => (/solar/i.test(`${p.title} ${p.ward} ${p.details}`) ? p.year ?? 0 : -1));
+    expect(solar[0]).toBe(2025); // the newest there is
+    expect(newestFirst(solar)).toBe(true);
+    expect(newestFirst(years(searchTrackedProjects('school projects in Mangu')))).toBe(true);
+  });
+
+  it('small repairs are not what the caller hears first', () => {
+    for (const p of searchTrackedProjects('health projects')!.top.slice(0, 3)) expect(p.title).not.toMatch(/fence|workshop/i);
+  });
+
+  it('a project asked for by name comes before newer ones', () => {
+    expect(searchTrackedProjects('Pankshin Wokkos road')!.top[0].title).toMatch(/Wokkos/);
+    expect(searchTrackedProjects('Zamko Mabudi road project')!.top[0].title).toMatch(/Zamko/);
+  });
+
+  it('everything the government has done: the total, the three newest and the same question', () => {
+    const r = searchTrackedProjects('What has the governor done?')!;
+    expect(r.top).toHaveLength(3);
+    for (const p of r.top) expect(p.year).toBe(2026);
+    expect(r.summary).toMatch(/Which local government area/);
+  });
+
+  it('the rule the agent follows says so', () => {
+    expect(FULL_ANSWER_RULE).toMatch(/projects?.*newest first/i);
+    expect(FULL_ANSWER_NOTE).toMatch(/projects?.*newest/i);
   });
 });
 

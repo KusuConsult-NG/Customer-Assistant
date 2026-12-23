@@ -729,6 +729,32 @@ export function scenarios(org: { name: string }): Scenario[] {
       },
     },
     {
+      // Owner, 23 Dec 2026: newest first, the first three, then which local government; once named, its projects.
+      name: 'D6g: projects are read newest first, three and then which local government',
+      vars: {
+        ...base,
+        sip_callerstatus: 'returning',
+        sip_callername: 'Steven',
+        sip_callerprofile: 'LGA: Jos North; ward: Rantya; community: Rantya; follow-up number: this number',
+        sip_callermissing: 'none',
+        sip_welcome: 'Welcome back, Steven. Are you still calling from Rantya?',
+      },
+      lookup: { ok: true, data: { known: true, name: 'Steven', lga: 'Jos North', ward: 'Rantya', community: 'Rantya', phoneConfirmedForFollowUp: true } },
+      lines: ['Yes, I am.', 'What road projects is the Ministry of Works doing in the state?', 'Yes, Mikang local government.'],
+      check: (turns) => {
+        const p = commonProblems(turns);
+        const said = (i: number) => turns[i]?.replies.join(' ') ?? '';
+        const where = (names: RegExp[], text: string) => names.map((n) => text.search(n));
+        const first = where([/Jebbu/i, /Corner Shagari/i, /Wokkos/i], said(1));
+        if (first.some((at) => at < 0)) p.push(`did not give the three newest: "${said(1)}"`);
+        else if (Math.min(...first) !== first[0]) p.push(`did not start with the 2026 project: "${said(1)}"`);
+        if (/Zamko|Piapung|Gwiwan/i.test(said(1))) p.push(`gave more than three before asking which local government: "${said(1)}"`);
+        if (!/(local government|\bLGA\b|\barea\b)[^?]*\?/i.test(said(1))) p.push(`did not ask which local government area: "${said(1)}"`);
+        if (!/Tunkus/i.test(said(2)) || !/Lifidi/i.test(said(2))) p.push(`did not give the projects of the area they named: "${said(2)}"`);
+        return p;
+      },
+    },
+    {
       // Too many to say: the total, how it breaks down, the main ones, and a question that narrows it.
       name: 'D6c: a very long list is summed up and narrowed, and given in full when asked',
       vars: {
