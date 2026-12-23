@@ -50,9 +50,9 @@ export class LocalVoiceController {
   @Post('outgoing/ended')
   @HttpCode(200)
   @Header('Content-Type', 'text/plain')
-  async outgoingEnded(@Body() body: { secret?: string; uuid?: string; reason?: string }): Promise<string> {
+  async outgoingEnded(@Body() body: { secret?: string; uuid?: string; reason?: string; sip?: string }): Promise<string> {
     if (!this.voice.secretMatches(body?.secret)) throw new ForbiddenException('bad-secret');
-    await outgoingCalls.ended(String(body?.uuid ?? ''), String(body?.reason ?? ''));
+    await outgoingCalls.ended(String(body?.uuid ?? ''), String(body?.reason ?? ''), String(body?.sip ?? ''));
     return 'ok';
   }
 

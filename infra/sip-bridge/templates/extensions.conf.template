@@ -211,10 +211,13 @@ exten => s,1,Set(JITTERBUFFER(adaptive)=300,60,40)
 [outgoing]
 exten => s,1,NoOp(Outgoing call: ${OUTUUID})
  same => n,Dial(PJSIP/alphatech/sip:${OUTNUM}@${ALPHATECH_HOST},${OUTRING},G(outgoing-answered^s^1))
- same => n,NoOp(Outgoing call not answered: ${OUTUUID} DIALSTATUS=${DIALSTATUS} HANGUPCAUSE=${HANGUPCAUSE})
+ ; DIALSTATUS says NOANSWER for a call the network refused (23 Dec 2026: 503 and
+ ; 408), so the carrier's own SIP code goes with it ("SIP 503 ..." -> 503).
+ same => n,Set(OUTSIP=${FILTER(0-9,${CUT(HANGUPCAUSE(${CUT(HANGUPCAUSE_KEYS(),\,,1)},tech), ,2)})})
+ same => n,NoOp(Outgoing call not answered: ${OUTUUID} DIALSTATUS=${DIALSTATUS} HANGUPCAUSE=${HANGUPCAUSE} SIP=${OUTSIP})
  same => n,Set(CURLOPT(conntimeout)=2)
  same => n,Set(CURLOPT(httptimeout)=4)
- same => n,Set(OUTR=${CURL(http://127.0.0.1:${API_PORT}/api/voice-local/outgoing/ended,secret=${LOCAL_VOICE_SECRET}&uuid=${OUTUUID}&reason=${DIALSTATUS})})
+ same => n,Set(OUTR=${CURL(http://127.0.0.1:${API_PORT}/api/voice-local/outgoing/ended,secret=${LOCAL_VOICE_SECRET}&uuid=${OUTUUID}&reason=${DIALSTATUS}&sip=${OUTSIP})})
  same => n,Hangup()
 
 [outgoing-answered]
