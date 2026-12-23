@@ -631,6 +631,8 @@ model CallbackRequest {
   callHadUpdate  Boolean?
   /// Calls answered with "not available yet" so far.
   noUpdateCalls  Int               @default(0)
+  /// Calls in a row the phone network did not connect. They use up no attempt.
+  networkFailures Int              @default(0)
   createdAt      DateTime          @default(now())
   updatedAt      DateTime          @updatedAt
   attemptLog     CallbackAttempt[]
@@ -750,6 +752,9 @@ model CallLog {
   provider          TelephonyProviderType @default(TWILIO)
   startedAt         DateTime              @default(now())
   endedAt           DateTime?
+  /// What the phone network answered when it did not connect a call we placed
+  /// ("SIP 503"). Null: it connected, rang out or was engaged.
+  networkFailure    String?
 
   // ── Staff review (owner's rule, 20 Dec 2026) ──────────────────────────────
   /// A staff member listened to the call and checked what the line wrote down.

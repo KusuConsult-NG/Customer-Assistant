@@ -30,6 +30,8 @@ describe('the bridge dialplan', () => {
     it('count towards MAX_CONCURRENT_CALLS, and report why nobody answered', () => {
       expect(part).toContain('Set(GROUP()=inbound)');
       expect(part).toContain('reason=${DIALSTATUS}');
+      // DIALSTATUS says NOANSWER for a call the network refused: the carrier's own code tells them apart.
+      expect(part).toContain('&sip=${OUTSIP}');
     });
     it('start with the bridge container, only when the voice line is on', () => {
       const root = path.join(__dirname, '../../..');

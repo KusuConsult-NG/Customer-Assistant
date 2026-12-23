@@ -2,7 +2,9 @@ import { Injectable, OnModuleDestroy, OnModuleInit, Optional } from '@nestjs/com
 import { ModuleRef } from '@nestjs/core';
 import {
   prisma,
+  MAX_NETWORK_FAILURES,
   nextAttemptAt,
+  nextNetworkRetryAt,
   nextServiceTime,
   outboundContactHoursFrom,
   mayContactNow,
@@ -281,7 +283,8 @@ export class CallbackDispatcherService implements OnModuleInit, OnModuleDestroy 
       });
       if (!call) continue;
       const status = call.status === 'COMPLETED' && !citizenAnswered(call.transcript) ? 'NO_ANSWER' : call.status;
-      await this.settle(row, status, call.durationSeconds, now);
+      if (call.networkFailure) await this.notConnected(row, call.networkFailure, now);
+      else await this.settle(row, status, call.durationSeconds, now);
     }
   }
 
@@ -385,6 +388,42 @@ export class CallbackDispatcherService implements OnModuleInit, OnModuleDestroy 
     return this.settle(row, status, durationSeconds);
   }
 
+  /**
+   * The phone network did not connect the call (owner, 23 Dec 2026): it uses up none of their tries and is made again
+   * within minutes. After MAX_NETWORK_FAILURES in a row staff are asked to ring them.
+   */
+  private async notConnected(
+    row: { id: string; reference: string | null; organizationId: string; contactId: string; attempts: number; networkFailures: number },
+    answered: string,
+    now: Date,
+  ): Promise<void> {
+    this.telling.delete(row.id);
+    const failures = row.networkFailures + 1;
+    const giveUp = failures >= MAX_NETWORK_FAILURES;
+    const reason = giveUp
+      ? `The phone network could not connect ${failures} calls in a row (${answered}), so their phone may not have rung. Please ring them from another phone.`
+      : `The phone network could not connect the call (${answered}), so their phone may not have rung. This does not count as a try.`;
+    const { count } = await prisma.callbackRequest.updateMany({
+      where: { id: row.id, status: 'IN_PROGRESS' },
+      data: {
+        attempts: Math.max(0, row.attempts - 1),
+        networkFailures: failures,
+        failureReason: reason,
+        ...(giveUp ? { status: 'FAILED' as const } : { status: 'PENDING' as const, dueAt: nextNetworkRetryAt(failures, await outboundContactHoursFrom(prisma, row.organizationId), now) }),
+      },
+    });
+    if (!count) return;
+    log.warn('callback_not_connected', { organizationId: row.organizationId, reference: callbackReference(row), answered, failures, givenToStaff: giveUp });
+    if (giveUp) {
+      await this.workflows.emitAsync(row.organizationId, 'CALLBACK_FAILED', {
+        callbackId: row.id,
+        reference: callbackReference(row),
+        contactId: row.contactId,
+        reason,
+      });
+    }
+  }
+
   private async settle(
     row: { id: string; reference: string | null; organizationId: string; contactId: string; attempts: number; maxAttempts: number; callHadUpdate: boolean | null; dueAt: Date },
     status: string,
@@ -402,6 +441,7 @@ export class CallbackDispatcherService implements OnModuleInit, OnModuleDestroy 
         data: {
           status: 'PENDING',
           attempts: 0,
+          networkFailures: 0,
           ...(told ? {} : { noUpdateCalls: { increment: 1 } }),
           failureReason: null,
           ...(row.dueAt.getTime() > now.getTime() ? {} : { dueAt: callbackDueAt(hours, now), promisedText: WITHIN_48_HOURS }),
@@ -452,7 +492,7 @@ export class CallbackDispatcherService implements OnModuleInit, OnModuleDestroy 
     if (exhausted) {
       await prisma.callbackRequest.update({
         where: { id: row.id },
-        data: { status: 'FAILED', failureReason: reason },
+        data: { status: 'FAILED', failureReason: reason, networkFailures: 0 },
       });
       log.warn('callback_failed_unreached', {
         organizationId: row.organizationId,
@@ -474,6 +514,7 @@ export class CallbackDispatcherService implements OnModuleInit, OnModuleDestroy 
       where: { id: row.id },
       data: {
         status: 'PENDING',
+        networkFailures: 0,
         failureReason: reason,
         dueAt: nextAttemptAt(row.attempts, hours, now),
       },

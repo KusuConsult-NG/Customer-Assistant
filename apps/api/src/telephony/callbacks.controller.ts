@@ -160,6 +160,7 @@ export class CallbacksController {
             dueAt,
             status: 'PENDING',
             attempts: 0,
+            networkFailures: 0,
             reason: open.reason.toLowerCase().includes(reason.toLowerCase()) ? open.reason : `${open.reason}\n${reason}`.slice(0, 1000),
             ...(update ? { updateNote: update } : {}),
             // One the assistant promised stays promised: it is still rung, at the new time.
@@ -334,6 +335,7 @@ export class CallbacksController {
       data: {
         dueAt: new Date(body.dueAt),
         status: 'PENDING',
+        networkFailures: 0,
         ...(body.preferredTime !== undefined ? { preferredTime: body.preferredTime?.slice(0, 200) || null } : {}),
       },
     });
@@ -355,7 +357,7 @@ export class CallbacksController {
     const hours = await outboundContactHoursFrom(prisma, req.user.organizationId);
     const updated = await prisma.callbackRequest.updateMany({
       where: { id, organizationId: req.user.organizationId, status: { in: ['PENDING', 'DUE', 'FAILED'] } },
-      data: update ? { updateNote: update, status: 'PENDING', attempts: 0, dueAt: nextServiceTime(new Date(), hours) } : { updateNote: null },
+      data: update ? { updateNote: update, status: 'PENDING', attempts: 0, networkFailures: 0, dueAt: nextServiceTime(new Date(), hours) } : { updateNote: null },
     });
     if (updated.count !== 1) throw new BadRequestException('That callback is being dialled, is already closed, or is not in this agency');
     return { ok: true, reference: await referenceOf(id) };

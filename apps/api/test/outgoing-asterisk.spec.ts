@@ -139,4 +139,17 @@ run('outgoing calls on a real Asterisk', () => {
     const invites = fs.readFileSync(path.join(dir, 'msg.log'), 'utf8').split(/^-{20,}.*$/m).filter((m) => /^INVITE /m.test(m));
     expect(new Set(invites.map((m) => /^Call-ID: (\S+)/m.exec(m)?.[1])).size).toBe(1);
   }, 30_000);
+
+  // 23 Dec 2026: Alphatech's own answers. Asterisk's DIALSTATUS calls the first and third of them "NOANSWER".
+  it.each([
+    ['503 Service Unavailable', 'Reason: Q.850;cause=16;text="NORMAL_CLEARING"\n', 'FAILED', 'SIP 503'],
+    ['503 Service Unavailable', '', 'FAILED', 'SIP 503'],
+    ['408 Request Timeout', 'Reason: Q.850;cause=16;text="NORMAL_CLEARING"\n', 'FAILED', 'SIP 408'],
+    ['480 Temporarily Unavailable', '', 'NO_ANSWER', null],
+  ])('the carrier answering "%s" (%j) is recorded as %s, network failure %s', async (code, extra, status, networkFailure) => {
+    phone(`${reply(code, extra)}<recv request="ACK"/>`);
+    const sid = await ring();
+    await until(async () => !!(await log(sid))?.endedAt, 'the call to be closed');
+    expect(await log(sid)).toMatchObject({ status, networkFailure });
+  }, 30_000);
 });

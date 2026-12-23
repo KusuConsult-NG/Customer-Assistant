@@ -61,6 +61,21 @@ function statusFor(reason: string): 'NO_ANSWER' | 'BUSY' | 'FAILED' {
   return 'FAILED';
 }
 
+/**
+ * What the phone network answered when it did not connect the call ("SIP 503"), or null when the phone itself was
+ * reached: engaged, refused or rung out. Asterisk reports a 503 or a 408 as NOANSWER when the carrier adds cause 16
+ * (Alphatech, 23 Dec 2026), and citizens whose phones never rang were recorded as not answering.
+ */
+export function networkFailure(reason: string, sip: string): string | null {
+  // The citizen answered; the audio did not reach the voice line.
+  if (reason === 'NOAUDIO' || reason === 'BUSY') return null;
+  if (/^[1-6][0-9]{2}$/.test(sip)) {
+    // 480: switched off or not picked up. 486: engaged. 487: we stopped ringing. 6xx: the person declined.
+    return (sip[0] === '4' && !['480', '486', '487'].includes(sip)) || sip[0] === '5' ? `SIP ${sip}` : null;
+  }
+  return reason === 'CONGESTION' || reason === 'CHANUNAVAIL' ? reason : null;
+}
+
 class OutgoingCalls {
   private readonly calls = new Map<string, OutgoingCall>();
   private bridgeSeenAt = 0;
@@ -141,19 +156,21 @@ class OutgoingCalls {
   }
 
   /** Asterisk: the call ended without reaching the voice line. */
-  async ended(uuid: string, reason: string): Promise<void> {
+  async ended(uuid: string, reason: string, sip = ''): Promise<void> {
     const call = this.calls.get(uuid);
     // Answered calls are recorded by the voice line; an unknown one is already closed.
     if (!call || call.answeredAt) return;
-    await this.close(uuid, statusFor(reason), `asterisk: ${/^[A-Z]{1,20}$/.test(reason) ? reason : 'unknown'}`);
+    const network = networkFailure(reason, sip);
+    const why = `asterisk: ${/^[A-Z]{1,20}$/.test(reason) ? reason : 'unknown'}${network ? ` (${network})` : ''}`;
+    await this.close(uuid, network ? 'FAILED' : statusFor(reason), why, network);
   }
 
-  private async close(uuid: string, status: 'NO_ANSWER' | 'BUSY' | 'FAILED', why: string): Promise<void> {
+  private async close(uuid: string, status: 'NO_ANSWER' | 'BUSY' | 'FAILED', why: string, network: string | null = null): Promise<void> {
     this.calls.delete(uuid);
     log.info('outgoing_call_not_answered', { callSid: `local-${uuid}`, status, why });
     // The callback queue reads this row (settleFromCallLogs) and books the next attempt.
     await prisma.callLog
-      .updateMany({ where: { callSid: `local-${uuid}`, endedAt: null }, data: { status, endedAt: new Date() } })
+      .updateMany({ where: { callSid: `local-${uuid}`, endedAt: null }, data: { status, endedAt: new Date(), networkFailure: network } })
       .catch((err) => log.error('outgoing_call_not_recorded', err instanceof Error ? err : new Error(String(err)), { callSid: `local-${uuid}` }));
   }
 

@@ -11,7 +11,7 @@ import * as os from 'os';
 import * as path from 'path';
 import request from 'supertest';
 import { INestApplication } from '@nestjs/common';
-import { prisma } from '@ace/database';
+import { nextServiceTime, outboundContactHoursFrom, prisma } from '@ace/database';
 import { createTestApp } from './support/create-test-app';
 import { createTenant, dropTenant, type TestTenant } from './support/tenant';
 import { LocalVoiceService } from '../src/voice-local/local-voice.service';
@@ -310,5 +310,78 @@ describe('outgoing calls on our own line', () => {
     } finally {
       delete process.env.CALLBACK_AUTO_DIAL;
     }
+  });
+
+  describe('a call the phone network does not connect (owner, 23 Dec 2026)', () => {
+    const dispatcher = () => app.get(CallbackDispatcherService);
+    const rowOf = async (id: string) => (await prisma.callbackRequest.findUnique({ where: { id } }))!;
+    const attempt = async (id: string, report: Record<string, string>) => {
+      await next();
+      await prisma.callbackRequest.update({ where: { id }, data: { status: 'PENDING' } });
+      expect(await dispatcher().placeOne(id, { update: 'The borehole is repaired' })).toBe('placed');
+      const uuid = (await next()).split(' ')[1];
+      await post('ended', { uuid, ...report });
+      await dispatcher().sweep();
+      return uuid;
+    };
+
+    it.each([
+      [{ reason: 'NOANSWER', sip: '503' }, 'SIP 503'],
+      [{ reason: 'NOANSWER', sip: '408' }, 'SIP 408'],
+      [{ reason: 'CONGESTION', sip: '503' }, 'SIP 503'],
+      [{ reason: 'CHANUNAVAIL', sip: '404' }, 'SIP 404'],
+      [{ reason: 'CONGESTION', sip: '' }, 'CONGESTION'],
+    ])('%j is tried again within minutes, without using up a try', async (report, networkFailure) => {
+      const row = await booking();
+      const uuid = await attempt(row.id, report);
+      expect(await callOf(uuid)).toMatchObject({ status: 'FAILED', networkFailure });
+      const after = await rowOf(row.id);
+      expect(after).toMatchObject({ status: 'PENDING', attempts: 0, networkFailures: 1 });
+      expect(after.failureReason).toMatch(/phone network could not connect the call/i);
+      expect(after.failureReason).toContain(networkFailure);
+      expect(after.failureReason).not.toMatch(/did not answer/);
+      const hours = await outboundContactHoursFrom(prisma, tenant.orgId);
+      const expected = nextServiceTime(new Date(Date.now() + 5 * 60_000), hours).getTime();
+      expect(Math.abs(after.dueAt.getTime() - expected)).toBeLessThan(30_000);
+    });
+
+    it.each([
+      [{ reason: 'NOANSWER', sip: '480' }, 'NO_ANSWER'],
+      [{ reason: 'NOANSWER', sip: '' }, 'NO_ANSWER'],
+      [{ reason: 'BUSY', sip: '486' }, 'BUSY'],
+      [{ reason: 'NOAUDIO', sip: '' }, 'FAILED'],
+    ])('%j is not the network: it uses a try, as before', async (report, status) => {
+      const row = await booking();
+      const uuid = await attempt(row.id, report);
+      expect(await callOf(uuid)).toMatchObject({ status, networkFailure: null });
+      expect(await rowOf(row.id)).toMatchObject({ status: 'PENDING', attempts: 1, networkFailures: 0 });
+    });
+
+    it('keeps the tries already used, and starts counting afresh once a call gets through', async () => {
+      const row = await booking();
+      await attempt(row.id, { reason: 'BUSY', sip: '486' });
+      await attempt(row.id, { reason: 'CONGESTION', sip: '503' });
+      expect(await rowOf(row.id)).toMatchObject({ attempts: 1, networkFailures: 1 });
+      await attempt(row.id, { reason: 'NOANSWER', sip: '480' });
+      expect(await rowOf(row.id)).toMatchObject({ attempts: 2, networkFailures: 0 });
+    });
+
+    it('a number that never connects goes to staff after six calls, saying what to do', async () => {
+      const row = await booking();
+      for (let i = 1; i <= 5; i++) await attempt(row.id, { reason: 'NOANSWER', sip: '408' });
+      expect(await rowOf(row.id)).toMatchObject({ status: 'PENDING', attempts: 0, networkFailures: 5 });
+      await attempt(row.id, { reason: 'NOANSWER', sip: '408' });
+      const after = await rowOf(row.id);
+      expect(after.status).toBe('FAILED');
+      expect(after.failureReason).toMatch(/6 calls in a row/);
+      expect(after.failureReason).toMatch(/ring them from another phone/i);
+    });
+
+    it('new news from staff starts the count again', async () => {
+      const row = await booking();
+      await prisma.callbackRequest.update({ where: { id: row.id }, data: { status: 'FAILED', networkFailures: 6 } });
+      await request(app.getHttpServer()).patch(`/api/callbacks/${row.id}/update-note`).set('Authorization', `Bearer ${tenant.token}`).send({ update: 'The borehole is repaired' }).expect(200);
+      expect(await rowOf(row.id)).toMatchObject({ status: 'PENDING', attempts: 0, networkFailures: 0 });
+    });
   });
 });

@@ -169,6 +169,19 @@ export function nextAttemptAt(
   return nextServiceTime(new Date(now.getTime() + backoffMinutes * 60_000), hours);
 }
 
+/** Calls in a row the phone network may fail to connect before the booking goes to staff. */
+export const MAX_NETWORK_FAILURES = 6;
+
+/**
+ * When to ring again after the phone network did not connect the call. Its
+ * congestion clears in minutes, so sooner than for a citizen who did not
+ * answer; `failures` counts this one.
+ */
+export function nextNetworkRetryAt(failures: number, hours: ServiceHours = DEFAULT_SERVICE_HOURS, now: Date = new Date()): Date {
+  const minutes = [5, 10, 20, 40, 60][Math.min(Math.max(failures, 1), 5) - 1];
+  return nextServiceTime(new Date(now.getTime() + minutes * 60_000), hours);
+}
+
 /** True when the promise has been missed — used to flag it on the console. */
 export function isOverdue(dueAt: Date, now: Date = new Date()): boolean {
   return dueAt.getTime() < now.getTime();
