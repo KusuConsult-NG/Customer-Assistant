@@ -1,4 +1,6 @@
 import { Injectable } from '@nestjs/common';
+import { autoDialMode } from '../telephony/callback-dispatcher.service';
+import { outgoingCalls } from '../telephony/outgoing-calls';
 import * as fs from 'fs';
 import { prisma } from '@ace/database';
 import { ProviderHealthService, type ProviderCheck } from '../diagnostics/provider-health.service';
@@ -142,6 +144,8 @@ export interface HealthSnapshot {
     config?: { maxCalls: number; model: string; recognition: string };
   };
   phone: { callsToday: number; failoversLastHour: number; failovers24h: Array<{ reason: string; count: number }>; lastFailover: { at: Date; reason: string } | null };
+  /** Calling citizens back: whether the assistant does it itself, whether the phone bridge is asking for calls, and what is owed. */
+  callbacks?: { auto: 'off' | 'trial' | 'on'; lineReady: boolean; overdue: number; failed: number };
   queue: QueueSummary;
   backup: { last: { at: Date; status: string; detail: any } | null };
   disk: { freePercent: number; freeGb: number } | null;
@@ -280,7 +284,7 @@ export class MonitoringService {
     const hourAgo = new Date(now.getTime() - 3600_000);
     const startOfDay = startOfLagosDay(now);
 
-    const [lastExternal, checks24h, failed24h, failoversLastHour, failoverGroups, lastFailover, lastBackup, callsToday, providerReport, queueEvents, qualityEvents] = await Promise.all([
+    const [lastExternal, checks24h, failed24h, failoversLastHour, failoverGroups, lastFailover, lastBackup, callsToday, providerReport, queueEvents, qualityEvents, overdue, failedCallbacks] = await Promise.all([
       prisma.systemEvent.findFirst({ where: { kind: 'external_check' }, orderBy: { createdAt: 'desc' } }),
       prisma.systemEvent.count({ where: { kind: 'external_check', createdAt: { gte: dayAgo } } }),
       prisma.systemEvent.count({ where: { kind: 'external_check', createdAt: { gte: dayAgo }, NOT: { status: 'ok' } } }),
@@ -292,6 +296,8 @@ export class MonitoringService {
       this.providers.check(organizationId),
       prisma.systemEvent.findMany({ where: { kind: 'voice_queue', createdAt: { gte: dayAgo } }, select: { status: true, createdAt: true, detail: true }, orderBy: { createdAt: 'desc' }, take: 20_000 }),
       prisma.systemEvent.findMany({ where: { kind: 'call_quality', createdAt: { gte: dayAgo } }, select: { status: true, createdAt: true, detail: true }, orderBy: { createdAt: 'desc' }, take: 5_000 }),
+      prisma.callbackRequest.count({ where: { organizationId, status: { in: ['PENDING', 'DUE'] }, dueAt: { lt: now } } }),
+      prisma.callbackRequest.count({ where: { organizationId, status: 'FAILED', updatedAt: { gte: dayAgo } } }),
     ]);
     const r = this.voice.readiness();
     return {
@@ -312,6 +318,7 @@ export class MonitoringService {
         failovers24h: failoverGroups.map((g: any) => ({ reason: g.status, count: g._count._all })).sort((a: any, b: any) => b.count - a.count),
         lastFailover: lastFailover ? { at: lastFailover.createdAt, reason: String((lastFailover.detail as any)?.reason ?? lastFailover.status) } : null,
       },
+      callbacks: { auto: autoDialMode(), lineReady: outgoingCalls.ready(), overdue, failed: failedCallbacks },
       queue: summarizeQueue(queueEvents, now),
       backup: { last: lastBackup ? { at: lastBackup.createdAt, status: lastBackup.status, detail: lastBackup.detail } : null },
       disk: diskFree(storageRoot()),

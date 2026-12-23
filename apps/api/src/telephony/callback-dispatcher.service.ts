@@ -27,6 +27,12 @@ function trialNumbers(): string[] {
   return (process.env.CALLBACK_AUTO_DIAL_ONLY ?? '').split(',').map((n) => n.trim()).filter(Boolean).map((n) => normalizePhoneNumber(n));
 }
 
+/** Whether citizens are rung automatically, for the System Health page. */
+export function autoDialMode(): 'off' | 'trial' | 'on' {
+  if (process.env.CALLBACK_AUTO_DIAL !== '1') return 'off';
+  return trialNumbers().length ? 'trial' : 'on';
+}
+
 /** A network or voicemail announcement, not the citizen. */
 const ANNOUNCEMENT = /switched off|not reachable|cannot be reached|not available at the moment|currently unavailable|leave (?:a|your) message|after the (?:tone|beep)|voice ?mail/i;
 

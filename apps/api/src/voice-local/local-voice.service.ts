@@ -590,7 +590,9 @@ export class LocalVoiceService implements OnModuleInit, OnModuleDestroy {
     // rules plus a caller saying they were not heard. Rule codes and turns are
     // stored, never the caller's words; the call itself holds those.
     if (!reg.testCall && session.transcript.some((t) => t.role === 'user')) {
-      const flags = callFlags(session.transcript, session.languageSwitches, session.startLanguage, outcome === 'fallback' ? session.failure ?? 'fallback' : null);
+      const flags = callFlags(session.transcript, session.languageSwitches, session.startLanguage, outcome === 'fallback' ? session.failure ?? 'fallback' : null, {
+        callerHungUpAt: outcome === 'caller_hung_up' ? Math.round((Date.now() - session.startedAt) / 1000) : undefined,
+      });
       void recordSystemEvent('call_quality', flags.length ? 'flagged' : 'ok', { callSid: `local-${reg.uuid}`, flags });
       if (flags.length) this.log.warn(`voice_local_call_flagged uuid=${reg.uuid} flags=${flags.map((f) => `${f.code}@${f.turn}`).join(',')}`);
     }
