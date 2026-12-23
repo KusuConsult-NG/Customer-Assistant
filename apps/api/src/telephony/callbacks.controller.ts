@@ -3,12 +3,25 @@ import {
   ConflictException,
 } from '@nestjs/common';
 import { MIN_UPDATE_CHARS } from './callback-opening';
-import { prisma, callbackReference, newReference, normalizePhoneNumber, phoneNumberVariants, outboundContactHoursFrom, nextServiceTime, nextAttemptAt } from '@ace/database';
+import {
+  prisma,
+  callbackReference,
+  newReference,
+  normalizePhoneNumber,
+  phoneNumberVariants,
+  outboundContactHoursFrom,
+  nextServiceTime,
+  nextAttemptAt,
+  CALL_PROMISES,
+  OPEN_CALLBACK_STATUSES,
+  mayContactNow,
+  withCitizenCallbackLock,
+} from '@ace/database';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { RolesGuard } from '../common/guards/roles.guard';
 import { Roles } from '../common/decorators/roles.decorator';
 import { AuthUser } from '@ace/shared-types';
-import { CallbackDispatcherService } from './callback-dispatcher.service';
+import { autoDialMode, CallbackDispatcherService, ringsItself } from './callback-dispatcher.service';
 import { outboundLineFor, INFOBIP_RETIRED_REASON } from './outbound-line';
 
 /**
@@ -25,6 +38,10 @@ import { outboundLineFor, INFOBIP_RETIRED_REASON } from './outbound-line';
  * before authentication populated `request.user`), and `@Roles` without it is
  * metadata nothing reads.
  */
+/** "Wed 23 Dec, 12:00 pm", in Plateau State. */
+const atLagos = (d: Date) =>
+  d.toLocaleString('en-NG', { timeZone: 'Africa/Lagos', weekday: 'short', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit', hourCycle: 'h12' });
+
 /** The reference the citizen holds: their five digits, or the older CB- form. */
 async function referenceOf(id: string): Promise<string> {
   const row = await prisma.callbackRequest.findUnique({ where: { id }, select: { id: true, reference: true } });
@@ -92,34 +109,80 @@ export class CallbacksController {
   @Roles('OWNER', 'ADMIN', 'AGENT')
   async create(
     @Req() req: { user: AuthUser },
-    @Body() body: { contactId?: string; phoneNumber?: string; reason?: string; dueInMinutes?: number; promisedText?: string },
+    @Body() body: { contactId?: string; phoneNumber?: string; reason?: string; dueAt?: string; update?: string; dueInMinutes?: number; promisedText?: string },
   ) {
+    const organizationId = req.user.organizationId;
     if (!body?.contactId) throw new BadRequestException('contactId is required');
-    if (!body?.reason?.trim()) {
+    const reason = body.reason?.trim().slice(0, 1000);
+    if (!reason) {
       throw new BadRequestException('A reason is required — the officer who rings has to know what it is about.');
     }
+    const update = String(body.update ?? '').trim().slice(0, 1000);
+    if (update && update.length < MIN_UPDATE_CHARS) {
+      throw new BadRequestException('Say what the assistant should tell them, for example "Your complaint has been resolved".');
+    }
 
-    const contact = await prisma.contact.findFirst({
-      where: { id: body.contactId, organizationId: req.user.organizationId },
-    });
+    const contact = await prisma.contact.findFirst({ where: { id: body.contactId, organizationId } });
     if (!contact) throw new BadRequestException('Contact not found in this agency');
+    const typed = body.phoneNumber?.trim();
+    const phoneNumber = normalizePhoneNumber(typed || contact.phoneNumber);
+    if (!/^[+\d][\d\s().-]*$/.test(typed || contact.phoneNumber) || !/^\+\d{8,15}$/.test(phoneNumber)) {
+      throw new BadRequestException('That is not a phone number we can ring. Enter the number to call.');
+    }
 
+    const hours = await outboundContactHoursFrom(prisma, organizationId);
     const minutes = Number.isFinite(body.dueInMinutes) ? Number(body.dueInMinutes) : 60;
-    const hours = await outboundContactHoursFrom(prisma, req.user.organizationId);
-    const dueAt = nextServiceTime(new Date(Date.now() + minutes * 60_000), hours);
+    let dueAt = nextServiceTime(new Date(Date.now() + minutes * 60_000), hours);
+    let promisedText = body.promisedText?.trim() || `within ${minutes} minutes`;
+    if (body.dueAt !== undefined) {
+      // A time an officer chose is kept or refused, never quietly moved: they may have told the citizen.
+      dueAt = new Date(body.dueAt);
+      if (Number.isNaN(dueAt.getTime())) throw new BadRequestException('Choose a date and time for the call.');
+      if (dueAt.getTime() < Date.now() - 60_000) throw new BadRequestException('That time has passed. Choose a later one.');
+      if (!mayContactNow(hours, dueAt)) {
+        throw new BadRequestException(`That is outside your contact hours. The next time we may ring is ${atLagos(nextServiceTime(dueAt, hours))}.`);
+      }
+      promisedText = atLagos(dueAt);
+    }
 
-    const row = await prisma.callbackRequest.create({
-      data: {
-        organizationId: req.user.organizationId,
-        reference: await newReference(prisma.callbackRequest, req.user.organizationId),
-        contactId: contact.id,
-        phoneNumber: normalizePhoneNumber(body.phoneNumber || contact.phoneNumber),
-        reason: body.reason.trim().slice(0, 1000),
-        promisedText: body.promisedText?.trim() || `within ${minutes} minutes`,
-        dueAt,
-      },
+    const { row, existing } = await withCitizenCallbackLock(prisma, organizationId, contact.id, async (tx) => {
+      // One open booking for each person: two would ring them twice.
+      const open = await tx.callbackRequest.findFirst({
+        where: { organizationId, OR: [{ contactId: contact.id }, { phoneNumber }], status: { in: [...OPEN_CALLBACK_STATUSES] } },
+        orderBy: { dueAt: 'asc' },
+      });
+      if (open?.status === 'IN_PROGRESS') throw new ConflictException('This person is being called now. Try again when the call has ended.');
+      if (open) {
+        const changed = await tx.callbackRequest.update({
+          where: { id: open.id },
+          data: {
+            phoneNumber,
+            dueAt,
+            status: 'PENDING',
+            attempts: 0,
+            reason: open.reason.toLowerCase().includes(reason.toLowerCase()) ? open.reason : `${open.reason}\n${reason}`.slice(0, 1000),
+            ...(update ? { updateNote: update } : {}),
+            // One the assistant promised stays promised: it is still rung, at the new time.
+            ...(CALL_PROMISES.includes(open.promisedText) ? {} : { promisedText }),
+          },
+        });
+        return { row: changed, existing: true };
+      }
+      const created = await tx.callbackRequest.create({
+        data: {
+          organizationId,
+          reference: await newReference(tx.callbackRequest, organizationId),
+          contactId: contact.id,
+          phoneNumber,
+          reason,
+          promisedText,
+          dueAt,
+          updateNote: update || null,
+        },
+      });
+      return { row: created, existing: false };
     });
-    return { ...row, reference: callbackReference(row) };
+    return { ...row, reference: callbackReference(row), existing, ringsItself: ringsItself(row), automaticCalls: autoDialMode() };
   }
 
   /**

@@ -38,7 +38,7 @@ describe('what the citizen hears', () => {
   it('no update: an apology, and a call again within 48 hours', () => {
     const line = callbackOpening(base);
     expect(line).toMatch(/I am sorry, the information you asked for is not available yet\./);
-    expect(line).toMatch(/We will call you again within the next 48 hours\./);
+    expect(line).toMatch(/Please allow us another 48 hours, and we will call you again\./);
   });
   it('an update is given first, with no apology', () => {
     const line = callbackOpening({ ...base, update: 'Your pension is approved' });

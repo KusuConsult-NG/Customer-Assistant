@@ -15,6 +15,7 @@
  */
 
 import { spokenReference } from '../agent-tools/spoken-replies';
+import { ALREADY_TOLD } from './callback-answer';
 
 /** Why a caller the busy line turned away is rung: there is no update to give, only the help they rang for. */
 export const QUEUE_CALLBACK_REASON =
@@ -33,6 +34,10 @@ export interface CallbackOpeningInput {
   reference: string;
   /** Why they asked for a callback, in their words (may be empty if missing on file). */
   reason?: string | null;
+  /** The same in words made to be said to them, when the records were looked up (callback-answer.ts). */
+  about?: string | null;
+  /** The part of what they asked for that the records still do not hold, when `update` gives the rest. */
+  missing?: string | null;
   /** What has changed, typed by the officer (omitted when no update is ready yet). */
   update?: string | null;
 }
@@ -66,10 +71,12 @@ export function callbackWords(input: CallbackOpeningInput): { hello: string; mes
   };
 }
 
+const ANOTHER_48_HOURS = 'Please allow us another 48 hours, and we will call you again.';
+
 export function callbackOpening(input: CallbackOpeningInput): string {
   const who = input.citizenName ? `${input.greeting}, ${input.citizenName}.` : `${input.greeting}.`;
   const ref = spokenReference(input.reference);
-  const reason = (input.reason ?? '').replace(/\s+/g, ' ').trim();
+  const reason = (input.reason ?? '').split(`\n${ALREADY_TOLD}`)[0].replace(/\s+/g, ' ').trim();
   const update = (input.update ?? '').trim();
 
   if (!update && reason === QUEUE_CALLBACK_REASON) {
@@ -81,18 +88,19 @@ export function callbackOpening(input: CallbackOpeningInput): string {
     ].join(' ');
   }
 
-  const about = reason
-    ? `about your request, reference ${ref}, concerning ${shorten(reason, MAX_REASON_CHARS).replace(/[.!?]+$/, '')}.`
+  const matter = (input.about ?? '').trim() || reason;
+  const about = matter
+    ? `about your request, reference ${ref}, concerning ${shorten(matter, MAX_REASON_CHARS).replace(/[.!?]+$/, '')}.`
     : `about your scheduled callback, reference ${ref}.`;
-  // Owner, 22 Dec 2026: with no update yet, apologise that the information is not available and say we will call again
-  // within the next 48 hours (the dispatcher books that call when this one is answered).
+  // Owner, 22 and 23 Dec 2026: with no update yet, apologise that the information is not available and ask for another
+  // 48 hours (the dispatcher books that call when this one is answered).
   if (!update) {
     return [
       who,
       `This is the virtual assistant calling from the ${input.agencyName},`,
       about,
       'I am sorry, the information you asked for is not available yet.',
-      'We will call you again within the next 48 hours.',
+      ANOTHER_48_HOURS,
       'Is there anything you would like to add to your request?',
     ].join(' ');
   }
@@ -101,6 +109,7 @@ export function callbackOpening(input: CallbackOpeningInput): string {
     `This is the virtual assistant calling from the ${input.agencyName},`,
     about,
     `Here is the update: ${sentence(update)}`,
+    ...(input.missing ? [`I am sorry, we do not have ${input.missing} yet.`, ANOTHER_48_HOURS] : []),
     'Do you have any questions about this?',
   ].join(' ');
 }
