@@ -51,7 +51,11 @@ import { chatCompletionsUrl, embeddingsUrl, llmConfig } from './llm';
 
 export * from './llm';
 import { detectEmergency, emergencyReply } from './emergency';
-import { answerBudgetQuestion, answerProjectQuestion, type StructuredAnswer } from './budget-answers';
+import { answerBudgetQuestion, answerProjectQuestion, looksLikeProjectQuestion, type StructuredAnswer } from './budget-answers';
+import {
+  asksAboutExistingCase, asksForAnAppointment, asksToRegister, caseReferencesIn,
+  isInformationQuestion, isOnlyGreeting, reportedPart, wantsAPerson,
+} from './message-shape';
 
 /**
  * What a citizen is told when their report becomes a case. Promises exactly
@@ -71,6 +75,20 @@ function caseOpenedReply(r: { ticketNumber: string; category: string; anonymous:
   if (!r.lga) parts.push(`If you can, tell me the LGA and community where this is, so it reaches the right office.`);
   return parts.join(' ');
 }
+/** What a citizen is told about each stage. No officer, office or date. */
+const CASE_STAGE_TEXT = {
+  RECEIVED: 'case_stage_received',
+  CLASSIFIED: 'case_stage_received',
+  ASSIGNED: 'case_stage_assigned',
+  UNDER_REVIEW: 'case_stage_review',
+  ACTION_IN_PROGRESS: 'case_stage_action',
+  RESOLVED: 'case_stage_resolved',
+  CLOSED: 'case_stage_closed',
+  REOPENED: 'case_stage_reopened',
+} as const;
+/** How many cases are listed when no reference was given. */
+const CASES_LISTED = 5;
+
 export * from './budget-answers';
 export * from './emergency';
 
@@ -173,6 +191,16 @@ const EMBEDDING_DIMENSIONS = () => llmConfig().embeddingDimensions;
  * future iteration — currently a platform-wide default.
  */
 const DEFAULT_APPOINTMENT_DURATION_MINUTES = 30;
+
+/**
+ * How long a caller's search may wait on the vector path, embedding and Qdrant
+ * together, before the PostgreSQL search answers instead. A provider that
+ * accepts the request and stalls raises no error, so without this the phone
+ * line waited in silence for as long as it stalled.
+ */
+const VECTOR_SEARCH_TIMEOUT_MS = 3_000;
+/** Indexing documents in batches: nobody is waiting on the line. */
+const BATCH_EMBEDDING_TIMEOUT_MS = 60_000;
 
 /**
  * How many free slots a reschedule offers, and how many appointments it lists.
@@ -575,6 +603,8 @@ export class QdrantRAGService {
    * Generate an embedding vector on the configured provider, then query Qdrant.
    */
   private async vectorSearch(collectionName: string, query: string, topK: number): Promise<QdrantSearchResult[]> {
+    const signal = AbortSignal.timeout(VECTOR_SEARCH_TIMEOUT_MS);
+
     // Step 1: Generate embedding
     const embeddingResponse = await fetch(embeddingsUrl(), {
       method: 'POST',
@@ -587,6 +617,7 @@ export class QdrantRAGService {
         input: query,
         dimensions: EMBEDDING_DIMENSIONS(),
       }),
+      signal,
     });
 
     if (!embeddingResponse.ok) {
@@ -613,6 +644,7 @@ export class QdrantRAGService {
         limit: topK,
         with_payload: true,
       }),
+      signal,
     });
 
     if (!searchResponse.ok) {
@@ -742,6 +774,7 @@ export class QdrantRAGService {
         'Content-Type': 'application/json',
       },
       body: JSON.stringify({ model: EMBEDDING_MODEL(), input: inputs, dimensions: EMBEDDING_DIMENSIONS() }),
+      signal: AbortSignal.timeout(BATCH_EMBEDDING_TIMEOUT_MS),
     });
 
     if (!res.ok) {
@@ -1560,13 +1593,10 @@ export class ConversationOrchestrator {
     }
 
     // ── 2b. Explicit escalation request ─────────────────────────────────────
-    const ESCALATION_PHRASES = [
-      'speak to human', 'speak to a human', 'human agent', 'representative',
-      'customer care agent', 'talk to a person', 'talk to a human', 'agent please',
-      'i need a person', 'i want a human', 'speak to a real person',
-      'talk to a real person', 'get me a human',
-    ];
-    if (ESCALATION_PHRASES.some((p) => lowerInput.includes(p))) {
+    // Includes "speak to an agent", which our own messages tell citizens to
+    // type. The bare word "representative" is not enough: "who is our
+    // representative in the House?" is a question.
+    if (wantsAPerson(cleanInput)) {
       return {
         replyText: t(lang, 'escalation_connecting'),
         // A customer asking for a person is the single most useful signal a
@@ -1597,8 +1627,36 @@ export class ConversationOrchestrator {
     const resumed = await this.resumeFlow(context, cleanInput, lang);
     if (resumed) return resumed;
 
+    // ── 2c-bis. A case they have already reported ───────────────────────────
+    //
+    // Above every branch that could open another one. "What is the update on my
+    // complaint 48213?" contains "complaint", and used to file a second case.
+    if (asksAboutExistingCase(cleanInput)) {
+      try {
+        return await this.caseStatusReply(context, caseReferencesIn(cleanInput), lang);
+      } catch (err) {
+        return this.toolFailureReply('CASE_STATUS', err, lang);
+      }
+    }
+
+    // ── 2c-ter. A question is looked up before a keyword may act on it ──────
+    //
+    // Asked at most once each, and only by a branch about to act on a question;
+    // the FAQ and knowledge steps below reuse the same results.
+    const isQuestion = isInformationQuestion(cleanInput);
+    let faqLookup: ReturnType<typeof this.tryFaqMatch> | null = null;
+    let knowledgeLookup: Promise<QdrantSearchResult[]> | null = null;
+    const matchFaq = () => (faqLookup ??= this.tryFaqMatch(context.organizationId, cleanInput));
+    const searchKnowledge = () =>
+      (knowledgeLookup ??= this.ragService.searchKnowledgeBase(context.organizationId, cleanInput, RAG_TOP_K));
+    const answeredByRecords = async () =>
+      isQuestion && (Boolean(await matchFaq()) || (await searchKnowledge()).some((r) => r.score >= 0.5));
+
     // ── 2d. Starting one ────────────────────────────────────────────────────
-    if (ENROLLMENT_ENTRY.some((r) => r.test(cleanInput))) {
+    if (
+      ENROLLMENT_ENTRY.some((r) => r.test(cleanInput)) &&
+      (!isQuestion || (asksToRegister(cleanInput) && !(await answeredByRecords())))
+    ) {
       const started = await this.startFlow(context, ENROLLMENT_FLOW, lang);
       if (started) return started;
     }
@@ -1616,7 +1674,11 @@ export class ConversationOrchestrator {
     // the guard "cancel my appointment" created a second appointment and
     // cancelled nothing — the customer was told "I've put you down for...".
     const APPOINTMENT_PHRASES = ['appointment', 'schedule consultation', 'book a doctor', 'reserve slot', 'book an appointment', 'book appointment'];
-    if (APPOINTMENT_PHRASES.some((p) => lowerInput.includes(p)) && !isAboutExistingBooking(lowerInput)) {
+    if (
+      APPOINTMENT_PHRASES.some((p) => lowerInput.includes(p)) &&
+      !isAboutExistingBooking(lowerInput) &&
+      asksForAnAppointment(cleanInput)
+    ) {
       try {
         return await this.startBookingFlow(context, cleanInput, lang);
       } catch (err) {
@@ -1703,8 +1765,10 @@ export class ConversationOrchestrator {
       }
     }
 
-    const QUOTATION_PHRASES = ['quotation', 'price quote', 'how much for', 'billing breakdown', 'get a quote', 'cost of', 'pricing'];
-    if (QUOTATION_PHRASES.some((p) => lowerInput.includes(p))) {
+    // Not "cost of": what a government document costs is in the knowledge base,
+    // and a quote would be built from past deals or handed to a queue.
+    const QUOTATION_PHRASES = ['quotation', 'price quote', 'how much for', 'billing breakdown', 'a quote', 'pricing'];
+    if (QUOTATION_PHRASES.some((p) => lowerInput.includes(p)) && !(await answeredByRecords())) {
       try {
         const quoteResult = await this.executeGenerateQuotation(context, cleanInput);
         return {
@@ -1729,7 +1793,9 @@ export class ConversationOrchestrator {
     // Returns null — and changes nothing — for an agency with no budget data.
     try {
       const structured: StructuredAnswer | null =
-        (await answerProjectQuestion(prisma, context.organizationId, cleanInput, (context as any).contactId ?? null, context.channel)) ??
+        (looksLikeProjectQuestion(cleanInput)
+          ? await answerProjectQuestion(prisma, context.organizationId, cleanInput, await this.existingContactId(context), context.channel)
+          : null) ??
         (await answerBudgetQuestion(prisma, context.organizationId, cleanInput));
       if (structured) {
         return {
@@ -1752,8 +1818,13 @@ export class ConversationOrchestrator {
     // A report of a damaged road, a water shortage, misconduct… becomes a
     // classified CASE (PRD §10), not a generic ticket. `looksLikeComplaint`
     // widens what is caught beyond the literal word "complaint".
-    if (TICKET_PHRASES.some((p) => lowerInput.includes(p)) || looksLikeComplaint(cleanInput)) {
+    // Only what the citizen REPORTS counts: "How do I file a complaint?" and
+    // "Where is the water board office in my area?" report nothing.
+    const reported = reportedPart(cleanInput);
+    if (TICKET_PHRASES.some((p) => reported.toLowerCase().includes(p)) || looksLikeComplaint(reported)) {
       try {
+        const known = await this.ownCaseMentioned(context, cleanInput, lang);
+        if (known) return known;
         const ticketResult = await this.executeCreateTicket(context, cleanInput);
         return {
           replyText: caseOpenedReply(ticketResult),
@@ -1850,7 +1921,7 @@ export class ConversationOrchestrator {
     // and when it holds detail behind the FAQ the citizen gets both — the
     // agency's wording first, then the rest (combineFaqAndKnowledge). With
     // nothing more in the knowledge base the FAQ answer is returned as before.
-    const faqMatch = await this.tryFaqMatch(context.organizationId, cleanInput);
+    const faqMatch = await matchFaq();
 
     // ── 12.6 LLM intent routing — the second chance the keywords never had ───
     //
@@ -1876,11 +1947,7 @@ export class ConversationOrchestrator {
     }
 
     // ── 11. RAG Knowledge Search ──────────────────────────────────────────────
-    const searchResults = await this.ragService.searchKnowledgeBase(
-      context.organizationId,
-      cleanInput,
-      RAG_TOP_K
-    );
+    const searchResults = await searchKnowledge();
 
     // Keep reasonably-confident results. The threshold is `>=` because the Postgres
     // ILIKE fallback assigns descending scores 0.6 / 0.55 / 0.5 — a strict `>` threw
@@ -1949,9 +2016,8 @@ export class ConversationOrchestrator {
     const openAiKey = process.env.OPENAI_API_KEY;
 
     // If it's a greeting AND no knowledge base context, render the welcome message for text chat.
-    const GREETING_WORDS = ['hello', 'hi', 'good day', 'hey', 'good morning', 'good afternoon', 'good evening'];
-    const isGreeting = GREETING_WORDS.some((g) => lowerInput.startsWith(g)) && cleanInput.length < 30;
-    if (isGreeting) {
+    // Nothing BUT a greeting: "Hello, who is the governor?" wants the governor.
+    if (isOnlyGreeting(cleanInput)) {
       let synthesizedReply = org?.welcomeMessage ??
         `Hello! Welcome to ${orgName}. How can I help you today?`;
       if (org?.welcomeMessage) {
@@ -2720,7 +2786,7 @@ export class ConversationOrchestrator {
         })
       );
     } catch (err) {
-      if (isSlotTakenError(err)) return this.bookingSlotTaken(context, slot, lang);
+      if (isSlotTakenError(err)) return this.bookingSlotTaken(context, slot, lang, serviceName);
       throw err;
     }
 
@@ -2761,9 +2827,10 @@ export class ConversationOrchestrator {
   private async bookingSlotTaken(
     context: ConversationContext,
     slot: BookableSlot,
-    lang: Language
+    lang: Language,
+    serviceName: string
   ): Promise<OrchestrationResult> {
-    const retry = await this.startBookingFlow(context, '', lang);
+    const retry = await this.startBookingFlow(context, '', lang, serviceName);
     return {
       ...retry,
       replyText:
@@ -3253,6 +3320,78 @@ export class ConversationOrchestrator {
     });
   }
 
+  /**
+   * The citizen's OWN cases: this organisation, and a contact with this phone
+   * number. Only the reference and stage are read, so nothing about an officer
+   * or an anonymous report can reach a reply. `references` empty = the latest.
+   */
+  private async ownCases(
+    context: ConversationContext,
+    references: string[]
+  ): Promise<Array<{ ticketNumber: string; caseStage: keyof typeof CASE_STAGE_TEXT }>> {
+    if (!context.customerPhoneNumber) return [];
+    return (await prisma.ticket.findMany({
+      where: {
+        organizationId: context.organizationId,
+        contact: { phoneNumber: { in: phoneNumberVariants(context.customerPhoneNumber) } },
+        ...(references.length ? { ticketNumber: { in: references } } : {}),
+      },
+      orderBy: { createdAt: 'desc' },
+      take: CASES_LISTED,
+      select: { ticketNumber: true, caseStage: true },
+    })) as Array<{ ticketNumber: string; caseStage: keyof typeof CASE_STAGE_TEXT }>;
+  }
+
+  /** The stage of a case already reported. Never opens one. */
+  private async caseStatusReply(
+    context: ConversationContext,
+    references: string[],
+    lang: Language
+  ): Promise<OrchestrationResult> {
+    const cases = await this.ownCases(context, references);
+    const stageOf = (c: { caseStage: keyof typeof CASE_STAGE_TEXT }) => t(lang, CASE_STAGE_TEXT[c.caseStage]);
+    const replyText =
+      cases.length === 1
+        ? t(lang, 'case_status', { ref: cases[0].ticketNumber, status: stageOf(cases[0]) })
+        : cases.length > 1
+          ? t(lang, 'case_status_many', { list: cases.map((c) => `• *${c.ticketNumber}*: ${stageOf(c)}`).join('\n') })
+          // The same words whether it is somebody else's or does not exist.
+          : references.length
+            ? t(lang, 'case_not_found', { ref: references.join(', ') })
+            : t(lang, 'case_none_open');
+    return {
+      replyText,
+      intentDetected: 'CASE_STATUS',
+      confidenceScore: 0.95,
+      shouldHandoff: false,
+      toolCallsExecuted: [{ toolName: 'case_status', result: { found: cases.length } }],
+    };
+  }
+
+  /** Before opening a case: does the message already name one of theirs? */
+  private async ownCaseMentioned(
+    context: ConversationContext,
+    text: string,
+    lang: Language
+  ): Promise<OrchestrationResult | null> {
+    const references = caseReferencesIn(text);
+    if (!references.length || !(await this.ownCases(context, references)).length) return null;
+    return this.caseStatusReply(context, references, lang);
+  }
+
+  /** The citizen's record if they have one. Never creates it. */
+  private async existingContactId(context: ConversationContext): Promise<string | null> {
+    if (!context.customerPhoneNumber) return null;
+    const contact = await prisma.contact.findFirst({
+      where: {
+        organizationId: context.organizationId,
+        phoneNumber: { in: phoneNumberVariants(context.customerPhoneNumber) },
+      },
+      select: { id: true },
+    });
+    return contact?.id ?? null;
+  }
+
   private async executeCreateTicket(context: ConversationContext, subjectText: string) {
     const contact = await this.getOrCreateContact(context);
     const cls = classifyComplaint(subjectText);
@@ -3653,6 +3792,10 @@ export class ConversationOrchestrator {
           };
         }
         case 'CREATE_TICKET': {
+          // "How do I file a complaint?" reports nothing to put in a case.
+          if (!reportedPart(cleanInput)) return null;
+          const known = await this.ownCaseMentioned(context, cleanInput, lang);
+          if (known) return known;
           const result = await this.executeCreateTicket(context, cleanInput);
           return {
             replyText: `I've opened support ticket *#${result.ticketNumber}* for your inquiry. Our team has been notified and will follow up with you shortly.`,
@@ -4051,7 +4194,11 @@ export class ConversationOrchestrator {
         await withDeadlockRetry(() =>
           prisma.booking.update({
             where: { id: booking.id },
-            data: { status: 'RESCHEDULED', startTime: start, endTime: end, updatedAt: new Date() },
+            data: {
+              status: 'RESCHEDULED', startTime: start, endTime: end, updatedAt: new Date(),
+              // The reminders already sent were for the old time; the new one gets its own.
+              notes: booking.notes?.replace(/\s*\[REMINDED_\w+\]/g, '').trim() || null,
+            },
           })
         );
       } catch (err) {

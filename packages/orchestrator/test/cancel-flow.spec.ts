@@ -160,6 +160,27 @@ describe('the cancellation conversation', () => {
     expect(step.kind).toBe('abandon');
   });
 
+  it.each(['Yes, cancel it', 'yes please', 'Yes, please cancel my appointment', 'yes sir', 'yes, correct'])(
+    'reads %j at the read-back as a yes',
+    (said) => {
+      const step = advanceFlow(F, play([], seeded([TARGETS[0]])).state, said, 'en');
+      expect(step.kind).toBe('execute');
+    }
+  );
+
+  it.each(['yes but not that one', 'cancel my appointment', 'please correct it', 'is that correct?'])(
+    'does not take %j as consent, nor claim it stopped',
+    (said) => {
+      const step = advanceFlow(F, play([], seeded([TARGETS[0]])).state, said, 'en');
+      expect(step.kind).toBe('confirm');
+    }
+  );
+
+  it.each(["no, don't cancel it", 'don’t cancel it', 'do not cancel my appointment'])('%j keeps the appointment', (said) => {
+    const step = advanceFlow(F, play([], seeded([TARGETS[0]])).state, said, 'en');
+    expect(step.kind).toBe('abandon');
+  });
+
   it('lets the customer out at any point', () => {
     const step = advanceFlow(F, seeded([TARGETS[0]]), 'forget it', 'en');
     expect(step.kind).toBe('abandon');

@@ -293,6 +293,18 @@ type TemplateKey =
   | 'party_ask' | 'party_too_many' | 'party_too_few' | 'party_unclear'
   | 'reschedule_summary' | 'cancel_summary' | 'lost_track';
 
+/**
+ * Written in English only, waiting for a native speaker (translations/README.md).
+ * `t` falls back to English for them, which is honest; a wording nobody has read
+ * would not be. Give a key its four translations and move it to TemplateKey.
+ */
+type EnglishOnlyKey =
+  // ── Asking about a case already reported ────────────────────────────────
+  | 'case_status' | 'case_status_many' | 'case_not_found' | 'case_none_open'
+  | 'case_stage_received' | 'case_stage_assigned' | 'case_stage_review'
+  | 'case_stage_action' | 'case_stage_resolved' | 'case_stage_closed' | 'case_stage_reopened';
+
+type AnyKey = TemplateKey | EnglishOnlyKey;
 type Params = Record<string, string>;
 
 /**
@@ -300,7 +312,7 @@ type Params = Record<string, string>;
  * {service} {when} {ref} booking fields. Interpolation only — values are never
  * translated, and payment figures pass through verbatim (invariant 3).
  */
-const TEMPLATES: Record<Language, Record<TemplateKey, string>> = {
+const TEMPLATES: { en: Record<AnyKey, string> } & Record<Language, Record<TemplateKey, string> & Partial<Record<EnglishOnlyKey, string>>> = {
   en: {
     ai_disclosure:
       "I'm an AI assistant for {org} — but I can help with most things right away, and I'll bring in a human colleague the moment you'd prefer one. What can I do for you?",
@@ -439,6 +451,23 @@ const TEMPLATES: Record<Language, Record<TemplateKey, string>> = {
       'Just to be sure, because this cannot be undone:\n\n• {label}\n• {when}\n\nReply *yes* to cancel it, or *no* to leave it as it is.',
     lost_track:
       'Sorry — I lost track of which one we were dealing with. Could you tell me again?',
+
+    // ── Asking about a case already reported (English only for now) ───────
+    case_status:
+      'Case *{ref}*: {status}\n\nTo add something or talk to a person, say *"speak to an agent"*.',
+    case_status_many:
+      'These are the cases reported from this number:\n\n{list}\n\nTo add something or talk to a person, say *"speak to an agent"*.',
+    case_not_found:
+      'I can\'t find case *{ref}* for this phone number. Please check the reference, or write from the number you reported it with. You can also say *"speak to an agent"*.',
+    case_none_open:
+      'I can\'t find a case reported from this phone number. If you have a reference, please send it. If you would like to report something now, tell me what happened and where. You can also say *"speak to an agent"*.',
+    case_stage_received: 'it has been received and is waiting to be assigned.',
+    case_stage_assigned: 'it has been assigned for handling.',
+    case_stage_review: 'it is under review.',
+    case_stage_action: 'action on it is in progress.',
+    case_stage_resolved: 'it has been marked as resolved.',
+    case_stage_closed: 'it is closed.',
+    case_stage_reopened: 'it has been reopened and is being looked at again.',
   },
   pcm: {
     ai_disclosure:
@@ -1007,10 +1036,10 @@ const TEMPLATES: Record<Language, Record<TemplateKey, string>> = {
  * list goes stale the first time somebody adds a key, and the whole point of
  * those sweeps is to catch the key somebody forgot.
  */
-export const TEMPLATE_KEYS = Object.keys(TEMPLATES.en) as TemplateKey[];
+export const TEMPLATE_KEYS = Object.keys(TEMPLATES.en) as AnyKey[];
 
 /** Render a consequential template in `lang`, falling back to English. */
-export function t(lang: Language | null | undefined, key: TemplateKey, params: Params = {}): string {
+export function t(lang: Language | null | undefined, key: AnyKey, params: Params = {}): string {
   const table = TEMPLATES[(lang ?? 'en') as Language] ?? TEMPLATES.en;
   let out = table[key] ?? TEMPLATES.en[key];
   for (const [k, v] of Object.entries(params)) {

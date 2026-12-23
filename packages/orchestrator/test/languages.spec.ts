@@ -222,6 +222,7 @@ describe('t — templates interpolate, never translate values', () => {
       label: 'L', from: 'F', to: 'T', guests: '4', max: '50',
       // Callback: what the citizen asked to be rung about.
       reason: 'water supply off',
+      status: 'it is under review.',
     };
     for (const lang of SUPPORTED_LANGUAGES) {
       for (const key of TEMPLATE_KEYS) {

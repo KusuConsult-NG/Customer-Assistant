@@ -24,6 +24,19 @@ describe('detectEmergency', () => {
     ['ana gobara a kasuwa', 'fire'],
     ["'yan bindiga sun shigo", 'violence'],
     ['this is an emergency', 'general'],
+    ['There is a fire in my house', 'fire'],
+    ['There is fire at Terminus market', 'fire'],
+    ["there's a big fire near our school", 'fire'],
+    ['Please come, there is a fire!', 'fire'],
+    ['Fire! Fire in our compound', 'fire'],
+    ['fire at the filling station', 'fire'],
+    ['thieves are in my house now', 'violence'],
+    ['robbers in our compound', 'violence'],
+    ['armed robbers are breaking into my shop', 'violence'],
+    ['my mother has collapsed', 'medical'],
+    ['a woman just collapsed in the market', 'medical'],
+    ['he is bleeding', 'medical'],
+    ['my sister is bleeding and we have no car', 'medical'],
   ])('catches %p', (text, kind) => {
     expect(detectEmergency(text)).toBe(kind);
   });
@@ -34,6 +47,16 @@ describe('detectEmergency', () => {
     'What is the budget for flood control in 2025?',
     'I was fired from my job, can the ministry help?',
     'When does the Ministry of Health open?',
+    'Is there a fire service in my area?',
+    'There is a fire station in Bukuru, what is the number?',
+    'There is a fire service fee on my bill',
+    'How do I prevent fire in my house?',
+    'What should we do in case of fire in our market?',
+    'What is the budget for fire in the state?',
+    'There was a fire in our market last year, is there any support?',
+    'My request collapsed, can I start again?',
+    'The State is bleeding money',
+    'The thieves were arrested, who do I thank?',
     '',
   ])('does not fire on %p', (text) => {
     expect(detectEmergency(text)).toBeNull();

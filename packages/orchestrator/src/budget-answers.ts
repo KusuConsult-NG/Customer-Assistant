@@ -223,6 +223,27 @@ function lgaIn(text: string): string | null {
   return [...PLATEAU_LGAS].sort((a, b) => b.length - a.length).find((l) => t.includes(l.toLowerCase())) ?? null;
 }
 
+/** A status asked for by name: "What projects are ongoing?" */
+const PROJECT_STATUS: Array<{ status: string; re: RegExp }> = [
+  { status: 'ONGOING', re: /\b(ongoing|on-going|on going|in progress|under construction)\b/i },
+  { status: 'ABANDONED', re: /\babandoned\b/i },
+  { status: 'SUSPENDED', re: /\b(suspended|on hold)\b/i },
+  { status: 'COMPLETED', re: /(?<!\b(not|not been|never|yet to be) )\b(completed|finished)\b/i },
+  { status: 'PLANNED', re: /\b(planned|upcoming)\b/i },
+];
+/** Asking for a list of projects, not reporting something about one. */
+const PROJECT_LIST_RE = /^\W*((hello|hi|good (morning|afternoon|evening)|please|kindly|can you|i want to|i would like to)[\s,.]+)*(what|which|list|show|tell|give|know|see|are there|how many|any)\b.*\bprojects\b/i;
+
+/** Ordinary words of a question, never part of a project's name. */
+const PROJECT_STOPWORDS = new Set([
+  'project', 'projects', 'what', 'which', 'there', 'where', 'about', 'have', 'been', 'community', 'local', 'government',
+  'tell', 'list', 'show', 'give', 'please', 'know', 'want', 'would', 'like', 'more', 'some', 'many', 'every', 'when', 'does',
+  'this', 'that', 'these', 'those', 'they', 'them', 'your', 'with', 'from', 'will', 'being', 'were', 'also',
+  'ongoing', 'going', 'progress', 'completed', 'finished', 'abandoned', 'suspended', 'hold', 'planned', 'upcoming',
+  'under', 'current', 'currently', 'latest', 'recent', 'happening', 'status', 'update', 'updates', 'information', 'details',
+  'state', 'plateau', 'hello', 'good', 'morning', 'afternoon', 'evening', 'kindly', 'could',
+]);
+
 function describeProject(p: any): string {
   const money: string[] = [];
   if (p.approvedAllocation != null) money.push(`approved allocation ${formatNaira(p.approvedAllocation)}`);
@@ -259,13 +280,18 @@ export async function answerProjectQuestion(
     .toLowerCase()
     .replace(/[^a-z0-9 ]/g, ' ')
     .split(/\s+/)
-    .filter((w) => w.length > 3 && !['project', 'projects', 'what', 'which', 'there', 'where', 'about', 'have', 'been', 'community', 'local', 'government'].includes(w));
+    .filter((w) => w.length > 3 && !PROJECT_STOPWORDS.has(w));
+  // Only for a request to list projects: "the road project in Bokkos has been
+  // abandoned" is a report about one whose published status says otherwise.
+  const asksForList = PROJECT_LIST_RE.test(text);
+  const status = asksForList ? PROJECT_STATUS.find((s) => s.re.test(text))?.status : undefined;
 
   const projects = await client.governmentProject.findMany({
     where: {
       organizationId,
       publicationStatus: 'APPROVED',
       ...(lga ? { lga } : {}),
+      ...(status ? { status } : {}),
       ...(words.length && !lga
         ? { OR: words.slice(0, 6).map((w) => ({ name: { contains: w, mode: 'insensitive' } })) }
         : {}),
@@ -277,7 +303,7 @@ export async function answerProjectQuestion(
   if (!projects.length) {
     return {
       replyText:
-        `I don't have a published project record ${lga ? `for ${lga}` : 'matching that'}. ` +
+        `I don't have a published project record ${status ? `marked ${status.toLowerCase()}${lga ? ` in ${lga}` : ''}` : lga ? `for ${lga}` : 'matching that'}. ` +
         `That does not mean there is none — only that none is in the verified register. ` +
         `An officer can check if you ask for one.`,
       intent: 'PROJECT_UNAVAILABLE',
@@ -287,7 +313,7 @@ export async function answerProjectQuestion(
 
   // A citizen reporting a problem with ONE identifiable project: record it as
   // their observation, separately from the verified status, and say so.
-  if (OBSERVATION_RE.test(text) && projects.length === 1) {
+  if (!asksForList && OBSERVATION_RE.test(text) && projects.length === 1) {
     const p = projects[0];
     await client.projectObservation.create({
       data: { organizationId, projectId: p.id, contactId: contactId ?? null, channel: channel ?? null, text: text.slice(0, 2000) },
@@ -306,7 +332,7 @@ export async function answerProjectQuestion(
   const shown = projects.slice(0, 5);
   return {
     replyText:
-      `${lga ? `Published projects in ${lga}` : 'Published projects matching that'}:\n` +
+      `${lga ? `Published projects in ${lga}` : words.length || status ? 'Published projects matching that' : 'Some of the published projects'}:\n` +
       shown.map(describeProject).join('\n') +
       (projects.length > 5 ? `\n…and more. Tell me a community or project name to narrow it down.` : '') +
       `\n\nStatus and figures are as officially published; a contract value is not the same as money paid.`,

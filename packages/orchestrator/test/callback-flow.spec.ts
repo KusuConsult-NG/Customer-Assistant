@@ -141,6 +141,53 @@ describe('the callback form', () => {
   });
 });
 
+describe('answers that only look like commands or corrections', () => {
+  it('keeps an address with the word "stop" in it', () => {
+    const { state, last } = play(['Amina Yusuf', 'Behind the bus stop, Rayfield']);
+    expect(state.collected.address).toBe('Behind the bus stop, Rayfield');
+    expect(last).toMatch(/call you about/i);
+  });
+
+  it('keeps a reason with the word "stop" in it', () => {
+    const { state } = play([...IDENTITY, 'They stop my salary since June']);
+    expect(state.collected.reason).toBe('They stop my salary since June');
+  });
+
+  it('keeps the name when the reason mentions one', () => {
+    const { state } = play([...IDENTITY, 'My name is not on the pension list']);
+    expect(state.collected.fullName).toBe('Amina Yusuf');
+    expect(state.collected.reason).toBe('My name is not on the pension list');
+  });
+
+  it('keeps the address when the reason mentions a house', () => {
+    const { state } = play([...IDENTITY, 'No water in my house since June']);
+    expect(state.collected.address).toBe(IDENTITY[1]);
+    expect(state.collected.reason).toBe('No water in my house since June');
+  });
+
+  it.each(['sorry, my name is Amina Bello', 'no, my name is Amina Bello', 'change my name to Amina Bello', 'I meant my name is Amina Bello'])(
+    'still takes %j as a correction',
+    (said) => {
+      const { state } = play([...IDENTITY, said]);
+      expect(state.collected.fullName).toBe('Amina Bello');
+      expect(state.collected.reason).toBeUndefined();
+    }
+  );
+
+  it.each(['cancel', 'stop', 'please stop', 'I want to cancel', 'cancel this request', 'stop, I will come to the office', 'never mind', 'I am tired of this, cancel', 'abeg make i stop'])(
+    '%j still leaves the form',
+    (said) => {
+      const { last, executed } = play([...IDENTITY, said]);
+      expect(executed).toBe(false);
+      expect(last).toMatch(/stopped that/i);
+    }
+  );
+
+  it.each(['yes please', 'yes sir', 'yes, correct', 'That is correct', 'ok thank you'])('%j confirms', (said) => {
+    expect(play([...GOOD.slice(0, -1), said]).executed).toBe(true);
+  });
+});
+
 describe('the promise is made in the citizen\'s own language', () => {
   it.each(SUPPORTED_LANGUAGES)('offers the windows in %s', (lang) => {
     const text = callbackWindowsAsText(lang as Language);
