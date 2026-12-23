@@ -26,13 +26,21 @@ interface Message {
   createdAt?: string;
 }
 
+/** The server's own reason, or a plain one. */
+const reasonFrom = async (res: Response, fallback: string) => {
+  const body = await res.json().catch(() => null);
+  return (Array.isArray(body?.message) ? body.message.join(' ') : body?.message) || fallback;
+};
+
 export default function ConversationsPage() {
   const [conversations, setConversations] = useState<Conversation[]>([]);
   const [filteredConversations, setFilteredConversations] = useState<Conversation[]>([]);
   const [searchQuery, setSearchQuery] = useState('');
   const [channelFilter, setChannelFilter] = useState<'ALL' | 'VOICE' | 'WHATSAPP'>('ALL');
   const [selectedId, setSelectedId] = useState<string | null>(null);
-  const [handoffError, setHandoffError] = useState<string | null>(null);
+  // What went wrong with the open thread (loading, replying, taking over) and with the list.
+  const [threadError, setThreadError] = useState<string | null>(null);
+  const [listError, setListError] = useState<string | null>(null);
   const [messages, setMessages] = useState<Message[]>([]);
   const [newMessage, setNewMessage] = useState('');
   const [loading, setLoading] = useState(true);
@@ -70,12 +78,20 @@ export default function ConversationsPage() {
     }
   }, [searchQuery, channelFilter, conversations]);
 
+  // The open thread, for an answer that arrives after the officer has moved on.
+  const selectedIdRef = useRef<string | null>(null);
+
   useEffect(() => {
+    selectedIdRef.current = selectedId;
+    // Nothing of one citizen's thread, or of a reply meant for them, may
+    // remain under the next citizen's name.
+    setMessages([]);
+    setNewMessage('');
+    setFlow(null);
+    setThreadError(null);
     if (selectedId) {
       fetchMessages(selectedId);
       fetchFlow(selectedId);
-    } else {
-      setFlow(null);
     }
   }, [selectedId]);
 
@@ -86,7 +102,7 @@ export default function ConversationsPage() {
   const fetchConversations = async () => {
     try {
       const token = localStorage.getItem('ace_token');
-      const res = await apiFetch(`${API_URL}/api/whatsapp/conversations`, {
+      const res = await apiFetch(`${API_URL}/api/conversations`, {
         headers: { Authorization: `Bearer ${token}` }
       });
       if (res.ok) {
@@ -100,19 +116,19 @@ export default function ConversationsPage() {
           // contact at all, and a dash says that honestly.
           contactName: c.contactName || c.contact?.fullName || '—',
           contactPhone: c.contactPhone || c.contact?.phoneNumber || '',
-          // Derived from the thread the list already carries. There is no
-          // `lastMessagePreview` field on the payload, so every row in the
-          // inbox said "New conversation" — including threads with fifty
-          // messages in them, which made the list impossible to scan.
+          // The list carries only each thread's last message.
           lastMessagePreview:
-            c.lastMessagePreview || c.messages?.[c.messages.length - 1]?.content || '',
+            c.lastMessagePreview || c.messages?.[0]?.content || '',
           updatedAt: c.lastMessageAt || c.updatedAt,
         }));
         setConversations(mapped);
+        setListError(null);
+      } else {
+        setListError(await reasonFrom(res, `Could not load the conversations (HTTP ${res.status}).`));
       }
     } catch (err) {
       console.error('Failed to fetch conversations', err);
-      setConversations([]);
+      setListError('Could not reach the server to load the conversations.');
     } finally {
       setLoading(false);
     }
@@ -124,13 +140,14 @@ export default function ConversationsPage() {
       const res = await apiFetch(`${API_URL}/api/conversations/${id}/messages`, {
         headers: { Authorization: `Bearer ${token}` }
       });
-      if (res.ok) {
-        const data = await res.json();
-        setMessages(toArray(data));
-      }
+      const data = res.ok ? await res.json() : null;
+      const problem = res.ok ? null : await reasonFrom(res, `Could not load this conversation (HTTP ${res.status}).`);
+      if (selectedIdRef.current !== id) return;
+      if (problem) setThreadError(problem);
+      else setMessages(toArray(data));
     } catch (err) {
       console.error('Failed to fetch messages', err);
-      setMessages([]);
+      if (selectedIdRef.current === id) setThreadError('Could not reach the server to load this conversation.');
     }
   };
 
@@ -148,9 +165,10 @@ export default function ConversationsPage() {
       const res = await apiFetch(`${API_URL}/api/conversations/${id}/flow`, {
         headers: { Authorization: `Bearer ${token}` }
       });
-      setFlow(res.ok ? await res.json() : null);
+      const found = res.ok ? await res.json() : null;
+      if (selectedIdRef.current === id) setFlow(found);
     } catch {
-      setFlow(null);
+      /* the panel was cleared when this thread was opened */
     }
   };
 
@@ -159,7 +177,9 @@ export default function ConversationsPage() {
     if (!newMessage.trim() || !selectedId) return;
 
     const content = newMessage.trim();
+    const threadId = selectedId;
     setNewMessage('');
+    setThreadError(null);
     
     // Optimistic UI update
     const tempMsg: Message = {
@@ -170,9 +190,17 @@ export default function ConversationsPage() {
     };
     setMessages(prev => [...prev, tempMsg]);
 
+    // A reply that did not go: take it off the thread, give the words back, say why.
+    const notSent = (why: string) => {
+      if (selectedIdRef.current !== threadId) return;
+      setMessages(prev => prev.filter(m => m.id !== tempMsg.id));
+      setNewMessage(content);
+      setThreadError(why);
+    };
+
     try {
       const token = localStorage.getItem('ace_token');
-      const res = await apiFetch(`${API_URL}/api/conversations/${selectedId}/messages`, {
+      const res = await apiFetch(`${API_URL}/api/conversations/${threadId}/messages`, {
         method: 'POST',
         headers: { 
           'Content-Type': 'application/json',
@@ -180,20 +208,16 @@ export default function ConversationsPage() {
         },
         body: JSON.stringify({ content })
       });
-      if (!res.ok) {
-        setMessages(prev => prev.filter(m => m.id !== tempMsg.id));
-        setNewMessage(content);
-      }
+      if (!res.ok) notSent(await reasonFrom(res, 'The reply was not sent.'));
     } catch (err) {
       console.error('Failed to send message', err);
-      setMessages(prev => prev.filter(m => m.id !== tempMsg.id));
-      setNewMessage(content);
+      notSent('Could not reach the server, so the reply may not have been sent.');
     }
   };
 
   const handleSetHandoff = async (handoff: boolean) => {
     if (!selectedId) return;
-    setHandoffError(null);
+    setThreadError(null);
     try {
       const token = localStorage.getItem('ace_token');
       const res = await apiFetch(`${API_URL}/api/conversations/${selectedId}/handoff`, {
@@ -205,16 +229,14 @@ export default function ConversationsPage() {
         body: JSON.stringify({ handoff })
       });
       if (!res.ok) {
-        const body = await res.json().catch(() => null);
         throw new Error(
-          (Array.isArray(body?.message) ? body.message.join(' ') : body?.message) ||
-          (handoff ? 'Could not take over this conversation.' : 'Could not return this conversation to the AI.')
+          await reasonFrom(res, handoff ? 'Could not take over this conversation.' : 'Could not return this conversation to the AI.')
         );
       }
       setConversations(prev => prev.map(c => c.id === selectedId ? { ...c, isHumanHandoffActive: handoff } : c));
     } catch (err: any) {
       console.error('Failed to toggle handoff', err);
-      setHandoffError(err?.message || 'Could not update conversation handoff status.');
+      setThreadError(err?.message || 'Could not update conversation handoff status.');
     }
   };
 
@@ -225,6 +247,20 @@ export default function ConversationsPage() {
       <div className="flex h-full items-center justify-center">
         <div className="w-8 h-8 rounded-full border-2 border-blue-500 border-t-transparent animate-spin" />
       </div>
+    );
+  }
+
+  if (listError) {
+    return (
+      <>
+      <h1 className="sr-only">Live Conversations</h1>
+      <SharedEmptyState
+        icon={AlertTriangle}
+        title="Could not load the conversations"
+        description={listError}
+        actions={[{ label: 'Try again', primary: true, onClick: () => { setLoading(true); fetchConversations(); } }]}
+      />
+      </>
     );
   }
 
@@ -392,11 +428,11 @@ export default function ConversationsPage() {
               </div>
             )}
 
-            {handoffError && (
+            {threadError && (
               <div className="bg-red-50 dark:bg-red-500/10 border-b border-red-200 dark:border-red-500/20 px-6 py-2 flex items-center justify-between flex-shrink-0 gap-3">
-                <span className="text-xs text-red-700 dark:text-red-300">{handoffError}</span>
+                <span className="text-xs text-red-700 dark:text-red-300">{threadError}</span>
                 <button
-                  onClick={() => setHandoffError(null)}
+                  onClick={() => setThreadError(null)}
                   aria-label="Dismiss"
                   className="text-xs font-bold text-red-700 dark:text-red-300 hover:underline shrink-0"
                 >

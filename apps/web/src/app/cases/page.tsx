@@ -13,7 +13,7 @@
  *    not move the State's case.
  */
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { api } from '@/lib/api';
 import { RoleNotice } from '@/components/RoleNotice';
 import { CallRecordingPlayer } from '@/components/CallRecordingPlayer';
@@ -77,13 +77,17 @@ export default function CasesPage() {
     }
   }
 
+  // The case on screen now: an answer about one case must not reopen it over another.
+  const selectedId = useRef<string | null>(null);
+  useEffect(() => { selectedId.current = selected?.id ?? null; }, [selected?.id]);
+
   async function act(fn: () => Promise<unknown>) {
     if (!selected) return;
     setBusy(true);
     setError(null);
     try {
       await fn();
-      await Promise.all([open(selected.id), load()]);
+      await Promise.all([selectedId.current === selected.id ? open(selected.id) : null, load()]);
     } catch (e: any) {
       setError(String(e?.message ?? e));
     } finally {
@@ -192,7 +196,7 @@ export default function CasesPage() {
           {!selected ? (
             <div className={`${card} p-6 text-xs text-slate-500 flex items-center gap-2`}><ClipboardList className="w-4 h-4" /> Choose a case to work it.</div>
           ) : (
-            <CaseDetail c={selected} members={members} busy={busy} isLiaison={isLiaison} liaisonMda={me.mdaName ?? null} act={act} />
+            <CaseDetail key={selected.id} c={selected} members={members} busy={busy} isLiaison={isLiaison} liaisonMda={me.mdaName ?? null} act={act} />
           )}
         </section>
       </div>

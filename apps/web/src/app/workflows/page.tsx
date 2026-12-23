@@ -250,6 +250,9 @@ export default function WorkflowsPage() {
     }
   };
 
+  /** Opening another workflow replaces the editor, so unsaved edits are asked about first. */
+  const mayLeaveEdits = () => !dirty || confirm('Your changes to this workflow are not saved. Leave without saving them?');
+
   const refreshRuns = async (id: string) => {
     try {
       const res = await apiFetch(`${API_URL}/api/workflows/${id}/runs?limit=25`, { headers: getHeaders() });
@@ -607,7 +610,7 @@ export default function WorkflowsPage() {
           </p>
         </div>
         <button
-          onClick={() => setShowNewModal(true)}
+          onClick={() => { if (mayLeaveEdits()) setShowNewModal(true); }}
           className="whitespace-nowrap flex items-center gap-2 px-4 py-2.5 rounded-xl text-white font-semibold transition-all text-sm shadow-md"
           style={{ background: 'linear-gradient(135deg, #3b6102, #4d7d02)' }}
         >
@@ -654,7 +657,7 @@ export default function WorkflowsPage() {
             workflows.map((wf) => (
               <div
                 key={wf.id}
-                onClick={() => openWorkflow(wf.id)}
+                onClick={() => { if (wf.id !== activeWorkflow?.id && mayLeaveEdits()) openWorkflow(wf.id); }}
                 className={`p-4 rounded-2xl border transition-all cursor-pointer space-y-2 ${
                   activeWorkflow?.id === wf.id
                     ? 'bg-blue-50 dark:bg-blue-500/10 border-blue-500/40 shadow-lg'
@@ -974,7 +977,7 @@ export default function WorkflowsPage() {
                 ends.
               </p>
               <button
-                onClick={() => setShowNewModal(true)}
+                onClick={() => { if (mayLeaveEdits()) setShowNewModal(true); }}
                 className="px-4 py-2 rounded-xl bg-brand-600 hover:bg-brand-700 text-white font-semibold text-xs shadow-lg shadow-brand-600/20"
               >
                 Create Workflow

@@ -224,10 +224,21 @@ export default function BroadcastsPage() {
 
       if (res.ok) {
         const data = await res.json();
-        setStatusNotice({
-          type: 'success',
-          text: `Broadcast "${data.name}" dispatched successfully to ${data.sentCount} recipients!`,
-        });
+        // The request succeeding is not the messages arriving: each recipient is
+        // tried in turn and the answer counts them.
+        const sent = data.sentCount ?? 0;
+        const failed = data.failedCount ?? 0;
+        const why = data.errors?.[0] ? ` WhatsApp said: ${data.errors[0]}` : '';
+        setStatusNotice(
+          sent > 0 && failed === 0
+            ? { type: 'success', text: `Broadcast "${data.name}" sent to ${sent} ${sent === 1 ? 'recipient' : 'recipients'}.` }
+            : {
+                type: 'error',
+                text: sent === 0
+                  ? `Broadcast "${data.name}" was not delivered to anyone (${failed} failed).${why}`
+                  : `Broadcast "${data.name}" was sent to ${sent} of ${sent + failed}; ${failed} failed.${why}`,
+              }
+        );
         setShowBroadcastModal(false);
         setCampaignName('');
         setRecipientsText('');

@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { API_URL, apiFetch } from '@/lib/api';
 import { CallRecordingPlayer } from '@/components/CallRecordingPlayer';
 import { RoleNotice } from '@/components/RoleNotice';
@@ -69,6 +69,16 @@ const minutes = (s: number) => `${Math.floor(s / 60)}:${String(s % 60).padStart(
 
 /** What a person said; the line's own guess is not a choice anyone made. */
 const checkedGender = (c: Caller | null) => (c?.gender && c.genderSource !== 'voice' ? c.gender : '');
+/** The boxes as this call's record fills them. */
+const transcriptOf = (d: CallDetail) => d.transcriptCorrected ?? d.transcript ?? '';
+const callerOf = (d: CallDetail) => ({
+  fullName: d.caller?.fullName ?? '',
+  community: d.caller?.community ?? '',
+  ward: d.caller?.ward ?? '',
+  lga: d.caller?.lga ?? '',
+  callbackNumber: d.caller?.callbackNumber ?? '',
+  gender: checkedGender(d.caller) as string,
+});
 const ADDRESS: Record<string, string> = { male: 'Sir', female: 'Ma' };
 
 async function call(path: string, init: RequestInit = {}) {
@@ -133,16 +143,24 @@ export default function CallReviewPage() {
 
   const show = (d: CallDetail) => {
     setSelected(d);
-    setTranscript(d.transcriptCorrected ?? d.transcript ?? '');
-    setCaller({
-      fullName: d.caller?.fullName ?? '',
-      community: d.caller?.community ?? '',
-      ward: d.caller?.ward ?? '',
-      lga: d.caller?.lga ?? '',
-      callbackNumber: d.caller?.callbackNumber ?? '',
-      gender: checkedGender(d.caller),
-    });
+    setTranscript(transcriptOf(d));
+    setCaller(callerOf(d));
   };
+
+  /**
+   * After a save: refresh what was saved, and keep what is typed but not yet
+   * saved in the other part. Resetting both threw away an officer's transcript
+   * correction when they saved the caller's name, under a "saved" notice.
+   */
+  const showSaved = (d: CallDetail, before: CallDetail, saved: 'caller' | 'transcript' | 'review') => {
+    setSelected(d);
+    setTranscript((typed) => (saved !== 'transcript' && typed !== transcriptOf(before) ? typed : transcriptOf(d)));
+    setCaller((typed) => (saved !== 'caller' && JSON.stringify(typed) !== JSON.stringify(callerOf(before)) ? typed : callerOf(d)));
+  };
+
+  // The call on screen now, for a save that answers after another was opened.
+  const selectedId = useRef<string | null>(null);
+  useEffect(() => { selectedId.current = selected?.id ?? null; }, [selected?.id]);
 
   const open = async (id: string) => {
     setNotice(null);
@@ -153,13 +171,13 @@ export default function CallReviewPage() {
     }
   };
 
-  const act = async (label: string, path: string, method: string, body: object) => {
+  const act = async (saved: 'caller' | 'transcript' | 'review', label: string, path: string, method: string, body: object) => {
     if (!selected) return;
     setBusy(label);
     setNotice(null);
     try {
       const d = await call(path, { method, body: JSON.stringify(body) });
-      show(d);
+      if (selectedId.current === selected.id) showSaved(d, selected, saved);
       setNotice({ ok: true, text: `${label}: saved.` });
       load(page);
     } catch (e: any) {
@@ -267,7 +285,7 @@ export default function CallReviewPage() {
                     <span className="text-sm text-amber-700 dark:text-amber-400">Not reviewed yet</span>
                   )}
                 </div>
-                <CallRecordingPlayer callId={selected.id} playable={selected.recordingPlayable} />
+                <CallRecordingPlayer key={selected.id} callId={selected.id} playable={selected.recordingPlayable} />
                 {selected.summary && <p className="text-sm text-slate-700 dark:text-slate-300">{selected.summary}</p>}
               </section>
 
@@ -311,7 +329,7 @@ export default function CallReviewPage() {
                     {editable && (
                       <button
                         disabled={!!busy || !Object.keys(changedCaller()).length}
-                        onClick={() => act('Caller details', `/api/call-review/calls/${selected.id}/caller`, 'PATCH', changedCaller())}
+                        onClick={() => act('caller', 'Caller details', `/api/call-review/calls/${selected.id}/caller`, 'PATCH', changedCaller())}
                         className="inline-flex items-center gap-2 rounded-lg bg-emerald-600 text-white px-4 py-2 text-sm disabled:opacity-50"
                       >
                         <Save className="w-4 h-4" /> {selected.caller.nameNeedsCheck ? 'Save and confirm the name' : 'Save caller details'}
@@ -331,7 +349,7 @@ export default function CallReviewPage() {
                   <div className="flex gap-2 flex-wrap">
                     <button
                       disabled={!!busy || transcript === (selected.transcriptCorrected ?? selected.transcript ?? '')}
-                      onClick={() => act('Transcript', `/api/call-review/calls/${selected.id}/transcript`, 'PATCH', { transcript })}
+                      onClick={() => act('transcript', 'Transcript', `/api/call-review/calls/${selected.id}/transcript`, 'PATCH', { transcript })}
                       className="inline-flex items-center gap-2 rounded-lg bg-emerald-600 text-white px-4 py-2 text-sm disabled:opacity-50"
                     >
                       <Save className="w-4 h-4" /> Save corrected transcript
@@ -339,7 +357,7 @@ export default function CallReviewPage() {
                     {selected.transcriptCorrected && (
                       <button
                         disabled={!!busy}
-                        onClick={() => act('Transcript', `/api/call-review/calls/${selected.id}/transcript`, 'PATCH', { transcript: '' })}
+                        onClick={() => act('transcript', 'Transcript', `/api/call-review/calls/${selected.id}/transcript`, 'PATCH', { transcript: '' })}
                         className="inline-flex items-center gap-2 rounded-lg border px-4 py-2 text-sm"
                       >
                         <RotateCcw className="w-4 h-4" /> Go back to the original
@@ -358,7 +376,7 @@ export default function CallReviewPage() {
               {editable && (
                 <button
                   disabled={!!busy}
-                  onClick={() => act(selected.reviewedAt ? 'Review reopened' : 'Review', `/api/call-review/calls/${selected.id}/reviewed`, 'POST', { reviewed: !selected.reviewedAt })}
+                  onClick={() => act('review', selected.reviewedAt ? 'Review reopened' : 'Review', `/api/call-review/calls/${selected.id}/reviewed`, 'POST', { reviewed: !selected.reviewedAt })}
                   className={`inline-flex items-center gap-2 rounded-lg px-4 py-2 text-sm ${selected.reviewedAt ? 'border' : 'bg-slate-900 text-white dark:bg-white dark:text-slate-900'}`}
                 >
                   <ClipboardCheck className="w-4 h-4" /> {selected.reviewedAt ? 'Reopen review' : 'Mark as reviewed'}

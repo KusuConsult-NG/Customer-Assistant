@@ -1,6 +1,7 @@
 "use client";
 
-import React, { useEffect, useState, useCallback } from 'react';
+import React, { useEffect, useRef, useState, useCallback } from 'react';
+import { DealStage, LeadStatus, TicketStatus } from '@ace/shared-types';
 import { api, API_URL, apiFetch } from '@/lib/api';
 import SelfieRequestPanel from '@/components/SelfieRequestPanel';
 import SharedEmptyState from '@/components/ui/EmptyState';
@@ -18,9 +19,37 @@ import {
 type Tab = 'enrollees' | 'contacts' | 'leads' | 'deals' | 'tickets';
 type ViewMode = 'table' | 'kanban';
 
-const DEAL_STAGES = ['LEAD', 'PROSPECT', 'PROPOSAL', 'NEGOTIATION', 'CLOSED_WON', 'CLOSED_LOST'];
-const LEAD_STATUSES = ['NEW', 'CONTACTED', 'QUALIFIED', 'CONVERTED', 'LOST'];
-const TICKET_STATUSES = ['OPEN', 'IN_PROGRESS', 'RESOLVED', 'CLOSED'];
+// The database's own values. A copy typed here had drifted: it offered stages the
+// API refuses and left out ones it stores.
+const DEAL_STAGES: string[] = Object.values(DealStage);
+const LEAD_STATUSES: string[] = Object.values(LeadStatus);
+const TICKET_STATUSES: string[] = Object.values(TicketStatus);
+
+/** One page of leads, deals or tickets, and how many there are in all. */
+interface ListPage { rows: any[]; total: number; totalPages: number; page: number; error: string | null }
+const EMPTY_PAGE: ListPage = { rows: [], total: 0, totalPages: 1, page: 1, error: null };
+type PagedList = 'leads' | 'deals' | 'tickets';
+
+/** The server's own reason, or a plain one. */
+async function reasonFrom(res: Response, fallback: string): Promise<string> {
+  const body = await res.json().catch(() => null);
+  return (Array.isArray(body?.message) ? body.message.join(' ') : body?.message) || fallback;
+}
+
+async function loadPage(list: PagedList, page: number): Promise<ListPage> {
+  try {
+    const res = await apiFetch(`${API_URL}/api/crm/${list}?page=${page}`);
+    if (!res.ok) return { ...EMPTY_PAGE, page, error: await reasonFrom(res, `The server answered ${res.status}.`) };
+    const body = await res.json();
+    const rows = Array.isArray(body) ? body : body?.data ?? [];
+    const totalPages = body?.totalPages ?? 1;
+    // Deleting the last record of the last page leaves it empty: show the one before.
+    if (rows.length === 0 && page > totalPages) return loadPage(list, totalPages);
+    return { rows, total: body?.total ?? rows.length, totalPages, page, error: null };
+  } catch {
+    return { ...EMPTY_PAGE, page, error: 'Could not reach the server.' };
+  }
+}
 
 function Badge({ text, color }: { text: string; color: string }) {
   return (
@@ -36,13 +65,13 @@ function statusColor(status: string) {
     CONTACTED: 'bg-amber-50 dark:bg-amber-500/15 text-amber-700 dark:text-amber-400 border-amber-200 dark:border-amber-500/20',
     QUALIFIED: 'bg-purple-50 dark:bg-purple-500/15 text-purple-700 dark:text-purple-400 border-purple-200 dark:border-purple-500/20',
     CONVERTED: 'bg-emerald-50 dark:bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 border-emerald-200 dark:border-emerald-500/20',
-    LOST: 'bg-red-50 dark:bg-red-500/15 text-red-700 dark:text-red-400 border-red-200 dark:border-red-500/20',
+    UNQUALIFIED: 'bg-red-50 dark:bg-red-500/15 text-red-700 dark:text-red-400 border-red-200 dark:border-red-500/20',
     OPEN: 'bg-blue-50 dark:bg-blue-500/15 text-blue-700 dark:text-blue-400 border-blue-200 dark:border-blue-500/20',
     IN_PROGRESS: 'bg-amber-50 dark:bg-amber-500/15 text-amber-700 dark:text-amber-400 border-amber-200 dark:border-amber-500/20',
+    PENDING_CUSTOMER: 'bg-purple-50 dark:bg-purple-500/15 text-purple-700 dark:text-purple-400 border-purple-200 dark:border-purple-500/20',
     RESOLVED: 'bg-emerald-50 dark:bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 border-emerald-200 dark:border-emerald-500/20',
     CLOSED: 'bg-slate-100 dark:bg-slate-800/40 text-slate-700 dark:text-slate-400 border-slate-200 dark:border-slate-700',
-    LEAD: 'bg-blue-50 dark:bg-blue-500/15 text-blue-700 dark:text-blue-400 border-blue-200 dark:border-blue-500/20',
-    PROSPECT: 'bg-indigo-50 dark:bg-indigo-500/15 text-indigo-700 dark:text-indigo-400 border-indigo-200 dark:border-indigo-500/20',
+    DISCOVERY: 'bg-indigo-50 dark:bg-indigo-500/15 text-indigo-700 dark:text-indigo-400 border-indigo-200 dark:border-indigo-500/20',
     PROPOSAL: 'bg-purple-50 dark:bg-purple-500/15 text-purple-700 dark:text-purple-400 border-purple-200 dark:border-purple-500/20',
     NEGOTIATION: 'bg-amber-50 dark:bg-amber-500/15 text-amber-700 dark:text-amber-400 border-amber-200 dark:border-amber-500/20',
     CLOSED_WON: 'bg-emerald-50 dark:bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 border-emerald-200 dark:border-emerald-500/20',
@@ -55,16 +84,19 @@ export default function CrmPage() {
   const toast = useToast();
   const [tab, setTab] = useState<Tab>('enrollees');
   const [viewMode, setViewMode] = useState<ViewMode>('table');
-  const [contacts, setContacts] = useState<any[]>([]);
-  const [leads, setLeads] = useState<any[]>([]);
-  const [deals, setDeals] = useState<any[]>([]);
-  const [tickets, setTickets] = useState<any[]>([]);
+  const [contactTotal, setContactTotal] = useState<number | null>(null);
+  const [registrations, setRegistrations] = useState<{ found: number; all: boolean }>({ found: 0, all: true });
+  const [lists, setLists] = useState<Record<PagedList, ListPage>>({ leads: EMPTY_PAGE, deals: EMPTY_PAGE, tickets: EMPTY_PAGE });
+  // The contact and registration tables load their own rows; this tells them to load again.
+  const [refreshKey, setRefreshKey] = useState(0);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
 
   // Modals & Drawers
   const [modalType, setModalType] = useState<'contact' | 'lead' | 'deal' | 'ticket' | null>(null);
   const [selectedContact, setSelectedContact] = useState<any | null>(null);
+  // The citizen on file a new ticket is for, when it was opened from their profile.
+  const [ticketContact, setTicketContact] = useState<any | null>(null);
   const [quoteData, setQuoteData] = useState<any | null>(null);
   const [cardHtml, setCardHtml] = useState<string | null>(null);
 
@@ -212,38 +244,40 @@ export default function CrmPage() {
   const token = typeof window !== 'undefined' ? localStorage.getItem('ace_token') : '';
   const headers = { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` };
 
-  const fetchAll = useCallback(async () => {
-    setLoading(true);
-    try {
-      const [c, l, d, t] = await Promise.allSettled([
-        api.crm.getContacts(),
-        api.crm.getLeads(),
-        apiFetch(`${API_URL}/api/crm/deals`, { headers }).then(r => r.ok ? r.json() : []),
-        apiFetch(`${API_URL}/api/crm/tickets`, { headers }).then(r => r.ok ? r.json() : []),
-      ]);
-      const toArray = (val: any) => {
-        if (!val) return [];
-        if (Array.isArray(val)) return val;
-        if (Array.isArray(val.contacts)) return val.contacts;
-        if (Array.isArray(val.leads)) return val.leads;
-        if (Array.isArray(val.deals)) return val.deals;
-        if (Array.isArray(val.tickets)) return val.tickets;
-        if (Array.isArray(val.data)) return val.data;
-        return [];
-      };
+  const pagesRef = useRef(lists);
+  useEffect(() => { pagesRef.current = lists; }, [lists]);
 
-      setContacts(c.status === 'fulfilled' ? toArray(c.value) : []);
-      setLeads(l.status === 'fulfilled' ? toArray(l.value) : []);
-      setDeals(d.status === 'fulfilled' ? toArray(d.value) : []);
-      setTickets(t.status === 'fulfilled' ? toArray(t.value) : []);
-    } catch (err) {
-      console.error(err);
-    } finally {
-      setLoading(false);
-    }
+  const showPage = useCallback(async (list: PagedList, page: number) => {
+    const next = await loadPage(list, page);
+    setLists(prev => ({ ...prev, [list]: next }));
   }, []);
 
+  const fetchAll = useCallback(async () => {
+    setLoading(true);
+    setRefreshKey(k => k + 1);
+    const at = pagesRef.current;
+    await Promise.all([
+      // For the count on the tab; the table reads its own rows.
+      apiFetch(`${API_URL}/api/crm/contacts?limit=1`)
+        .then(r => (r.ok ? r.json() : null))
+        .then(b => setContactTotal(b ? b.total ?? null : null))
+        .catch(() => setContactTotal(null)),
+      showPage('leads', at.leads.page),
+      showPage('deals', at.deals.page),
+      showPage('tickets', at.tickets.page),
+    ]);
+    setLoading(false);
+  }, [showPage]);
+
   useEffect(() => { fetchAll(); }, [fetchAll]);
+
+  /** After a record is added: say whose it is when the number was already on file. */
+  const handleAdded = (filedUnder?: any) => {
+    setModalType(null);
+    setTicketContact(null);
+    if (filedUnder) toast.success(`That number is already on file as ${filedUnder.fullName}, so the record was added to them.`);
+    fetchAll();
+  };
 
   const filtered = <T extends Record<string, any>>(items: T[]) => {
     const list = Array.isArray(items) ? items : [];
@@ -274,11 +308,11 @@ export default function CrmPage() {
   };
 
   const tabs = [
-    { id: 'enrollees' as Tab, label: 'Registration Desk', count: contacts.filter(c => (c.tags || []).includes('enrollment-pending') || (c.tags || []).includes('enrolled-active') || c.metadata?.planType).length, icon: <ShieldCheck className="w-4 h-4 text-emerald-500" /> },
-    { id: 'contacts' as Tab, label: 'All Contacts & Directory', count: contacts.length, icon: <Users className="w-4 h-4" /> },
-    { id: 'leads' as Tab, label: 'Prospects & Inquiries', count: leads.length, icon: <TrendingUp className="w-4 h-4" /> },
-    { id: 'deals' as Tab, label: 'Service Requests & Programmes', count: deals.length, icon: <Briefcase className="w-4 h-4" /> },
-    { id: 'tickets' as Tab, label: 'Citizen Cases & Tickets', count: tickets.length, icon: <TicketCheck className="w-4 h-4" /> },
+    { id: 'enrollees' as Tab, label: 'Registration Desk', count: `${registrations.found}${registrations.all ? '' : '+'}`, icon: <ShieldCheck className="w-4 h-4 text-emerald-500" /> },
+    { id: 'contacts' as Tab, label: 'All Contacts & Directory', count: contactTotal ?? '–', icon: <Users className="w-4 h-4" /> },
+    { id: 'leads' as Tab, label: 'Prospects & Inquiries', count: lists.leads.error ? '–' : lists.leads.total, icon: <TrendingUp className="w-4 h-4" /> },
+    { id: 'deals' as Tab, label: 'Service Requests & Programmes', count: lists.deals.error ? '–' : lists.deals.total, icon: <Briefcase className="w-4 h-4" /> },
+    { id: 'tickets' as Tab, label: 'Citizen Cases & Tickets', count: lists.tickets.error ? '–' : lists.tickets.total, icon: <TicketCheck className="w-4 h-4" /> },
   ];
 
   return (
@@ -376,7 +410,8 @@ export default function CrmPage() {
             onSelectContact={(c) => setSelectedContact(c)}
             onApprove={(id) => handleApproveEnrollee(id)}
             onViewCard={(id) => handleFetchDigitalCard(id)}
-            onRefresh={fetchAll}
+            refreshKey={refreshKey}
+            onCount={setRegistrations}
           />
         ) : tab === 'contacts' ? (
           <ContactsTable
@@ -384,10 +419,18 @@ export default function CrmPage() {
             onAdd={() => setModalType('contact')}
             onSelectContact={(c) => setSelectedContact(c)}
             onDelete={(id) => handleDeleteContact(id)}
+            refreshKey={refreshKey}
+          />
+        ) : lists[tab].error ? (
+          <SharedEmptyState
+            icon={AlertCircle}
+            title="Could not load this list"
+            description={lists[tab].error!}
+            actions={[{ label: 'Try again', primary: true, onClick: fetchAll }]}
           />
         ) : tab === 'leads' ? (
           <LeadsTable
-            data={filtered(leads)}
+            data={filtered(lists.leads.rows)}
             loading={loading}
             onAdd={() => setModalType('lead')}
             onRefresh={fetchAll}
@@ -395,27 +438,39 @@ export default function CrmPage() {
           />
         ) : tab === 'deals' ? (
           viewMode === 'kanban' ? (
-            <DealsKanban data={filtered(deals)} loading={loading} onAdd={() => setModalType('deal')} onRefresh={fetchAll} onDelete={(id) => handleDelete('deals', id)} onQuote={(id) => handleFetchQuotation(id)} />
+            <DealsKanban data={filtered(lists.deals.rows)} loading={loading} onAdd={() => setModalType('deal')} onRefresh={fetchAll} onDelete={(id) => handleDelete('deals', id)} onQuote={(id) => handleFetchQuotation(id)} />
           ) : (
-            <DealsTable data={filtered(deals)} loading={loading} onAdd={() => setModalType('deal')} onDelete={(id) => handleDelete('deals', id)} onQuote={(id) => handleFetchQuotation(id)} />
+            <DealsTable onePage={lists.deals.totalPages > 1} data={filtered(lists.deals.rows)} loading={loading} onAdd={() => setModalType('deal')} onDelete={(id) => handleDelete('deals', id)} onQuote={(id) => handleFetchQuotation(id)} />
           )
         ) : (
-          <TicketsTable data={filtered(tickets)} loading={loading} onAdd={() => setModalType('ticket')} onRefresh={fetchAll} onDelete={(id) => handleDelete('tickets', id)} />
+          <TicketsTable data={filtered(lists.tickets.rows)} loading={loading} onAdd={() => setModalType('ticket')} onRefresh={fetchAll} onDelete={(id) => handleDelete('tickets', id)} />
+        )}
+        {tab !== 'enrollees' && tab !== 'contacts' && lists[tab].totalPages > 1 && (
+          <div className="flex flex-wrap items-center justify-between gap-3 p-4 border-t border-slate-200 dark:border-slate-800">
+            <span className="text-sm text-slate-500 dark:text-slate-400">
+              {lists[tab].total} in all, newest first.{search && ' Search looks only at the page shown.'}
+            </span>
+            <div className="flex gap-2">
+              <button onClick={() => showPage(tab, lists[tab].page - 1)} disabled={lists[tab].page <= 1} className="px-3 py-1 rounded-lg bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 disabled:opacity-50 text-slate-800 dark:text-slate-200 text-sm font-semibold">Previous</button>
+              <span className="text-sm text-slate-600 dark:text-slate-400 flex items-center font-medium">Page {lists[tab].page} of {lists[tab].totalPages}</span>
+              <button onClick={() => showPage(tab, lists[tab].page + 1)} disabled={lists[tab].page >= lists[tab].totalPages} className="px-3 py-1 rounded-lg bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 disabled:opacity-50 text-slate-800 dark:text-slate-200 text-sm font-semibold">Next</button>
+            </div>
+          </div>
         )}
       </div>
 
       {/* Modals */}
       {modalType === 'contact' && (
-        <AddContactModal onClose={() => setModalType(null)} onAdded={() => { setModalType(null); fetchAll(); }} />
+        <AddContactModal onClose={() => setModalType(null)} onAdded={() => handleAdded()} />
       )}
       {modalType === 'lead' && (
-        <AddLeadModal onClose={() => setModalType(null)} onAdded={() => { setModalType(null); fetchAll(); }} />
+        <AddLeadModal onClose={() => setModalType(null)} onAdded={handleAdded} />
       )}
       {modalType === 'deal' && (
-        <AddDealModal onClose={() => setModalType(null)} onAdded={() => { setModalType(null); fetchAll(); }} />
+        <AddDealModal onClose={() => setModalType(null)} onAdded={handleAdded} />
       )}
       {modalType === 'ticket' && (
-        <AddTicketModal onClose={() => setModalType(null)} onAdded={() => { setModalType(null); fetchAll(); }} />
+        <AddTicketModal contact={ticketContact} onClose={() => { setModalType(null); setTicketContact(null); }} onAdded={handleAdded} />
       )}
 
       {/* Contact Details Drawer */}
@@ -423,7 +478,8 @@ export default function CrmPage() {
         <ContactDetailModal
           contact={selectedContact}
           onClose={() => setSelectedContact(null)}
-          onOpenTicket={() => { setSelectedContact(null); setModalType('ticket'); }}
+          onErased={() => { setSelectedContact(null); fetchAll(); }}
+          onOpenTicket={() => { setTicketContact(selectedContact); setSelectedContact(null); setModalType('ticket'); }}
         />
       )}
       
@@ -434,20 +490,16 @@ export default function CrmPage() {
             <div className="rounded-2xl overflow-hidden border border-slate-700 bg-slate-950 p-2 shadow-2xl flex justify-center">
               <iframe
                 srcDoc={cardHtml}
+                // The card carries what a citizen typed. An empty sandbox shows it
+                // without running anything, away from this page's session.
+                sandbox=""
                 title="Digital Identity Card"
                 className="w-full h-[520px] rounded-xl border-0"
               />
             </div>
             <div className="flex justify-end gap-2 pt-2">
               <button
-                onClick={() => {
-                  const printWin = window.open('', '_blank');
-                  if (printWin) {
-                    printWin.document.write(cardHtml);
-                    printWin.document.close();
-                    printWin.print();
-                  }
-                }}
+                onClick={() => printCard(cardHtml)}
                 className="px-4 py-2 rounded-xl text-white font-bold text-xs shadow-md bg-brand-600 hover:bg-brand-700 transition-all"
               >
                 Print / Download Card
@@ -532,7 +584,7 @@ export default function CrmPage() {
 }
 
 // ─────────────────────────── Contacts Table ────────────────────────────
-function ContactsTable({ searchQuery, onAdd, onSelectContact, onDelete }: { searchQuery: string; onAdd: () => void; onSelectContact: (c: any) => void; onDelete: (id: string) => void }) {
+function ContactsTable({ searchQuery, refreshKey, onAdd, onSelectContact, onDelete }: { searchQuery: string; refreshKey: number; onAdd: () => void; onSelectContact: (c: any) => void; onDelete: (id: string) => void }) {
   const [data, setData] = useState<any[]>([]);
   const [page, setPage] = useState(1);
   const [total, setTotal] = useState(0);
@@ -541,17 +593,18 @@ function ContactsTable({ searchQuery, onAdd, onSelectContact, onDelete }: { sear
   // "no contacts yet" empty state first — telling a populated account it was empty.
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
     let active = true;
     const fetchContacts = async () => {
       setLoading(true);
       try {
-        const token = localStorage.getItem('ace_token');
         const url = searchQuery
           ? `${API_URL}/api/crm/contacts/search?q=${encodeURIComponent(searchQuery)}&page=${page}`
           : `${API_URL}/api/crm/contacts?page=${page}`;
-        const res = await fetch(url, { headers: { Authorization: `Bearer ${token}` } });
+        const res = await apiFetch(url);
+        if (!res.ok) throw new Error(await reasonFrom(res, `The server answered ${res.status}.`));
         const json = await res.json();
         if (active) {
           if (Array.isArray(json)) {
@@ -575,7 +628,7 @@ function ContactsTable({ searchQuery, onAdd, onSelectContact, onDelete }: { sear
     };
     const timer = setTimeout(fetchContacts, 300);
     return () => { active = false; clearTimeout(timer); };
-  }, [searchQuery, page]);
+  }, [searchQuery, page, refreshKey, attempt]);
 
   // A new query starts from the first page; otherwise searching from page 3 shows
   // "no results" for a term that matches plenty.
@@ -592,7 +645,7 @@ function ContactsTable({ searchQuery, onAdd, onSelectContact, onDelete }: { sear
           icon={Users}
           title="Could not load contacts"
           description={error}
-          actions={[{ label: 'Try again', primary: true, onClick: () => setPage((p) => p) }]}
+          actions={[{ label: 'Try again', primary: true, onClick: () => setAttempt((n) => n + 1) }]}
         />
       ) : data.length === 0 ? (
         searchQuery ? (
@@ -807,7 +860,7 @@ function LeadsTable({ data, loading, onAdd, onRefresh, onDelete }: { data: any[]
 }
 
 // ─────────────────────────── Deals Table ────────────────────────────
-function DealsTable({ data, loading, onAdd, onDelete, onQuote }: { data: any[]; loading: boolean; onAdd: () => void; onDelete: (id: string) => void; onQuote: (id: string) => void }) {
+function DealsTable({ onePage, data, loading, onAdd, onDelete, onQuote }: { /** More deals exist than are shown, so the sums are this page's. */ onePage: boolean; data: any[]; loading: boolean; onAdd: () => void; onDelete: (id: string) => void; onQuote: (id: string) => void }) {
   const safeData = Array.isArray(data) ? data : [];
   if (loading) return <div className="p-4"><TableSkeleton rows={5} columns={5} /></div>;
   if (safeData.length === 0) return (
@@ -827,15 +880,15 @@ function DealsTable({ data, loading, onAdd, onDelete, onQuote }: { data: any[]; 
       <div className="grid grid-cols-3 gap-4 p-5 border-b border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900/80">
         <div className="text-center">
           <p className="text-2xl font-extrabold text-slate-900 dark:text-white">₦{totalValue.toLocaleString()}</p>
-          <p className="text-xs text-slate-500 dark:text-slate-400">Pipeline Total Value</p>
+          <p className="text-xs text-slate-500 dark:text-slate-400">Pipeline Total Value{onePage && ' (this page)'}</p>
         </div>
         <div className="text-center">
           <p className="text-2xl font-extrabold text-emerald-700 dark:text-emerald-400">₦{wonValue.toLocaleString()}</p>
-          <p className="text-xs text-slate-500 dark:text-slate-400">Closed Won Revenue</p>
+          <p className="text-xs text-slate-500 dark:text-slate-400">Closed Won Revenue{onePage && ' (this page)'}</p>
         </div>
         <div className="text-center">
           <p className="text-2xl font-extrabold text-slate-900 dark:text-white">{safeData.length}</p>
-          <p className="text-xs text-slate-500 dark:text-slate-400">Active Deals</p>
+          <p className="text-xs text-slate-500 dark:text-slate-400">{onePage ? 'Deals on this page' : 'Active Deals'}</p>
         </div>
       </div>
       <div className="table-responsive"><table className="w-full text-sm text-left">
@@ -855,7 +908,7 @@ function DealsTable({ data, loading, onAdd, onDelete, onQuote }: { data: any[]; 
               <td className="px-5 py-4 font-semibold text-slate-800 dark:text-slate-200">{d.title || 'Untitled Deal'}</td>
               <td className="px-5 py-4 text-slate-600 dark:text-slate-400 text-xs">{d.contact?.fullName || '—'}</td>
               <td className="px-5 py-4 font-bold text-emerald-700 dark:text-emerald-400">₦{(d.amount || 0).toLocaleString()}</td>
-              <td className="px-5 py-4"><Badge text={d.stage || 'LEAD'} color={statusColor(d.stage)} /></td>
+              <td className="px-5 py-4"><Badge text={d.stage || '—'} color={statusColor(d.stage)} /></td>
               <td className="px-5 py-4 text-slate-500 dark:text-slate-400 text-xs">{d.createdAt ? new Date(d.createdAt).toLocaleDateString() : '—'}</td>
               <td className="px-5 py-4 text-right space-x-2">
                 <button onClick={() => onQuote(d.id)} className="px-2 py-1.5 rounded-lg bg-purple-50 dark:bg-purple-500/10 text-purple-700 dark:text-purple-400 hover:bg-purple-100 dark:bg-purple-500/20 text-xs font-semibold transition-all">Generate Quotation</button>
@@ -1033,6 +1086,54 @@ const NIGERIAN_STATES = [
   'Taraba', 'Yobe', 'Zamfara',
 ];
 
+/** POST, returning the record or throwing the server's own reason. */
+async function create(path: string, body: Record<string, unknown>): Promise<any> {
+  const res = await apiFetch(`${API_URL}/api/crm/${path}`, { method: 'POST', body: JSON.stringify(body) });
+  if (!res.ok) throw new Error(await reasonFrom(res, `The server refused it (HTTP ${res.status}).`));
+  return res.json();
+}
+
+/**
+ * The citizen a new record is for: created, or found when the number is already
+ * on file. A number belongs to one citizen, so the API refuses a second contact
+ * for it, which used to end the form there, and every retry after it.
+ */
+async function contactFor(fullName: string, phoneNumber: string, tag: string): Promise<{ contact: any; onFile: boolean }> {
+  const res = await apiFetch(`${API_URL}/api/crm/contacts`, { method: 'POST', body: JSON.stringify({ fullName, phoneNumber, tags: [tag] }) });
+  if (res.ok) return { contact: await res.json(), onFile: false };
+  const reason = await reasonFrom(res, 'The contact could not be created.');
+  if (res.status === 409) {
+    // Stored as +234…, typed as 080…: the last ten digits are the same in both.
+    const last10 = (n: string) => n.replace(/\D/g, '').slice(-10);
+    const found = await apiFetch(`${API_URL}/api/crm/contacts/search?q=${encodeURIComponent(last10(phoneNumber))}`);
+    const body = found.ok ? await found.json() : [];
+    const contact = (Array.isArray(body) ? body : body?.data ?? []).find((c: any) => last10(c.phoneNumber ?? '') === last10(phoneNumber));
+    if (contact) return { contact, onFile: true };
+  }
+  throw new Error(reason);
+}
+
+/**
+ * Print a card without letting it run anything.
+ *
+ * The frame must share this page's origin for this page to be able to print it,
+ * so scripts are what it is refused: there is no `allow-scripts`, and a script or
+ * an `onerror` in a citizen's own words does nothing.
+ */
+function printCard(html: string) {
+  const frame = document.createElement('iframe');
+  frame.setAttribute('sandbox', 'allow-same-origin allow-modals');
+  frame.setAttribute('aria-hidden', 'true');
+  frame.style.cssText = 'position:fixed;left:-10000px;top:0;width:800px;height:1000px;border:0';
+  frame.onload = () => {
+    frame.contentWindow?.addEventListener('afterprint', () => frame.remove());
+    frame.contentWindow?.focus();
+    frame.contentWindow?.print();
+  };
+  frame.srcdoc = html;
+  document.body.appendChild(frame);
+}
+
 function AddContactModal({ onClose, onAdded }: { onClose: () => void; onAdded: () => void }) {
   const [fullName, setFullName] = useState('');
   const [phoneNumber, setPhoneNumber] = useState('');
@@ -1090,7 +1191,7 @@ function AddContactModal({ onClose, onAdded }: { onClose: () => void; onAdded: (
   );
 }
 
-function AddLeadModal({ onClose, onAdded }: { onClose: () => void; onAdded: () => void }) {
+function AddLeadModal({ onClose, onAdded }: { onClose: () => void; onAdded: (filedUnder?: any) => void }) {
   const [fullName, setFullName] = useState('');
   const [phoneNumber, setPhoneNumber] = useState('');
   const [notes, setNotes] = useState('');
@@ -1102,21 +1203,9 @@ function AddLeadModal({ onClose, onAdded }: { onClose: () => void; onAdded: () =
     setLoading(true);
     setError('');
     try {
-      const token = localStorage.getItem('ace_token');
-      const contactRes = await apiFetch(`${API_URL}/api/crm/contacts`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-        body: JSON.stringify({ fullName, phoneNumber, tags: ['lead'] }),
-      });
-      if (!contactRes.ok) throw new Error('Failed to create contact for lead');
-      const contact = await contactRes.json();
-      const leadRes = await apiFetch(`${API_URL}/api/crm/leads`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-        body: JSON.stringify({ contactId: contact.id, notes }),
-      });
-      if (!leadRes.ok) throw new Error('Failed to create lead');
-      onAdded();
+      const { contact, onFile } = await contactFor(fullName, phoneNumber, 'lead');
+      await create('leads', { contactId: contact.id, notes });
+      onAdded(onFile ? contact : undefined);
     } catch (err: any) {
       setError(err.message || 'Failed to add lead');
     } finally {
@@ -1139,12 +1228,12 @@ function AddLeadModal({ onClose, onAdded }: { onClose: () => void; onAdded: () =
   );
 }
 
-function AddDealModal({ onClose, onAdded }: { onClose: () => void; onAdded: () => void }) {
+function AddDealModal({ onClose, onAdded }: { onClose: () => void; onAdded: (filedUnder?: any) => void }) {
   const [title, setTitle] = useState('');
   const [amount, setAmount] = useState('');
   const [contactFullName, setContactFullName] = useState('');
   const [contactPhone, setContactPhone] = useState('');
-  const [stage, setStage] = useState('LEAD');
+  const [stage, setStage] = useState<string>(DealStage.DISCOVERY);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
 
@@ -1153,21 +1242,9 @@ function AddDealModal({ onClose, onAdded }: { onClose: () => void; onAdded: () =
     setLoading(true);
     setError('');
     try {
-      const token = localStorage.getItem('ace_token');
-      const contactRes = await apiFetch(`${API_URL}/api/crm/contacts`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-        body: JSON.stringify({ fullName: contactFullName, phoneNumber: contactPhone, tags: ['deal'] }),
-      });
-      if (!contactRes.ok) throw new Error('Failed to create contact for deal');
-      const contact = await contactRes.json();
-      const res = await apiFetch(`${API_URL}/api/crm/deals`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-        body: JSON.stringify({ title, amount: parseFloat(amount) || 0, stage, contactId: contact.id }),
-      });
-      if (!res.ok) throw new Error('Failed to create deal');
-      onAdded();
+      const { contact, onFile } = await contactFor(contactFullName, contactPhone, 'deal');
+      await create('deals', { title, amount: parseFloat(amount) || 0, stage, contactId: contact.id });
+      onAdded(onFile ? contact : undefined);
     } catch (err: any) {
       setError(err.message || 'Failed');
     } finally {
@@ -1198,7 +1275,7 @@ function AddDealModal({ onClose, onAdded }: { onClose: () => void; onAdded: () =
   );
 }
 
-function AddTicketModal({ onClose, onAdded }: { onClose: () => void; onAdded: () => void }) {
+function AddTicketModal({ contact: onProfile, onClose, onAdded }: { /** Opened from this citizen's profile. */ contact?: any; onClose: () => void; onAdded: (filedUnder?: any) => void }) {
   const [subject, setSubject] = useState('');
   const [description, setDescription] = useState('');
   const [priority, setPriority] = useState('MEDIUM');
@@ -1212,21 +1289,9 @@ function AddTicketModal({ onClose, onAdded }: { onClose: () => void; onAdded: ()
     setLoading(true);
     setError('');
     try {
-      const token = localStorage.getItem('ace_token');
-      const contactRes = await apiFetch(`${API_URL}/api/crm/contacts`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-        body: JSON.stringify({ fullName: contactFullName, phoneNumber: contactPhone, tags: ['support'] }),
-      });
-      if (!contactRes.ok) throw new Error('Failed to create contact');
-      const contact = await contactRes.json();
-      const res = await apiFetch(`${API_URL}/api/crm/tickets`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-        body: JSON.stringify({ contactId: contact.id, subject, description, priority }),
-      });
-      if (!res.ok) throw new Error('Failed to create ticket');
-      onAdded();
+      const { contact, onFile } = onProfile ? { contact: onProfile, onFile: false } : await contactFor(contactFullName, contactPhone, 'support');
+      await create('tickets', { contactId: contact.id, subject, description, priority });
+      onAdded(onFile ? contact : undefined);
     } catch (err: any) {
       setError(err.message || 'Failed');
     } finally {
@@ -1238,10 +1303,16 @@ function AddTicketModal({ onClose, onAdded }: { onClose: () => void; onAdded: ()
     <ModalWrapper title="New Support Ticket" onClose={onClose}>
       {error && <div className="p-3 rounded-lg bg-red-50 dark:bg-red-500/10 text-red-700 dark:text-red-400 text-sm">{error}</div>}
       <form onSubmit={handleSubmit} className="space-y-4">
+        {onProfile ? (
+          <p className="text-sm text-slate-700 dark:text-slate-300">
+            For <strong>{onProfile.fullName}</strong>{onProfile.phoneNumber ? `, ${onProfile.phoneNumber}` : ''}
+          </p>
+        ) : (
         <div className="grid grid-cols-2 gap-3">
           <Field label="Customer Name"><input required type="text" value={contactFullName} onChange={e => setContactFullName(e.target.value)} className={inputCls} placeholder="Full name" /></Field>
           <Field label="Phone"><input required type="tel" value={contactPhone} onChange={e => setContactPhone(e.target.value)} className={inputCls} placeholder="+234..." /></Field>
         </div>
+        )}
         <Field label="Subject"><input required type="text" value={subject} onChange={e => setSubject(e.target.value)} className={inputCls} placeholder="Brief issue summary" /></Field>
         <Field label="Description">
           <textarea rows={3} value={description} onChange={e => setDescription(e.target.value)} className={inputCls} placeholder="Describe the issue in detail..." />
@@ -1410,7 +1481,7 @@ function DataRightsBar({ contact, onDone }: { contact: any; onDone: () => void }
   );
 }
 
-function ContactDetailModal({ contact, onClose, onOpenTicket }: { contact: any; onClose: () => void; onOpenTicket: () => void }) {
+function ContactDetailModal({ contact, onClose, onErased, onOpenTicket }: { contact: any; onClose: () => void; onErased: () => void; onOpenTicket: () => void }) {
   const [activeTab, setActiveTab] = useState<'overview' | 'history' | 'activity' | 'onboarding'>('overview');
 
   const [timeline, setTimeline] = useState<any[] | null>(null);
@@ -1420,8 +1491,11 @@ function ContactDetailModal({ contact, onClose, onOpenTicket }: { contact: any; 
 
   // Loaded when the tab is opened, not on mount: the drawer opens on every row
   // click and most of those are looking at the overview.
+  //
+  // `loadingHistory` is not a dependency: setting it re-ran this effect, whose
+  // cleanup then discarded the answer to the request it had just made.
   useEffect(() => {
-    if (activeTab !== 'history' || timeline !== null || loadingHistory) return;
+    if (activeTab !== 'history' || timeline !== null) return;
     let cancelled = false;
     (async () => {
       setLoadingHistory(true);
@@ -1448,7 +1522,7 @@ function ContactDetailModal({ contact, onClose, onOpenTicket }: { contact: any; 
       }
     })();
     return () => { cancelled = true; };
-  }, [activeTab, contact.id, timeline, loadingHistory]);
+  }, [activeTab, contact.id, timeline]);
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-end bg-slate-900/60 backdrop-blur-sm transition-opacity">
@@ -1467,7 +1541,7 @@ function ContactDetailModal({ contact, onClose, onOpenTicket }: { contact: any; 
           </button>
         </div>
 
-        <DataRightsBar contact={contact} onDone={onClose} />
+        <DataRightsBar contact={contact} onDone={onErased} />
 
         {/* Hero Card Banner */}
         <div className="p-6 bg-gradient-to-br from-indigo-500/10 via-purple-500/10 to-transparent border-b border-slate-200 dark:border-slate-800 space-y-4">
@@ -1677,49 +1751,74 @@ function EnrolleesDeskTable({
   onSelectContact,
   onApprove,
   onViewCard,
-  onRefresh,
+  refreshKey,
+  onCount,
 }: {
   searchQuery: string;
   onSelectContact: (c: any) => void;
   onApprove: (id: string) => void;
   onViewCard: (id: string) => void;
-  onRefresh: () => void;
+  refreshKey: number;
+  onCount: (count: { found: number; all: boolean }) => void;
 }) {
   const [data, setData] = useState<any[]>([]);
+  // How far through the citizen list this has read. Registrations are picked out
+  // of it here, because the API has no list of registrations alone.
+  const [read, setRead] = useState({ page: 0, citizens: 0, total: 0 });
   const [loading, setLoading] = useState(true);
+  const [loadingMore, setLoadingMore] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  const readPage = useCallback(async (page: number) => {
+    const res = await apiFetch(`${API_URL}/api/crm/contacts?limit=200&page=${page}`);
+    if (!res.ok) throw new Error(await reasonFrom(res, `The server answered ${res.status}.`));
+    const json = await res.json();
+    const citizens: any[] = Array.isArray(json) ? json : json.data || [];
+    const registered = citizens.filter((c: any) => {
+      const tags = c.tags || [];
+      const meta = c.metadata || {};
+      return (
+        tags.includes('enrollment-pending') ||
+        tags.includes('enrolled-active') ||
+        Boolean(meta.planType || meta.lga || meta.policyId)
+      );
+    });
+    return { registered, seen: citizens.length, total: json.total ?? citizens.length };
+  }, []);
 
   const loadEnrollees = useCallback(async () => {
     setLoading(true);
     try {
-      const token = localStorage.getItem('ace_token');
-      const res = await apiFetch(`${API_URL}/api/crm/contacts?limit=100`, {
-        headers: { Authorization: `Bearer ${token}` },
-      });
-      const json = await res.json();
-      const raw = Array.isArray(json) ? json : json.data || [];
-      // Filter contacts who are registered enrollees or pending enrollment
-      const enrolleesList = raw.filter((c: any) => {
-        const tags = c.tags || [];
-        const meta = c.metadata || {};
-        return (
-          tags.includes('enrollment-pending') ||
-          tags.includes('enrolled-active') ||
-          Boolean(meta.planType || meta.lga || meta.policyId)
-        );
-      });
-      setData(enrolleesList.length > 0 ? enrolleesList : raw);
+      const { registered, seen, total } = await readPage(1);
+      setData(registered);
+      setRead({ page: 1, citizens: seen, total });
       setError(null);
     } catch (e: any) {
       setError(e?.message || 'Could not load registrations');
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [readPage]);
+
+  const readOn = async () => {
+    setLoadingMore(true);
+    try {
+      const { registered, seen, total } = await readPage(read.page + 1);
+      setData(prev => [...prev, ...registered.filter(c => !prev.some(p => p.id === c.id))]);
+      setRead(prev => ({ page: prev.page + 1, citizens: seen ? prev.citizens + seen : total, total }));
+    } catch (e: any) {
+      setError(e?.message || 'Could not load registrations');
+    } finally {
+      setLoadingMore(false);
+    }
+  };
 
   useEffect(() => {
     loadEnrollees();
-  }, [loadEnrollees]);
+  }, [loadEnrollees, refreshKey]);
+
+  const more = read.citizens < read.total;
+  useEffect(() => { onCount({ found: data.length, all: !more }); }, [data.length, more, onCount]);
 
   const filteredEnrollees = data.filter((c) => {
     const q = (searchQuery || '').toLowerCase();
@@ -1748,7 +1847,7 @@ function EnrolleesDeskTable({
       ) : filteredEnrollees.length === 0 ? (
         <SharedEmptyState
           icon={ShieldCheck}
-          title="No registrations yet"
+          title={searchQuery && data.length > 0 ? `No registrations match "${searchQuery}"` : more ? 'No registrations among the newest citizens' : 'No registrations yet'}
           description="When citizens call or message to register, their profile, photo status and service details appear here for staff verification."
         />
       ) : (
@@ -1860,6 +1959,16 @@ function EnrolleesDeskTable({
               })}
             </tbody>
           </table>
+        </div>
+      )}
+      {!loading && !error && more && (
+        <div className="flex flex-wrap items-center justify-between gap-3 pt-4 mt-4 border-t border-slate-200 dark:border-slate-800">
+          <span className="text-sm text-slate-500 dark:text-slate-400">
+            Registrations found among the newest {read.citizens} of {read.total} citizens.
+          </span>
+          <button onClick={readOn} disabled={loadingMore} className="px-3 py-1.5 rounded-lg bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 disabled:opacity-50 text-slate-800 dark:text-slate-200 text-sm font-semibold">
+            {loadingMore ? 'Looking…' : 'Look further back'}
+          </button>
         </div>
       )}
     </div>
