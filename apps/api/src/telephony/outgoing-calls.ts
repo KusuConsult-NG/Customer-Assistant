@@ -162,15 +162,15 @@ class OutgoingCalls {
     if (!call || call.answeredAt) return;
     const network = networkFailure(reason, sip);
     const why = `asterisk: ${/^[A-Z]{1,20}$/.test(reason) ? reason : 'unknown'}${network ? ` (${network})` : ''}`;
-    await this.close(uuid, network ? 'FAILED' : statusFor(reason), why, network);
+    await this.close(uuid, network ? 'FAILED' : statusFor(reason), why, network, reason === 'NOAUDIO');
   }
 
-  private async close(uuid: string, status: 'NO_ANSWER' | 'BUSY' | 'FAILED', why: string, network: string | null = null): Promise<void> {
+  private async close(uuid: string, status: 'NO_ANSWER' | 'BUSY' | 'FAILED', why: string, network: string | null = null, pickedUp = false): Promise<void> {
     this.calls.delete(uuid);
     log.info('outgoing_call_not_answered', { callSid: `local-${uuid}`, status, why });
-    // The callback queue reads this row (settleFromCallLogs) and books the next attempt.
+    // The callback queue reads this row (settleFromCallLogs): one more try, or staff. A length says they picked up.
     await prisma.callLog
-      .updateMany({ where: { callSid: `local-${uuid}`, endedAt: null }, data: { status, endedAt: new Date(), networkFailure: network } })
+      .updateMany({ where: { callSid: `local-${uuid}`, endedAt: null }, data: { status, endedAt: new Date(), networkFailure: network, ...(pickedUp ? { durationSeconds: 1 } : {}) } })
       .catch((err) => log.error('outgoing_call_not_recorded', err instanceof Error ? err : new Error(String(err)), { callSid: `local-${uuid}` }));
   }
 
