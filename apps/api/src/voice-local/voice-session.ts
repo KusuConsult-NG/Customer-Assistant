@@ -14,6 +14,7 @@ import { callerGenderNote, VoiceGender, type CallerGender } from './voice-gender
 import { LANGUAGE_QUESTION, withoutWelcomeBack } from './call-setup';
 import { smartTurnMode, smartTurnQuietMs, smartTurnThreshold, type SmartTurnJudge } from './smart-turn';
 import { nameLooksWrong } from '../agent-tools/plateau-vocabulary';
+import { normalizePlace, resolvePlateauLocation } from '../agent-tools/plateau-locations';
 import { PLATEAU_LGAS } from '@ace/database';
 
 /**
@@ -678,6 +679,8 @@ export class VoiceSession {
   /** Smart Turn's last score for the turn being answered; null when it gave none. */
   private turnFinishedScore: number | null = null;
   private lookupLinePlayedThisTurn = false;
+  /** The caller turns whose place has been saved, or was asked for again (saveGivenPlace). */
+  private readonly placesSettled = new WeakSet<ChatMessage>();
   /**
    * A filler has played and no answer has been heard since. A reply that is restarted because the caller carried
    * on, or talked over the filler, is the same wait for the caller: 30 Nov 2026, one caller turn restarted three
@@ -2378,6 +2381,7 @@ export class VoiceSession {
         }
         await this.saveNamedLga(calls, told());
         await this.saveGivenName(told());
+        await this.saveGivenPlace(told());
         if (ran.searched) {
           searched = true;
           modelSearched = true;
@@ -2576,6 +2580,26 @@ export class VoiceSession {
     }
     if (ok) this.nameSaved = true;
     this.deps.log('voice_local_name_saved', { ok });
+  }
+
+  /**
+   * The caller said where they are calling from and the agent moved on without saving it (real-model check, 23 Dec
+   * 2026: 4 calls of 16, a returning caller who had moved). Saved here, once, as said. The earlier turns are looked at
+   * too: a reply the caller talked over never got this far. Not when the reply asks again: it was not caught.
+   */
+  private async saveGivenPlace(told: string): Promise<void> {
+    if (!told) return;
+    const at = lastPlaceGiven(this.messages);
+    if (!at || this.placesSettled.has(at.message)) return;
+    this.placesSettled.add(at.message);
+    if (at.saved || asksForPlace(told) || NOT_CAUGHT.test(told)) return;
+    let ok = false;
+    try {
+      ok = ((await this.deps.runTool('update-caller-profile', { community: at.place })) as any)?.ok !== false;
+    } catch {
+      /* logged below; staff see the words in the call review */
+    }
+    this.deps.log('voice_local_place_saved', { ok });
   }
 
   /**
@@ -4019,6 +4043,62 @@ export function nameGiven(said: string, agentBefore: string): string | null {
   const intro = `(?:${insensitive("(?:i am|i'm|this is|it is|it's)")}\\s+)?`;
   const answer = clean(new RegExp(`${NAME_LEAD}${intro}${NAME_THEN}`, 'u').exec(text));
   return answer && !nameLooksWrong(answer) ? answer : null;
+}
+
+/** "Where are you calling from?" and "Are you still calling from X?", as the line asks them (English, Hausa, Pidgin). */
+const ASKS_WHERE = /\b(?:where (?:are you|you dey) (?:now )?call(?:ing)?(?: me| us)? from|where you are calling from|daga (?:ina|wace)\b[^?]*\bkira)/i;
+const ASKS_STILL = /(?:\bare you still calling from|\byou still dey call from|\bhar yanzu daga) ([^?]+?)(?: ka?i?ke kira)?\?/i;
+const asksForPlace = (text: string) => ASKS_WHERE.test(text) || ASKS_STILL.test(text);
+const NOT_CAUGHT = /\b(?:did ?n[o']?t (?:quite )?(?:catch|hear|get)|say (?:it|that) again|ban ji|no hear)\b/i;
+const PLACE_LEAD = /^(?:(?:okay|ok|yes|yeah|no|nope|a'?a|well|sorry|please|alright|all right|hello|abeg|sir|ma)[,.!\s]+)+/i;
+const PLACE_FROM =
+  /^(?:(?:i am|i'm|we are|i|ina|na) )?(?:(?:now|currently|still|just|dey|have|don|am|kira|kiran?) )*(?:(?:call(?:ing)?|speaking|staying|living|based|moved|relocated|move) )?(?:from|in|at|to|daga)\s+/i;
+const PLACE_TAIL = /[,\s]+(?:please|now|sir|ma|thank you|thanks|nake kira|for now|at the moment)$/i;
+/** Words that make the answer something other than a place, or one that says nothing ("from home", "from Plateau"). */
+const NOT_A_PLACE =
+  /\b(?:what|why|who|how|when|which|not|don't|want|need|report|complain|know|ask|tell|can|could|would|name|again|here|there|same|good|morning|afternoon|evening|english|hausa|pidgin|hello|thank|thanks|nothing|sure|go|ahead)\b|^(?:no|nope|yes|yeah|okay|ok|well|sorry|please|alright|sir|ma|abeg|a'?a)$|^(?:(?:my|the) )?(?:home|house|office|phone|plateau(?: state)?|nigeria)$/i;
+/** Small words a place's name may hold beside its capitals ("Behind the Terminus Market"). */
+const PLACE_SMALL = /^(?:the|of|and|by|near|behind|opposite|village|town|area|market|ward|road|street|junction|local|government|state|lga|community)$/;
+
+/** Where the caller says they are calling from, in their own words, when the agent had just asked; null when it might be anything else. */
+export function placeGiven(said: string, agentBefore: string): string | null {
+  const asked = (agentBefore.match(/[^.!?]*\?/g) ?? []).pop() ?? '';
+  const before = ASKS_STILL.exec(asked)?.[1]?.trim();
+  if (!before && !ASKS_WHERE.test(asked)) return null;
+  const refused = /^\s*(?:no|nope|a'?a)\b/i.test(said);
+  for (const [i, sentence] of (said.replace(/’/g, "'").match(/[^.!?]+[.!?]*/g) ?? []).entries()) {
+    if (sentence.includes('?')) continue;
+    const plain = sentence.trim().replace(/[.!]+$/, '').replace(PLACE_LEAD, '').trim();
+    const stated = PLACE_FROM.test(plain);
+    // A bare name counts as the answer itself, or straight after a "no".
+    if (!stated && (before ? !refused || i > 1 : i > 1)) continue;
+    let place = plain.replace(PLACE_FROM, '').trim();
+    while (PLACE_TAIL.test(place)) place = place.replace(PLACE_TAIL, '');
+    const words = place.split(/[\s,]+/).filter(Boolean);
+    if (!words.length || words.length > 7 || NOT_A_PLACE.test(place)) continue;
+    if (before && normalizePlace(before) === normalizePlace(place)) continue;
+    const named = words.some((w) => /^\p{Lu}/u.test(w)) && words.every((w) => /^[\p{Lu}\d]/u.test(w) || PLACE_SMALL.test(w));
+    // Hausa recognition writes no capitals: then only a place on the State's list.
+    if (named || resolvePlateauLocation(place, null).kind === 'unique') return place;
+  }
+  return null;
+}
+
+/** The caller's latest turn that gave a place, and whether the model has saved one since. */
+function lastPlaceGiven(messages: ChatMessage[]): { message: ChatMessage; place: string; saved: boolean } | null {
+  let saved = false;
+  for (let i = messages.length - 1; i >= 0; i--) {
+    const m = messages[i];
+    if (m.role === 'assistant') {
+      saved ||= !!(m as any).tool_calls?.some((c: ToolCall) => c.function.name === 'update-caller-profile' && /"(?:community|ward|lga|homeAddress)"\s*:\s*"[^"]/.test(c.function.arguments || ''));
+      continue;
+    }
+    if (m.role !== 'user' || /^\[/.test(String(m.content ?? '').trim())) continue;
+    const upTo = messages.slice(0, i + 1);
+    const place = placeGiven(lastCallerWords(upTo), agentWordsBeforeCaller(upTo));
+    if (place) return { message: m, place, saved };
+  }
+  return null;
 }
 
 /** The details a save may carry when the model writes it as text. */

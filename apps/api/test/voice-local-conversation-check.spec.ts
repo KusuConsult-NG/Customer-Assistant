@@ -355,7 +355,7 @@ describe('conversation check: the checker itself', () => {
     expect(correction.check(await runScenario(org, persona, correction, goodTurns as any, { settleMs: 300 }))).toEqual([]);
   });
 
-  it('fails a model that reads the new place back, or never saves it (what the live line did)', async () => {
+  it('fails a model that reads the new place back, or asks for it again and never saves it', async () => {
     const readsBack = model((said) =>
       /^No\./.test(said)
         ? [{ type: 'text', delta: 'Where are you calling from?' }]
@@ -363,7 +363,11 @@ describe('conversation check: the checker itself', () => {
     );
     const p = correction.check(await runScenario(org, persona, correction, readsBack as any, { settleMs: 300 })).join('\n');
     expect(p).toMatch(/read the new place back/);
-    expect(p).toMatch(/was not saved as soon as the caller said it/);
+    // The line saves a place the model did not (saveGivenPlace, 23 Dec 2026).
+    expect(p).not.toMatch(/was not saved/);
+    // Asked again, nothing is saved: the model did not take it for a place.
+    const asksAgain = model(() => [{ type: 'text', delta: 'Where are you calling from?' }]);
+    expect(correction.check(await runScenario(org, persona, correction, asksAgain as any, { settleMs: 300 })).join('\n')).toMatch(/was not saved as soon as the caller said it/);
   });
 
   it('a misheard place is saved as said and never said back; saying "Galby" or "Gyel B" back fails', async () => {
