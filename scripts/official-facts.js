@@ -29,6 +29,7 @@ function loadRecords() {
     budget: data('plateau-state-budget-data.json'),
     greeting: data('official-greeting.json'),
     contacts: loadContacts(),
+    totals: data('recorded-totals.json'),
   };
 }
 
@@ -151,6 +152,7 @@ function sourced(records) {
     ...records.budget.fiscalYears.map((y) => [`the ${y.year} budget`, y]),
     ['the local government chairmen', records.lgas],
     ['the greeting', records.greeting],
+    ...Object.entries(records.totals).filter(([, t]) => t && t.text).map(([topic, t]) => [`the ${topic} totals`, t]),
     ...Object.entries(records.contacts.offices).map(([abbr, o]) => [`the phone number of ${abbr}`, o]),
   ];
 }
@@ -162,16 +164,24 @@ const missingSources = (records) =>
 const awaitingSources = (records) =>
   sourced(records).filter(([, e]) => e.awaitingSource).map(([what, e]) => `${what}: ${e.awaitingSource}`);
 
+/** The State-wide totals, in the document written messages are answered from: the record's words exactly. */
+function changedTotals(records, text = fs.readFileSync(path.join(ROOT, 'data', 'mda-knowledge', TOTALS_DOC), 'utf8')) {
+  return totalsOf(records).filter(([, t]) => !text.includes(t.text)).map(([topic]) => `${TOTALS_DOC} does not give the ${topic} totals as data/recorded-totals.json does`);
+}
+const TOTALS_DOC = 'Governor-Caleb-Mutfwang-Projects-and-Achievements.md';
+const totalsOf = (records) => Object.entries(records.totals).filter(([, t]) => t && t.text);
+
 function problems() {
   const records = loadRecords();
   return [
     ...plannedWrites().map(([p]) => `${path.relative(ROOT, p)} does not say what the records say. Run: npm run leadership:apply -- --apply`),
     ...copies().flatMap(([where, text]) => [...wrongLeaders(where, text, records), ...wrongBudgets(where, text, records), ...withdrawnNumbers(where, text, records)]),
     ...missingSources(records),
+    ...changedTotals(records),
   ];
 }
 
-module.exports = { loadRecords, copies, wrongLeaders, wrongBudgets, withdrawnNumbers, missingSources, awaitingSources, problems, generatedFaqs };
+module.exports = { loadRecords, copies, wrongLeaders, wrongBudgets, withdrawnNumbers, missingSources, awaitingSources, changedTotals, problems, generatedFaqs };
 
 if (require.main === module) {
   const found = problems();

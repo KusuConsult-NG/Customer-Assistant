@@ -1,6 +1,9 @@
 import { agentPromptFor, TEAM_PERSONAS } from '../src/agent-tools/agent-tool-catalog';
 import { loadPlateauMdas, searchPlateauMda } from '../src/agent-tools/mda-search';
 import { searchTrackedProjects } from '../src/agent-tools/project-search';
+import { FULL_ANSWER_NOTE, FULL_ANSWER_RULE } from '../src/agent-tools/full-answers';
+import { normalizePlateauSearchQuery } from '../src/agent-tools/plateau-locations';
+import { revenueFigures } from '../src/agent-tools/recorded-totals';
 import { CachedSpeech } from '../src/voice-local/tts';
 import { SentenceSplitter, type LlmEvent } from '../src/voice-local/llm';
 import { knowledgeGuidance, VoiceSession } from '../src/voice-local/voice-session';
@@ -47,6 +50,65 @@ describe('project answers hold every project that answers', () => {
     expect(r.top).toHaveLength(2);
     expect(r.summary).toMatch(/2 .*in Wase LGA/);
     expect(r.summary).toMatch(/Another \d+ cover several local governments or the whole State/);
+  });
+});
+
+describe('projects are read newest first, three and then "which local government?" (owner, 23 Dec 2026)', () => {
+  const years = (r: any) => r.top.map((p: any) => p.year ?? 0);
+  const newestFirst = (ys: number[]) => ys.every((y, i) => i === 0 || ys[i - 1] >= y);
+  it.each(['road projects by Ministry of Works in the state', 'projects by RAAMP', 'completed road maintenance agency projects', 'road projects in Jos South', 'projects in Kanke', 'ongoing projects in Mangu', 'health projects', 'water projects', 'projects in Jos North', 'agriculture projects'])(
+    '"%s" goes 2026, 2025, 2024, 2023',
+    (q) => {
+      const r = searchTrackedProjects(q)!;
+      expect(newestFirst(years(r))).toBe(true);
+      expect(years(r)[0]).toBe(2026);
+    },
+  );
+
+  it('with no place named: three to say, the question about the local government, and the rest kept for later', () => {
+    const r = searchTrackedProjects('road projects by Ministry of Works in the state')!;
+    const [now, later] = r.summary.split('\nIf they want more without naming a place');
+    expect(now.match(/^\d+\. /gm)).toHaveLength(3);
+    expect(now).toMatch(/ask which local government area/);
+    expect(later).toMatch(/\n4\. /);
+  });
+
+  it('a local government already named is not asked for again: its projects are all there', () => {
+    for (const q of ['road projects in Jos South', 'projects in Kanke']) expect(searchTrackedProjects(q)!.summary).not.toMatch(/ask which local government area/);
+  });
+
+  it('three or fewer are simply given, and a question about a total is answered with the total', () => {
+    const few = searchTrackedProjects('Bisichi Fan Mangu Halle road')!;
+    expect(few.summary).toMatch(/Mangu Halle/);
+    expect(searchTrackedProjects('How many schools have been constructed?')!.summary).not.toMatch(/ask which local government area/);
+  });
+
+  it('what they asked for comes first, newest first among those', () => {
+    const solar = searchTrackedProjects('solar projects')!.top.map((p) => (/solar/i.test(`${p.title} ${p.ward} ${p.details}`) ? p.year ?? 0 : -1));
+    expect(solar[0]).toBe(2025); // the newest there is
+    expect(newestFirst(solar)).toBe(true);
+    expect(newestFirst(years(searchTrackedProjects('school projects in Mangu')))).toBe(true);
+  });
+
+  it('small repairs are not what the caller hears first', () => {
+    for (const p of searchTrackedProjects('health projects')!.top.slice(0, 3)) expect(p.title).not.toMatch(/fence|workshop/i);
+  });
+
+  it('a project asked for by name comes before newer ones', () => {
+    expect(searchTrackedProjects('Pankshin Wokkos road')!.top[0].title).toMatch(/Wokkos/);
+    expect(searchTrackedProjects('Zamko Mabudi road project')!.top[0].title).toMatch(/Zamko/);
+  });
+
+  it('everything the government has done: the total, the three newest and the same question', () => {
+    const r = searchTrackedProjects('What has the governor done?')!;
+    expect(r.top).toHaveLength(3);
+    for (const p of r.top) expect(p.year).toBe(2026);
+    expect(r.summary).toMatch(/Which local government area/);
+  });
+
+  it('the rule the agent follows says so', () => {
+    expect(FULL_ANSWER_RULE).toMatch(/projects?.*newest first/i);
+    expect(FULL_ANSWER_NOTE).toMatch(/projects?.*newest/i);
   });
 });
 
@@ -145,10 +207,12 @@ describe('totals the records hold (a call of 23 Dec 2026 was told there was no i
     },
   );
 
-  it('a question about schools built gives the recorded classrooms, and says there is no count of schools', () => {
+  it('a question about schools built gives the schools being built, the classrooms repaired, and that none is recorded as finished', () => {
     const first = searchTrackedProjects('number of primary and secondary schools renovated or constructed')!.summary.split('\n')[0];
     expect(first).toMatch(/400\+? .*classrooms/);
-    expect(first).toMatch(/no (single )?count of schools/);
+    expect(first).toMatch(/55 new secondary schools/);
+    expect(first).toMatch(/do not show any of the 55 as finished/);
+    expect(first).toMatch(/1,222/);
   });
 
   it('roads and schools asked together get both totals', () => {
@@ -160,5 +224,57 @@ describe('totals the records hold (a call of 23 Dec 2026 was told there was no i
   it('no State total is given for one place, or for a question that is not about a total', () => {
     for (const q of ['how many kilometres of roads in Mangu', 'road projects in Jos South', 'completed roads', 'schools renovated in Bokkos'])
       expect(searchTrackedProjects(q)?.summary ?? '').not.toMatch(/1,089\.786|400\+? /);
+  });
+
+  it.each(['How many new teachers have been recruited?', 'number of secondary school teachers employed', 'how many schools have been constructed and how many new teachers have been recruited'])(
+    '"%s" gives the teachers the records count, never added together',
+    (q) => {
+      const first = searchTrackedProjects(q)!.summary.split('\n')[0];
+      expect(first).toMatch(/989/);
+      expect(first).toMatch(/982/);
+      expect(first).toMatch(/never add/i);
+    },
+  );
+
+  it('what has been done in secondary school education gives both the schools and the teachers', () => {
+    const first = searchTrackedProjects('What has this administration done in secondary school education?')!.summary.split('\n')[0];
+    expect(first).toMatch(/55 new secondary schools/);
+    expect(first).toMatch(/989/);
+    expect(searchTrackedProjects('secondary education projects in Bokkos')?.summary ?? '').not.toMatch(/989 staff recruited/);
+  });
+
+  it('a job seeker is not answered with totals', () => {
+    for (const q of ['how do I apply for a teaching job', 'is teachers recruitment open', 'I am a teacher and I have not been paid']) expect(searchTrackedProjects(q)?.summary ?? '').not.toMatch(/989/);
+  });
+});
+
+describe('what the State has collected (calls of 23 Dec 2026)', () => {
+  it.each([
+    'internal revenue service has generated with regards to what is PAYE and what is non PAYE taxes for the year 2026',
+    'How much internally generated revenue in 2026?',
+    'PAYE and non-PAYE tax revenue 2026',
+    'Plateau IGR 2025',
+    'how much tax was collected last year',
+  ])('"%s" gives the published totals and says what is not published', (q) => {
+    const r = revenueFigures(q)!;
+    expect(r).toMatch(/₦45\.1 billion/);
+    expect(r).toMatch(/₦65 billion/);
+    expect(r).toMatch(/not published|no published/i);
+  });
+
+  it.each(['how do I pay my tax', 'where is the internal revenue service', 'who is the chairman of PSIRS', 'how much is IGR in the 2027 budget', 'how do I get a tax clearance certificate', 'how much is road tax', 'phone number of the internal revenue service'])(
+    '"%s" is not answered with them',
+    (q) => expect(revenueFigures(q)).toBeNull(),
+  );
+});
+
+describe('the rural roads project, as recognition writes it', () => {
+  it.each(['projects executed by Ram in the state', 'projects executed by RAM', 'What has Ramp done', 'projects by ramp', 'rural agricultural road projects by RAMP'])('"%s" is RAAMP', (q) => {
+    const said = normalizePlateauSearchQuery(q);
+    expect(said).toMatch(/\bRAAMP\b/);
+    expect(searchTrackedProjects(q)!.summary).toMatch(/^Found (37|40) tracked government projects .*by the Rural Access/);
+  });
+  it('a ram, and a wheelchair ramp, are not', () => {
+    for (const q of ['price of a ram in the market', 'ram for sallah', 'wheelchair ramp at the hospital']) expect(normalizePlateauSearchQuery(q)).not.toMatch(/RAAMP/);
   });
 });

@@ -1,6 +1,7 @@
 import * as fs from 'fs';
 import * as path from 'path';
-import { MAIN_ONES } from './full-answers';
+import { ASKS_TEACHERS_RE, recordedTotal } from './recorded-totals';
+import { MAIN_ONES, PROJECTS_FIRST } from './full-answers';
 import { loadPlateauLocations, normalizePlace, normalizePlateauSearchQuery, resolvePlateauLocation } from './plateau-locations';
 
 export interface TrackedProject {
@@ -74,6 +75,16 @@ function parseMarkdownProjects(md: string, sector: string): TrackedProject[] {
 }
 
 const ROAD_TITLE_RE = /\b(roads?|highway|bridge|asphalt|flyover|interchange|culvert|junction|bypass|expressway|corridor)\b/i;
+/**
+ * What a contract is worth, in naira, from "₦5.54 billion". One not listed counts as an ordinary ₦10 million, so a
+ * hospital's records system is told before the repair of a fence for ₦16,500.
+ */
+function contractValue(p: TrackedProject): number {
+  const m = /([\d,.]+)\s*(trillion|billion|million|thousand)?/i.exec(p.contractSum ?? '');
+  const unit = { trillion: 1e12, billion: 1e9, million: 1e6, thousand: 1e3 }[(m?.[2] ?? '').toLowerCase()] ?? 1;
+  return m ? Number(m[1].replace(/,/g, '')) * unit || 0 : 1e7;
+}
+
 /** Every match is described up to this many; above it the main ones are, and the others named. */
 const ALL_DESCRIBED = 15;
 const OTHERS_NAMED = 40;
@@ -170,6 +181,7 @@ const PROJECT_QUERY_RE =
 // project questions. A market question is a project question only when it names
 // a market that a tracked project's title or site is about.
 const MARKET_RE = /\bmarkets?\b/i;
+const MARKET_TITLE_RE = /\b(markets?|agro-?logistics?)\b/i;
 const MARKET_TRADE_RE =
   /\b(price|prices|sell|sells|selling|sold|buy|buying|cost|how\s+much|open|opens|opening|close|closes|closing|market\s+days?|what\s+time|trader\s+registration|levy|levies|tax|ticket|shop\s+rent|rent)\b/i;
 const MARKET_GENERIC_WORDS = new Set(['market', 'markets', 'main', 'satellite', 'about', 'what', 'tell', 'there', 'that', 'this', 'with', 'state', 'plateau', 'new', 'the', 'and']);
@@ -205,7 +217,6 @@ const NON_PROJECT_SERVICE_RE =
  */
 const ASKS_LENGTH_RE = /\b(km|kms|kilomet(?:er|re)s?|total\s+length|how\s+long)\b/i;
 const ASKS_COUNT_RE = /\b(how\s+many|number\s+of|total|count)\b/i;
-let cachedClassrooms: string | null = null;
 function recordedTotals(q: string): string {
   let totals = '';
   if (ASKS_LENGTH_RE.test(q) && /\b(roads?|highways?|construction)\b/i.test(q)) {
@@ -213,15 +224,13 @@ function recordedTotals(q: string): string {
     const [report, done] = p?.details.split(/\s*Delivered:\s*/) ?? [];
     if (p) totals += `State-wide road totals, as the ${p.agency} recorded them (the date of its report is not given): ${report}${done ? ` Delivered: ${done}` : ''} `;
   }
-  if (ASKS_COUNT_RE.test(q) && /\b(schools?|classrooms?)\b/i.test(q)) {
-    if (cachedClassrooms === null) {
-      const dir = findHubDir();
-      const file = dir && path.join(dir, '..', 'Governor-Caleb-Mutfwang-Projects-and-Achievements.md');
-      const text = file && fs.existsSync(file) ? fs.readFileSync(file, 'utf8').replace(/\*/g, '') : '';
-      cachedClassrooms = /constructed\/renovated ([\d,]+\+? [^,.\n]*classrooms[^,.\n]*)/i.exec(text)?.[1].trim() ?? '';
-    }
-    if (cachedClassrooms) totals += `State-wide: ${cachedClassrooms}, constructed or renovated; the records give no single count of schools, primary or secondary. `;
-  }
+  // "How many teachers for secondary schools" is about teachers alone.
+  const asksTeachers = ASKS_TEACHERS_RE.test(q);
+  const asksSchools = /\bclassrooms?\b|\bschools?\b[^.?!]*\b(?:built|build|construct\w*|renovat\w*|rehabilitat\w*|new|completed)\b|\b(?:built|build|construct\w*|renovat\w*|rehabilitat\w*|new|completed)\b[^.?!]*\bschools?\b/i.test(q);
+  // "What has been done in secondary school education?" is asked of both.
+  const both = /\b(done|achiev\w*|accomplish\w*)\b/i.test(q) && /\bsecondary (?:school )?education\b|\bsecondary schools?\b/i.test(q);
+  if (both || (ASKS_COUNT_RE.test(q) && /\b(schools?|classrooms?)\b/i.test(q) && (asksSchools || !asksTeachers))) totals += `${recordedTotal('schools')} `;
+  if (both || asksTeachers) totals += `${recordedTotal('teachers')} `;
   return totals;
 }
 
@@ -247,7 +256,7 @@ export function searchTrackedProjects(
 ): ProjectSearchResult | null {
   const whole = normalizePlateauSearchQuery(query);
   // RAAMP is itself a project, so its name alone asks about one.
-  if (!whole || !(PROJECT_QUERY_RE.test(whole) || /\bRAAMP\b|\brural\s+access\b/i.test(whole) || namedTrackedMarket(whole) || PROJECT_WORD_RE.test(whole) || FACILITY_RE.test(whole))) return null;
+  if (!whole || !(PROJECT_QUERY_RE.test(whole) || ASKS_TEACHERS_RE.test(whole) || /\bRAAMP\b|\brural\s+access\b/i.test(whole) || namedTrackedMarket(whole) || PROJECT_WORD_RE.test(whole) || FACILITY_RE.test(whole))) return null;
   const named = opts.anyAgency ? null : namedAgency(whole);
   // Who runs an agency, or where it is: the directory of offices answers that.
   if (named && AGENCY_ITSELF_RE.test(whole) && !/\b(projects?|contracts?)\b/i.test(whole)) return null;
@@ -256,7 +265,7 @@ export function searchTrackedProjects(
 
   const asksForProjects = PROJECT_WORD_RE.test(whole) || GOVERNOR_DID_RE.test(whole);
   if (ROAD_USE_RE.test(q) && !asksForProjects) return null;
-  const facilityOnly = FACILITY_RE.test(q) && !WORKS_NOUN_RE.test(q) && !asksForProjects && !named && !namedTrackedMarket(whole);
+  const facilityOnly = FACILITY_RE.test(q) && !ASKS_TEACHERS_RE.test(whole) && !WORKS_NOUN_RE.test(q) && !asksForProjects && !named && !namedTrackedMarket(whole);
   if (facilityOnly && !opts.lastResort) return null;
 
   const projects = loadTrackedProjects();
@@ -326,19 +335,25 @@ export function searchTrackedProjects(
 
   if (!named && !normLga && matchedSectors.length === 0 && !targetYear && !wantCompleted && !wantOngoing && queryTerms.length === 0) {
     // Broad overview query (e.g. "What has Governor Mutfwang done?", "Plateau State government projects"):
-    // return a crisp 15-second highlight + guided LGA/sector menu instead of a long monologue.
+    // the total, three of the newest, and which local government (owner, 23 Dec 2026). The largest of the newest road,
+    // health and education projects: the largest of all were staff recruitment and pilgrimages.
+    const newest = ['Public Works & Roads', 'Health', 'Education']
+      .map((sector) => projects.filter((p) => p.sector === sector && p.year).sort((a, b) => b.year! - a.year! || contractValue(b) - contractValue(a))[0])
+      .filter(Boolean)
+      .slice(0, PROJECTS_FIRST);
     const summary =
-      `Since May 2023, the Plateau State Government has tracked ${projects.length} projects across all 17 LGAs — including major roads and bridges like the Bisichi–Fan–Mangu Halle highway and Utonkon Bridge, Tin City Metro buses and commuter rail, and over 105 revitalised Primary Healthcare Centres with free PLASCHEMA coverage. ` +
-      `Would you like to hear projects in a specific Local Government Area, or by sector — such as roads, health, water, education, or agriculture?`;
+      `Since May 2023, the Plateau State Government has tracked ${projects.length} projects across all 17 LGAs. The newest include:\n` +
+      newest.map((p, i) => `${i + 1}. ${p.title.replace(/\s+/g, ' ').trim()} — ${p.isStatewide ? 'statewide' : p.lgas.join(', ')}, ${p.status.trim()}, ${p.year}.`).join('\n') +
+      `\nWhich local government area would you like to hear about?`;
     return {
       totalMatches: projects.length,
       localMatches: 0,
-      top: [],
+      top: newest,
       summary,
     };
   }
 
-  const scored: Array<{ p: TrackedProject; score: number; local: boolean; atPlace: boolean }> = [];
+  const scored: Array<{ p: TrackedProject; score: number; local: boolean; atPlace: boolean; terms: string[] }> = [];
   for (const p of projects) {
     let score = 0;
     let local = false;
@@ -400,17 +415,20 @@ export function searchTrackedProjects(
     }
 
     // RAAMP's agro-logistics centres are the Mangu, Jengre and Shendam markets.
-    if (asksForMarket && /\b(markets?|agro-?logistics?)\b/i.test(p.title)) score += 35;
+    if (asksForMarket && MARKET_TITLE_RE.test(p.title)) score += 35;
 
     const titleLower = p.title.toLowerCase();
+    const terms: string[] = [];
     for (const term of queryTerms) {
       const escaped = term.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
       const re = new RegExp(`\\b${escaped}\\b`, 'i');
       if (re.test(titleLower)) score += 30;
       else if (re.test(haystack)) score += 12;
+      else continue;
+      terms.push(term);
     }
 
-    if (score > 0) scored.push({ p, score, local, atPlace });
+    if (score > 0) scored.push({ p, score, local, atPlace, terms });
   }
 
   const agencyName = named && (/^(?:Plateau|Ministry|Office|Rural)/.test(named.agency) ? `the ${named.agency}` : named.agency);
@@ -433,10 +451,19 @@ export function searchTrackedProjects(
     for (let i = scored.length - 1; i >= 0; i--) if (!only.test(scored[i].p.title)) scored.splice(i, 1);
   }
   const localMatches = scored.filter((x) => x.local).length;
+  // Newest first (owner, 23 Dec 2026: "start with 2026, 2025, 2024, 2023"), after the ones they asked for by name: words
+  // of the question that only some of the matches carry. The ones at the place asked about come before State-wide ones;
+  // in one year, the largest first.
+  const best = scored[0].score;
+  const telling = queryTerms.filter((t) => {
+    const n = scored.filter((x) => x.terms.includes(t)).length;
+    return n > 0 && n <= scored.length / 3;
+  });
+  const askedByName = (x: { p: TrackedProject; terms: string[] }) => x.terms.filter((t) => telling.includes(t)).length + (asksForMarket && MARKET_TITLE_RE.test(x.p.title) && !x.p.isStatewide ? 2 : 0);
+  scored.sort((a, b) => askedByName(b) - askedByName(a) || Number(b.local && !b.p.isStatewide) - Number(a.local && !a.p.isStatewide) || (b.p.year ?? 0) - (a.p.year ?? 0) || contractValue(b.p) - contractValue(a.p) || b.score - a.score);
 
   // At the place they named, and any wider programme that answers better than all of those; the rest of the
   // wider ones cover the place too, but are counted apart, so 2 projects in Wase are not told as 90.
-  const best = scored[0].score;
   const bestLocal = Math.max(...scored.filter((x) => x.local).map((x) => x.score));
   // A ward or community named: its own projects, when it has any.
   // A town named like its local government (Wase, Bokkos) means the local government.
@@ -495,6 +522,8 @@ export function searchTrackedProjects(
   const unnamed = lead.length - top.length - others.length;
 
   const totals = targetLga || targetYear ? '' : recordedTotals(q);
+  // No place named: three, then the question that narrows it. A total asked for is the answer by itself.
+  const askWhere = !targetLga && !totals && lead.length > PROJECTS_FIRST;
   const summary =
     totals +
     `Found ${lead.length} tracked government project${lead.length === 1 ? '' : 's'} ${scopeParts.join(' ')}.${breakdown}` +
@@ -503,8 +532,10 @@ export function searchTrackedProjects(
       : place
         ? ` Another ${wider} are elsewhere in ${targetLga} LGA or cover several local governments.`
         : ` Another ${wider} cover several local governments or the whole State, ${targetLga} included.`) +
-    `\n${others.length ? 'The main ones' : wider ? `All ${place ?? targetLga} ones` : 'All of them'}:\n` +
-    lines.join('\n') +
+    `\n${others.length || askWhere ? 'Newest first' : wider ? `All ${place ?? targetLga} ones` : 'All of them'}:\n` +
+    (askWhere
+      ? `${lines.slice(0, PROJECTS_FIRST).join('\n')}\n(Say the total and these ${PROJECTS_FIRST}, then ask which local government area they want the projects of.)\nIf they want more without naming a place, the next, newest first:\n${lines.slice(PROJECTS_FIRST).join('\n')}`
+      : lines.join('\n')) +
     (others.length
       ? `\nThe others: ${others.map((p) => brief(p, !targetLga)).join('; ')}.`
       : '') +

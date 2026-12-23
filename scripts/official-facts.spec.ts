@@ -121,4 +121,10 @@ describe('the check of the live server', () => {
     s.documents.pop();
     expect(differences(s).join()).toMatch(/not on the server/);
   });
+
+  it('the State-wide totals have a source, and a document that says something else is caught', () => {
+    expect(facts.changedTotals(records)).toEqual([]);
+    expect(facts.changedTotals(records, 'Plateau State collected ₦62 billion.')).toHaveLength(3);
+    expect(facts.missingSources({ ...records, totals: { revenue: { text: 'x' } } })).toContain('the revenue totals has no source');
+  });
 });

@@ -1,0 +1,18 @@
+{
+  "about": "State-wide totals callers ask for, in the words they are given. The one record of each: apps/api/src/agent-tools/recorded-totals.ts reads them, and data/mda-knowledge/Governor-Caleb-Mutfwang-Projects-and-Achievements.md repeats them word for word (npm run facts:check). Change them here, with a source. Press reports are named as reports; never add figures from different entries together.",
+  "schools": {
+    "asOf": "2026-12-23",
+    "text": "Secondary schools: under the AGILE project, the State awarded contracts on 3 September 2024 for 55 new secondary schools (35 junior and 20 senior), with 420 classrooms, across the 17 local governments. The records list them as ongoing and do not show any of the 55 as finished; work was paused at one stage for a World Bank integrity test. In existing secondary schools, AGILE rehabilitated 408 classrooms in 292 junior secondary schools and 1,222 classrooms in 317 senior secondary schools. Basic schools, primary and junior secondary: 400+ UBEC/PSUBEB classrooms constructed or renovated.",
+    "source": "State Accountability Hub entries PL-2024-018 and PL-2023-007 (Ministry of Education); the split of 35 junior and 20 senior from press reports of the contract signing, September 2024 (Leadership, Daily Trust); 400+ classrooms from the Governor's projects document"
+  },
+  "teachers": {
+    "asOf": "2026-12-23",
+    "text": "Teachers recruited: for secondary schools, the Teachers Service Commission recorded 989 staff recruited in 2024, of various cadres, and in another entry 982 teachers employed; these may be the same exercise, so never add them. Across all levels, the Ministry of Education recorded 2,184 lecturers, teachers and non-academic staff employed. For basic schools, the coordinator of the HOPE-EDU programme said in September 2026 that 1,500 teachers had been recruited and deployed across the 17 local governments.",
+    "source": "State Accountability Hub entries PL-2024-076 and PL-2023-029 (Teachers Service Commission) and PL-2024-082 (Ministry of Education); BusinessDay, September 2026, for the 1,500"
+  },
+  "revenue": {
+    "asOf": "2026-12-23",
+    "text": "Internally generated revenue: what Plateau State has collected in 2026 is not published yet, nor is the split between PAYE and other taxes for 2025 or 2026. The latest published total is ₦45.1 billion for 2025, the highest the State has recorded, against a target of ₦52.3 billion: about ₦32 billion collected by the Plateau State Internal Revenue Service itself and about ₦12.5 billion by other ministries and agencies. In 2024 the State collected ₦31.14 billion. The target for 2026 is ₦65 billion.",
+    "source": "Briefing by the Executive Chairman of PSIRS in Jos, 9 February 2026, as reported by National Accord, Nigeria Star News, Leadership and New Telegraph; 2024 total from NewsCrown"
+  }
+}
