@@ -186,7 +186,7 @@ The Plateau State Contributory Healthcare Management Agency (PLASCHEMA) is estab
    - Specialized health paramedical and clinical training institution.
 6. **College of Arts, Science and Technology (CAST), Kurgwi (Qua'an Pan LGA)**
    - National IJMB examination center of excellence and diploma-awarding institution.
-   - **Provost**: The current head's name is not confirmed in our records. Please confirm with the office before relying on any name.
+   - **Provost**: Dr. Kitdanka Goteng (as of June 2026).
 7. **Plateau State Scholarship Board**
    - Mandate: Annual bursary awards to indigent students of Plateau State origin in accredited universities, polytechnics, and colleges. Special sponsorship for Nigerian Law School candidates and overseas bilateral exchange scholars.
 

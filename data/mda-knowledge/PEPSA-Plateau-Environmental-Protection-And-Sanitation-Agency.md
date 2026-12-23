@@ -32,7 +32,7 @@ Collect, transport, and dispose of municipal municipal solid and liquid waste; e
 
 ## How to Reach It
 - **Office Location**: No. 36, Murtala Mohammed Way by Gangare Junction, Jos, Plateau State
-- **Phone**: +2348036916250, +2348138562770
+- **Phone**: +2347044283993
 - **Email**: info.pepsa@plateaustate.gov.ng
 - **Website**: https://plateaustate.gov.ng
 

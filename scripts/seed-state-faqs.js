@@ -33,6 +33,8 @@
 const fs = require('fs');
 const path = require('path');
 
+const { NO_PHONE } = require('./apply-verified-leadership');
+
 const CATEGORY = 'State directory';
 const ROOT = path.join(__dirname, '..');
 
@@ -106,7 +108,7 @@ function agencyFaqs(a) {
   if (clean(c.office) || phones.length || clean(c.email)) {
     const parts = [];
     if (clean(c.office)) parts.push(`Office: ${sentence(c.office)}`);
-    if (phones.length) parts.push(`Phone: ${phones.join(', ')}.`);
+    parts.push(phones.length ? `Phone: ${phones.join(', ')}.` : NO_PHONE);
     if (clean(c.email)) parts.push(`Email: ${clean(c.email)}.`);
     if (clean(c.website)) parts.push(`Website: ${clean(c.website)}.`);
     out.push({
@@ -159,7 +161,7 @@ function projectsFaqs() {
     `7. 105+ PHCs, Cottage Hospitals & Free PLASCHEMA Healthcare: Revitalized 105+ Primary Healthcare Centres across the 17 LGAs, upgraded Tudun Wada and Wase facilities into Cottage Hospitals, and enrolled 100,000+ vulnerable citizens and retirees on free PLASCHEMA health insurance.\n` +
     `8. Agriculture & Resettlement Farming: Distributed 200+ truckloads (120,000+ bags) of subsidized fertilizers; cultivated 6,000+ hectares of conflict-affected farmlands in Bokkos, Mangu, Barkin Ladi, Riyom, and Bassa with new tractors and Agro-Rangers; reclaimed Wase agricultural zones; revived ASTC and potato tissue-culture/cold storage; partnered with AfDB on SAPZ; and created the Ministry of Livestock Development (2025).\n` +
     `9. Education, Water, Solar & ICT: Commissioned the new 1-Storey Administrative Block and refurbished Joshua Dariye Hall at Plateau State Polytechnic (June 2025); created the Senior Secondary Education Board; built 400+ PSUBEB classrooms; upgraded PLASU Bokkos; increased student bursaries and Law School grants; commissioned the rehabilitated Yelwa Water Treatment Plant for Bukuru and Gyel alongside Lamingo and Yakubu Gowon Dam overhauls; deployed the 50kW solar mini-grid in Qua'an Pan LGA; and expanded broadband fibre to 2,500 km with Solutron.\n` +
-    `10. Workers' Welfare, Security, IGR & Budgets: Cleared inherited salary arrears, implemented the ₦70,000 minimum wage, resumed pensions/gratuities, kitted 600+ Operation Rainbow operatives, conducted peaceful elections across all 17 LGAs (October 9, 2024), grew IGR to ₦38.36B+ via PSIRS digital CBS, and signed the 2024 (₦314.86B), 2025 (₦468.49B), and 2026 (₦817.51B approved / ₦914.86B proposed, "Budget of Consolidation and Sustainability II") budgets.`;
+    `10. Workers' Welfare, Security, IGR & Budgets: Cleared inherited salary arrears, implemented the ₦70,000 minimum wage, resumed pensions/gratuities, kitted 600+ Operation Rainbow operatives, conducted peaceful elections across all 17 LGAs (October 9, 2024), moved tax collection onto the PSIRS digital CBS, and signed the 2024 (₦314.86B), 2025 (₦499.45B), and 2026 (₦817.51B approved / ₦914.86B proposed, "Budget of Consolidation and Sustainability II") budgets.`;
   return [
     "What are Governor Caleb Mutfwang's projects and achievements in Plateau State?",
     'What road, bridge and infrastructure projects has Governor Mutfwang done?',

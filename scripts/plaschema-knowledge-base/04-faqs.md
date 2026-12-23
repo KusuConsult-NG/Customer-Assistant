@@ -14,7 +14,7 @@ A: Any resident of Plateau State can enroll. There are plans for formal sector e
 A: No. Any resident living and working in Plateau State can enroll, regardless of their state of origin.
 
 **Q: How do I know if my enrollment is active?**
-A: Call the toll-free line **0700-700-1111**, visit the PLASCHEMA website at https://plaschema.pl.gov.ng, or check the PLASCHEMABeneficiary+ portal online. You can also visit any PLASCHEMA office.
+A: Call the toll-free line **0700-752-8328**, visit the PLASCHEMA website at https://plaschema.pl.gov.ng, or check the PLASCHEMABeneficiary+ portal online. You can also visit any PLASCHEMA office.
 
 ---
 
@@ -77,7 +77,7 @@ A: Generally excluded services include:
 - Treatment abroad
 - Self-inflicted injuries
 - Conditions arising from criminal activities
-Always confirm your specific coverage by calling 0700-700-1111.
+Always confirm your specific coverage by calling 0700-752-8328.
 
 **Q: Can I go to any hospital, or must I use a specific one?**
 A: You must access care through your registered **Primary Healthcare Facility (PHCP)** first. Your PHCP doctor will refer you to a secondary or tertiary hospital if your condition requires it. **Exception:** In an emergency, go directly to the nearest PLASCHEMA-accredited hospital — no referral is needed.
@@ -96,29 +96,29 @@ A: Payment is annual (once a year). Renew before your expiry date to avoid a gap
 A: Contributions are deducted automatically from your salary — 1.75% from your pay and 3.25% from your employer, totalling 5% of your basic salary monthly.
 
 **Q: What happens if I miss my informal sector renewal?**
-A: Your coverage will lapse until you renew. You will not be able to access PLASCHEMA services at facilities until your premium is renewed and your enrollment reactivated. Call 0700-700-1111 for guidance.
+A: Your coverage will lapse until you renew. You will not be able to access PLASCHEMA services at facilities until your premium is renewed and your enrollment reactivated. Call 0700-752-8328 for guidance.
 
 ---
 
 ## FACILITY & ACCESS QUESTIONS
 
 **Q: How do I find an accredited hospital near me?**
-A: Visit https://plaschema.pl.gov.ng/providers and filter by your LGA and category (hospital, pharmacy, laboratory). Or call 0700-700-1111 and ask a desk officer to find the nearest facility for you.
+A: Visit https://plaschema.pl.gov.ng/providers and filter by your LGA and category (hospital, pharmacy, laboratory). Or call 0700-752-8328 and ask a desk officer to find the nearest facility for you.
 
 **Q: The hospital says it does not know about PLASCHEMA — what do I do?**
-A: Ask to see the facility's enrollment agreement or call PLASCHEMA immediately at 0700-700-1111 to verify whether the facility is accredited and to report the issue.
+A: Ask to see the facility's enrollment agreement or call PLASCHEMA immediately at 0700-752-8328 to verify whether the facility is accredited and to report the issue.
 
 **Q: What if the hospital is demanding money even though I have a PLASCHEMA card?**
-A: This is a violation of your rights as an enrollee. Call **0700-700-1111 immediately** and report the facility name, location, date, and what happened. You can also email info@plaschema.pl.gov.ng. This will be escalated to the Director of Health Services, Standards and Quality Control.
+A: This is a violation of your rights as an enrollee. Call **0700-752-8328 immediately** and report the facility name, location, date, and what happened. You can also email info@plaschema.pl.gov.ng. This will be escalated to the Director of Health Services, Standards and Quality Control.
 
 **Q: What if the hospital says the drugs prescribed are out of stock?**
-A: Ask the doctor to issue a prescription. Take that prescription and a photocopy of your PLASCHEMA ID card to any PLASCHEMA-accredited pharmacy near you to obtain your medications. Also report the stockout to PLASCHEMA at 0700-700-1111 so they can follow up with the facility.
+A: Ask the doctor to issue a prescription. Take that prescription and a photocopy of your PLASCHEMA ID card to any PLASCHEMA-accredited pharmacy near you to obtain your medications. Also report the stockout to PLASCHEMA at 0700-752-8328 so they can follow up with the facility.
 
 **Q: I lost my PLASCHEMA ID card. What do I do?**
-A: Call 0700-700-1111 or visit any PLASCHEMA office with your identification documents to request a replacement card.
+A: Call 0700-752-8328 or visit any PLASCHEMA office with your identification documents to request a replacement card.
 
 **Q: Can I change my Primary Healthcare Facility?**
-A: Yes, but changes are typically allowed at enrollment renewal or under special circumstances. Contact PLASCHEMA at 0700-700-1111 to initiate a change of PHCP.
+A: Yes, but changes are typically allowed at enrollment renewal or under special circumstances. Contact PLASCHEMA at 0700-752-8328 to initiate a change of PHCP.
 
 ---
 
@@ -126,7 +126,7 @@ A: Yes, but changes are typically allowed at enrollment renewal or under special
 
 **Q: How do I file a complaint?**
 A:
-- **Call (24/7):** 0700-700-1111
+- **Call (24/7):** 0700-752-8328
 - **Email:** info@plaschema.pl.gov.ng or support@plaschema.pl.gov.ng
 - **Visit:** PLASCHEMA Headquarters, Jos, Plateau State
 - **Online:** Via the PLASCHEMA website contact form
@@ -142,16 +142,16 @@ A: PLASCHEMA aims to acknowledge all complaints within 24 hours and resolve them
 ## ID CARD & VERIFICATION QUESTIONS
 
 **Q: How do I verify my enrollment status?**
-A: Call 0700-700-1111, check the PLASCHEMABeneficiary+ platform on the website, or visit any PLASCHEMA office.
+A: Call 0700-752-8328, check the PLASCHEMABeneficiary+ platform on the website, or visit any PLASCHEMA office.
 
 **Q: My employer says I am enrolled but I have not received my ID card. What should I do?**
-A: Contact your HR department first to confirm your enrollment form was submitted. Then call PLASCHEMA at 0700-700-1111 with your full name and employer details to track the status of your card.
+A: Contact your HR department first to confirm your enrollment form was submitted. Then call PLASCHEMA at 0700-752-8328 with your full name and employer details to track the status of your card.
 
 ---
 
 ## For More Information
 
 - **Website:** https://plaschema.pl.gov.ng
-- **Phone:** 0700-700-1111 (Toll-free, 24/7)
+- **Phone:** 0700-752-8328 (Toll-free, 24/7)
 - **Email:** info@plaschema.pl.gov.ng
 - **Enrollment Portal:** https://enrollments.plaschema.app

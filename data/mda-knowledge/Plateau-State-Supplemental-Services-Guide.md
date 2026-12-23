@@ -105,17 +105,17 @@
 
 | Ministry / Agency | Head (Commissioner/DG) | Office Phone | Email |
 |---|---|---|---|
-| Ministry of Finance | Mrs. Grace Dongkum Shwarta (as of August 2026) | 07033547890 | finance@plateau.gov.ng |
-| Ministry of Health | Dr. Nicholas Ba'amlong (as of August 2026) | 07035412200 | health@plateau.gov.ng |
-| Ministry of Education | Prof. Gloria Samuel Karuri (as of August 2026) | 07031122334 | education@plateau.gov.ng |
-| Ministry of Agriculture | Hon. Peter Nyam Gai (as of August 2026) | 07036200100 | agriculture@plateau.gov.ng |
-| Ministry of Works | Dr. Cletus Shurkuk (as of August 2026) | 07040056789 | works@plateau.gov.ng |
-| PLASCHEMA | Dr. Dawal Solomon Kwande (as of 2025) | 08035100345 | info@plaschema.pl.gov.ng |
-| PSIRS | Dr. Jim Wayas Pam (as of 2026) | 08033501122 | info@psirs.pl.gov.ng |
-| PITA (Investment & Tourism) | — | 07033400120 | pita@plateau.gov.ng |
-| Plateau State Civil Service Commission | — | 07031100220 | civilservice@plateau.gov.ng |
-| Office of the Governor | — | 07033999001 | gov@plateau.gov.ng |
-| Deputy Governor's Office | — | 07033999002 | depgov@plateau.gov.ng |
+| Ministry of Finance | Mrs. Grace Dongkum Shwarta (as of August 2026) | Not published | ag.ictliaison@plateaustate.gov.ng |
+| Ministry of Health | Dr. Nicholas Ba'amlong (as of August 2026) | 08035990349 | moh.ictliaison@plateaustate.gov.ng |
+| Ministry of Education | Prof. Gloria Samuel Karuri (as of August 2026) | Not published | moe@plateaustate.gov.ng |
+| Ministry of Agriculture | Hon. Peter Nyam Gai (as of August 2026) | 07073804747, 08155133532 | info.agric@plateaustate.gov.ng |
+| Ministry of Works | Dr. Cletus Shurkuk (as of August 2026) | Not published | works@plateaustate.gov.ng |
+| PLASCHEMA | Dr. Dawal Solomon Kwande (as of 2025) | 07007528328 | info@plaschema.pl.gov.ng |
+| PSIRS | Dr. Jim Wayas Pam (as of 2026) | 08031230301, 07056990777 | contactus@psirs.gov.ng |
+| PITA (Investment & Tourism) | — | Not published | Not published |
+| Plateau State Civil Service Commission | — | Not published | Not published |
+| Office of the Governor | — | Not published | Not published |
+| Deputy Governor's Office | — | Not published | Not published |
 
 ---
 
@@ -271,7 +271,7 @@
 - General Hospital Wase — Government
 - Cottage Hospital Dansadau — Government
 
-> To confirm current PLASCHEMA accreditation status, call PLASCHEMA at 08035100345 or visit Plot 14, Joseph Gomwalk Road, Jos.
+> To confirm current PLASCHEMA accreditation status, call PLASCHEMA at 0700-752-8328 (0700-PLATEAU).
 
 ---
 
@@ -290,7 +290,7 @@ A: Visit any NIMC enrolment centre. The main Jos centre is at the NIMC office on
 A: Call the Citizen Information Centre on 08000000456. The agent will log your complaint and forward it to the Ministry of Works or the relevant agency. Alternatively, visit the Ministry of Works at the Plateau State Secretariat.
 
 **Q: How do I track the status of my job application to the civil service?**  
-A: Contact the Plateau State Civil Service Commission at 07031100220 or visit their office at the Secretariat Complex, Jos. All vacancies are published in state newspapers and on plateau.gov.ng.
+A: Visit the Plateau State Civil Service Commission at the Secretariat Complex, Jos. All vacancies are published in state newspapers.
 
 **Q: What is the number of local government areas in Plateau State?**  
 A: Plateau State has exactly 17 Local Government Areas divided into three Senatorial Districts: Plateau North (Jos North, Jos South, Jos East, Bassa, Barkin Ladi, Riyom), Plateau Central (Mangu, Bokkos, Pankshin, Kanke, Kanam), and Plateau South (Shendam, Qua'an Pan, Langtang North, Langtang South, Mikang, Wase).

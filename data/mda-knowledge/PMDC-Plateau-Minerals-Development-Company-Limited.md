@@ -29,7 +29,7 @@ Engage in commercial mining exploration, joint venture partnerships, mineral pro
 
 ## How to Reach It
 - **Office Location**: Mineral House, Anguldi-Bukuru Express Way, Adjacent NECO office, Jos, Plateau State
-- **Phone**: +2348037042854
+- **Phone**: +2348037042854, +2349036472525
 - **Email**: plateaumineralsdevco@yahoo.com
 - **Website**: https://plateaustate.gov.ng
 

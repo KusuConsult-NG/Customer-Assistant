@@ -6,6 +6,7 @@
  *   leaders     data/verified-leadership.json, data/plateau-lga-leadership.json
  *   budget      data/plateau-state-budget-data.json
  *   greeting    data/official-greeting.json
+ *   phones      data/official-contacts.json
  *
  * The copies are the knowledge documents, the generated FAQs and the persona.
  * CI runs this (official-facts.spec.ts), so a change where a copy disagrees
@@ -14,7 +15,7 @@
  */
 const fs = require('fs');
 const path = require('path');
-const { loadVerified, plannedWrites, contactRows } = require('./apply-verified-leadership');
+const { loadVerified, plannedWrites, loadContacts } = require('./apply-verified-leadership');
 const { generatedFaqs } = require('./seed-state-faqs');
 const { stateDocuments, STATE_PERSONA_PROMPT } = require('./update-state-info-center');
 
@@ -27,6 +28,7 @@ function loadRecords() {
     lgas: data('plateau-lga-leadership.json'),
     budget: data('plateau-state-budget-data.json'),
     greeting: data('official-greeting.json'),
+    contacts: loadContacts(),
   };
 }
 
@@ -127,6 +129,16 @@ function wrongBudgets(where, text, records) {
   return out;
 }
 
+// ── Phone numbers ──────────────────────────────────────────────────────────
+
+/** Numbers that were given out with no source and must not come back, however they are written. */
+function withdrawnNumbers(where, text, records) {
+  const { withdrawn } = records.contacts;
+  return [...String(text).matchAll(/(?<!\d)\+?\d(?:[ -]?\d){9,13}(?!\d)/g)]
+    .filter(([n]) => withdrawn[n.replace(/\D/g, '').replace(/^234/, '0')])
+    .map(([n]) => `${where} gives ${n}, which was withdrawn`);
+}
+
 // ── Sources ────────────────────────────────────────────────────────────────
 
 /** Every fact in the records that says where it came from: [what, entry]. */
@@ -139,6 +151,7 @@ function sourced(records) {
     ...records.budget.fiscalYears.map((y) => [`the ${y.year} budget`, y]),
     ['the local government chairmen', records.lgas],
     ['the greeting', records.greeting],
+    ...Object.entries(records.contacts.offices).map(([abbr, o]) => [`the phone number of ${abbr}`, o]),
   ];
 }
 
@@ -146,37 +159,19 @@ const missingSources = (records) =>
   sourced(records).filter(([, e]) => !e.source && !e.awaitingSource).map(([what]) => `${what} has no source`);
 
 /** Facts still waiting for a source: shown at every check, but they do not block. */
-const awaitingSources = (records) => [
-  ...sourced(records).filter(([, e]) => e.awaitingSource).map(([what, e]) => `${what}: ${e.awaitingSource}`),
-  ...contactConflicts(),
-];
-
-/**
- * Agencies whose number in the Services Guide is not the one on their own
- * record. Neither has a source, so nobody can say which is right: the agency
- * has to be asked. Shown at every check until it is settled.
- */
-function contactConflicts() {
-  const catalog = data('plateau-mdas-knowledge-base.json');
-  const local = (n) => String(n).replace(/\D/g, '').replace(/^234/, '0');
-  const out = [];
-  for (const { row, abbr, phone } of contactRows()) {
-    const own = catalog.find((a) => a.abbreviation === abbr)?.contact?.phones || [];
-    if (!own.some((n) => local(n) === local(phone))) out.push(`the phone number of ${row}: ${phone} in the Services Guide, ${own.map(local).join(' / ') || 'none'} on the agency record`);
-  }
-  return out;
-}
+const awaitingSources = (records) =>
+  sourced(records).filter(([, e]) => e.awaitingSource).map(([what, e]) => `${what}: ${e.awaitingSource}`);
 
 function problems() {
   const records = loadRecords();
   return [
     ...plannedWrites().map(([p]) => `${path.relative(ROOT, p)} does not say what the records say. Run: npm run leadership:apply -- --apply`),
-    ...copies().flatMap(([where, text]) => [...wrongLeaders(where, text, records), ...wrongBudgets(where, text, records)]),
+    ...copies().flatMap(([where, text]) => [...wrongLeaders(where, text, records), ...wrongBudgets(where, text, records), ...withdrawnNumbers(where, text, records)]),
     ...missingSources(records),
   ];
 }
 
-module.exports = { loadRecords, copies, wrongLeaders, wrongBudgets, missingSources, awaitingSources, problems, generatedFaqs };
+module.exports = { loadRecords, copies, wrongLeaders, wrongBudgets, withdrawnNumbers, missingSources, awaitingSources, problems, generatedFaqs };
 
 if (require.main === module) {
   const found = problems();

@@ -34,7 +34,7 @@ Coordinate emergency disaster response, provide relief materials to victims of f
 
 ## How to Reach It
 - **Office Location**: State Secretariat Annex, Jos, Plateau State
-- **Phone**: +2348036916250
+- **Phone**: No phone number is published for this office. The Citizen Contact Centre can take the request and pass it on.
 - **Email**: humanitarian@plateaustate.gov.ng
 - **Website**: https://plateaustate.gov.ng
 

@@ -49,77 +49,31 @@ Sources: press reports of 1 to 18 December 2026 (ThisDay, Blueprint).
 
 ---
 
-## 2025 Approved State Budget ("Budget of Sustainability and Economic Transformation")
+## 2025 Approved State Budget ("Budget of Consolidation and Sustainability")
 
-- **Total Budget Size**: **₦468,485,391,120.00** (₦468.49 billion)
-- **Year-on-Year Growth**: +48.79% increase over the 2024 approved budget of ₦314.86 billion
-- **Legal Status**: Passed by the Plateau State House of Assembly and signed into law by Governor Caleb M. Mutfwang
+- **Total Budget Size**: **₦499.45 billion**, as approved
+- **Revised**: raised to **₦609.17 billion** by a supplementary budget of ₦109.7 billion, signed in September 2025
+- **Year-on-Year Growth**: about +58.6% over the 2024 approved budget of ₦314.86 billion
+- **Proposed by the Governor**: ₦471,134,093,541 (₦471.13 billion), presented to the House of Assembly in November 2024
 
-### Expenditure Breakdown (2025)
-- **Capital Expenditure**: **₦285,301,186,710.00** (60.9% of total budget)
-  - Focused on statewide road networks, healthcare facility upgrades, agricultural industrialization, digital economy broadband expansion, and school modernization.
-- **Recurrent Expenditure**: **₦183,184,204,410.00** (39.1% of total budget)
-  - **Personnel Costs**: ₦108.50 billion (Civil servant salaries, implementation of the new national minimum wage, teacher recruitments, pensions, and gratuities).
-  - **Overhead Costs**: ₦74.68 billion (Running costs, administrative logistics, utility maintenance, and inter-agency operations).
+### 2025 Proposal as Presented (how the approved total was divided is not published in these records, so always say these are proposed figures)
+- **Capital Expenditure**: ₦269.61 billion
+- **Recurrent Expenditure**: ₦201.52 billion (personnel ₦60.27 billion, other recurrent costs ₦141.26 billion)
+- **Expected Revenue**: federal allocation ₦190.21 billion, grants and aids ₦56.08 billion, Internally Generated Revenue ₦50.42 billion
+- **Proposed Allocations**: Education ₦52.48 billion, Water, Sanitation and Energy ₦43.68 billion, Health ₦30.75 billion, Environment and Mineral Development ₦30.06 billion, Land, Housing and Urban Development ₦25.85 billion, Works and Transport ₦24.28 billion, Agriculture ₦19.42 billion, Youth and Sports Development ₦4.18 billion, Information and Communication ₦2.38 billion, Tourism, Culture and Hospitality ₦2.14 billion, Women, Youths and Sports ₦1.73 billion, Commerce and Industries ₦1.73 billion, Science and Technology ₦1.56 billion
 
-### Revenue Sources (2025 Projections)
-- **Internally Generated Revenue (IGR)**: **₦62,540,000,000.00** (₦62.54 billion), mobilized through the Plateau State Internal Revenue Service (PSIRS) via digital land titling, automated tax filing, and commercial formalization.
-- **Statutory Allocation & VAT**: **₦238,120,000,000.00** (₦238.12 billion) from the Federation Account Allocation Committee (FAAC) and Value Added Tax receipts.
-- **Capital Receipts, Grants & Concessional Financing**: **₦167,825,391,120.00** (₦167.83 billion) from multilateral development partners (World Bank, AfDB), federal counterpart funding, and sovereign green bonds.
-
-### Sectoral Allocations (2025)
-1. **Works, Infrastructure, Roads & Transport**:
-   - **Allocation**: **₦92,450,000,000.00** (₦92.45 billion | 19.73% of budget)
-   - **Lead Agencies**: Ministry of Works, Plateau State Road Maintenance Agency (PLARAMA), Ministry of Transport, Plateau Express Services Group Ltd (PESGL).
-   - **Priority Projects**: Inter-LGA arterial highway rehabilitation, dualization of metropolitan corridors, Tin City Metro bus expansion across southern and central zones.
-2. **Education and Human Capital Development**:
-   - **Allocation**: **₦68,920,000,000.00** (₦68.92 billion | 14.71% of budget)
-   - **Lead Agencies**: Ministry of Education, Plateau State Universal Basic Education Board (PSUBEB), Plateau State Polytechnic, Plateau State University (PLASU) Bokkos, College of Education Gindiri.
-   - **Priority Projects**: Smart classroom deployments, primary school rehabilitation, vocational and STEM training facilities, teacher recruitment and accreditation.
-3. **Healthcare, Medical Services and Social Insurance**:
-   - **Allocation**: **₦44,650,000,000.00** (₦44.65 billion | 9.53% of budget)
-   - **Lead Agencies**: Ministry of Health, PLASCHEMA (Contributory Healthcare), PSPHCB (Primary Health Care Board), Plateau Specialist Hospital (PSSH), PSDMCMA (Drugs and Medical Commodities).
-   - **Priority Projects**: Universal Health Coverage expansion through PLASCHEMA vulnerable group funds, stocking of the new central medical store, upgrade of General Hospitals in Barkin Ladi, Mangu, and Shendam.
-4. **Agriculture, Food Security and Agro-Processing**:
-   - **Allocation**: **₦39,200,000,000.00** (₦39.20 billion | 8.37% of budget)
-   - **Lead Agencies**: Ministry of Agriculture and Natural Resources, Plateau Agricultural Development Programme (PADP), Ministry of Livestock Development.
-   - **Priority Projects**: Subsidized fertilizer distribution, modern cold-chain potato storage facilities, tractor mechanization hiring units, dry-season irrigation dams.
-5. **Land Administration, Housing and Urban Development**:
-   - **Allocation**: **₦24,800,000,000.00** (₦24.80 billion | 5.29% of budget)
-   - **Lead Agencies**: Ministry of Lands, Survey and Town Planning (MLSTP), Jos Metropolitan Development Board (JMDB), Ministry of Housing and Urban Development.
-   - **Priority Projects**: PLAGIS digital land registry completion, Jos master plan modernization, worker housing estates.
-6. **Water Resources, Sanitation and Energy**:
-   - **Allocation**: **₦21,300,000,000.00** (₦21.30 billion | 4.55% of budget)
-   - **Lead Agencies**: Ministry of Water Resources and Energy Development, Plateau State Water Board (PSWB), Plateau State Energy Corporation (PSEC), PEPSA.
-   - **Priority Projects**: Plateau rural water supply schemes, Jos-Bukuru water distribution rehabilitation, mini-grid solar electrification.
-7. **Science, Technology, Innovation & Digital Economy**:
-   - **Allocation**: **₦11,540,000,000.00** (₦11.54 billion | 2.46% of budget)
-   - **Lead Agencies**: Plateau Information Communication and Technology Development Agency (PICTDA), Ministry of Science, Technology and Innovation.
-   - **Priority Projects**: 2,500km statewide fiber optic broadband backbone with Solutron Eastern Fibre, LGA Innovation and CBT Hubs, Code Plateau 6.0 fellowship, e-governance civil service automation.
-8. **Tourism, Culture and Hospitality**:
-   - **Allocation**: **₦8,200,000,000.00** (₦8.20 billion | 1.75% of budget)
-   - **Lead Agencies**: Ministry of Tourism, Culture and Hospitality, Plateau State Tourism Corporation (PSTC).
-   - **Priority Projects**: Infrastructure upgrade of Pandam Game Reserve, Kurra Falls, Assop Falls, and Jos Wildlife Park.
+Sources: the Governor's 2025 budget speech (plateaustate.gov.ng); his remarks to the House of Assembly in November 2025 (Blueprint, Daily Trust).
 
 ---
 
 ## 2024 Approved State Budget ("Budget of New Beginnings")
 
-- **Total Budget Size**: **₦314,855,979,530.00** (₦314.86 billion)
-- **Capital Expenditure**: **₦168,824,414,230.00** (53.62% of budget)
-- **Recurrent Expenditure**: **₦146,031,565,300.00** (46.38% of budget)
-- **Internally Generated Revenue (IGR)**: **₦38,360,540,000.00** (₦38.36 billion)
-- **Statutory FAAC Allocation**: **₦152,430,000,000.00** (₦152.43 billion)
+- **Total Budget Size**: **₦314,855,148,553.00** (₦314.86 billion)
+- **Recurrent Expenditure**: **₦162,325,733,561.00** (₦162.33 billion, 51.56% of budget)
+- **Capital Expenditure**: **₦152,529,414,992.00** (₦152.53 billion, 48.44% of budget)
+- **Expected Revenue**: federal allocation ₦151.42 billion, Capital Development Fund ₦98.18 billion, Internally Generated Revenue ₦38.89 billion, grants and aids ₦26.35 billion
 
-### Sectoral Allocations (2024)
-- **Education**: ₦43.45 billion (13.80%)
-- **Works & Infrastructure**: ₦33.85 billion (10.75%)
-- **Health**: ₦26.20 billion (8.32%)
-- **Agriculture**: ₦18.40 billion (5.84%)
-- **Water & Energy**: ₦13.10 billion (4.16%)
-- **Science & Technology (PICTDA)**: ₦5.20 billion (1.65%)
-- **Environment & Minerals**: ₦7.80 billion (2.48%)
-- **Governance & Administration**: ₦45.30 billion (14.39%)
+Source: the Governor's 2025 budget speech, which reviews the 2024 budget (plateaustate.gov.ng).
 
 ---
 

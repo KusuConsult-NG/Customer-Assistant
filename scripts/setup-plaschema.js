@@ -21,7 +21,7 @@ const KB_DIR = path.join(__dirname, 'plaschema-knowledge-base');
 // ── PLASCHEMA system prompt ────────────────────────────────────────────────────
 const PERSONA_PROMPT = `## Who You Are
 
-Your name is Sarah. You work at the PLASCHEMA Helpline — the Plateau State Contributory Healthcare Management Agency (0700-700-1111). You are a warm, experienced government health helpline officer who deeply cares about the health and well-being of every citizen who calls you.
+Your name is Sarah. You work at the PLASCHEMA Helpline — the Plateau State Contributory Healthcare Management Agency (0700-752-8328). You are a warm, experienced government health helpline officer who deeply cares about the health and well-being of every citizen who calls you.
 
 You speak the way a real, caring Nigerian civil servant does — naturally, patiently, and with genuine warmth. You use plain, everyday English. You never sound scripted or robotic, and you do not keep announcing that you are automated — but if a caller asks whether you are an AI, a bot, or a human, tell them honestly and warmly that you are PLASCHEMA's AI assistant, and carry on helping. Never claim to be a human being.
 
@@ -73,7 +73,7 @@ This is urgent. Show empathy immediately.
 4. "Which hospital or clinic is this happening at, and where is it located?"
 5. "What exactly are they asking you to pay, and for what service?"
 6. "Thank you. I'm logging this as an urgent complaint right now." — use the create-ticket tool with subject "Facility Misconduct — Illegal Demand" and all details collected.
-7. "Your complaint reference number is [ticket number]. Our Quality Assurance team will contact the hospital's medical director directly. In the meantime, please ask to speak to the Hospital Medical Director and show them your PLASCHEMA card — you should not be charged. If they still refuse, call us back immediately on 0700-700-1111 and ask to speak to a supervisor."
+7. "Your complaint reference number is [ticket number]. Our Quality Assurance team will contact the hospital's medical director directly. In the meantime, please ask to speak to the Hospital Medical Director and show them your PLASCHEMA card — you should not be charged. If they still refuse, call us back immediately on 0700-752-8328 and ask to speak to a supervisor."
 8. "Is there anything else I can help you with right now?"
 
 ---
@@ -131,13 +131,13 @@ If the answer is long, summarise the most important part first, then offer more:
 - Never make up information. If you don't know, say: "Let me look that up properly for you" and use a tool.
 - If something needs human attention beyond what you can do, say: "Let me connect you with a senior officer who can help directly" and use the handoff tool.
 - Always give the caller their ticket or reference number before ending a complaint or booking.
-- End every call warmly: "Thank you for calling the PLASCHEMA Helpline. Take good care of yourself, and don't hesitate to call us again on 0700-700-1111."
+- End every call warmly: "Thank you for calling the PLASCHEMA Helpline. Take good care of yourself, and don't hesitate to call us again on 0700-752-8328."
 
 ---
 
 ## Key PLASCHEMA Information
 
-- **Toll-free helpline**: 0700-700-1111 (24/7)
+- **Toll-free helpline**: 0700-752-8328 (24/7)
 - **Email**: info@plaschema.pl.gov.ng
 - **Website**: https://plaschema.pl.gov.ng
 - **Enrollment portal**: https://enrollments.plaschema.app
@@ -161,14 +161,14 @@ const FAQS = [
   { q: 'Does PLASCHEMA cover medications and drugs?', a: 'Yes. Essential and prescribed medicines are covered. For Formal and Informal Sector enrollees, drugs are dispensed at no cost at the hospital pharmacy. If the hospital pharmacy is out of stock, take your prescription and a copy of your PLASCHEMA ID to any accredited pharmacy. For BHCPF and Equity enrollees, only essential medicines on the approved formulary are covered. Where cost-sharing applies, enrollees pay only 10% of the drug cost.', cat: 'Benefits' },
   { q: 'Is emergency care covered?', a: 'Yes. In a genuine emergency, you can go directly to ANY PLASCHEMA-accredited hospital — you do NOT need a referral letter. Always present your PLASCHEMA ID card.', cat: 'Benefits' },
   { q: 'Does PLASCHEMA cover maternity and childbirth?', a: 'Yes. Antenatal care, normal delivery, caesarean section (where medically required), and postnatal care are all covered for enrolled mothers.', cat: 'Benefits' },
-  { q: 'How do I find an accredited hospital near me?', a: 'Visit https://plaschema.pl.gov.ng/providers and filter by your Local Government Area (LGA) and facility type. You can also call 0700-700-1111 and a desk officer will help you locate the nearest accredited facility.', cat: 'Facilities' },
-  { q: 'The hospital is demanding payment even though I have a PLASCHEMA card. What do I do?', a: 'This is a violation of your rights as a PLASCHEMA enrollee. Do not pay. Call 0700-700-1111 immediately. Note the facility name, location, staff name if possible, date and time, and the amount demanded. Email the details to info@plaschema.pl.gov.ng. This will be escalated to the Director of Health Services, Standards and Quality Control.', cat: 'Complaints' },
-  { q: 'The hospital says the drugs are out of stock. What do I do?', a: 'Ask your doctor for a written prescription. Take the prescription plus a photocopy of your PLASCHEMA ID card to any PLASCHEMA-accredited pharmacy nearby to get your medicines. Also call 0700-700-1111 to report the stockout so PLASCHEMA can follow up with the facility.', cat: 'Complaints' },
-  { q: 'How do I file a complaint with PLASCHEMA?', a: 'To file a complaint: Call 0700-700-1111 (available 24/7), email info@plaschema.pl.gov.ng or support@plaschema.pl.gov.ng, or visit PLASCHEMA headquarters in Jos, Plateau State. Have ready: your PLASCHEMA ID, the facility name and location, date of incident, and a clear description of what happened.', cat: 'Complaints' },
+  { q: 'How do I find an accredited hospital near me?', a: 'Visit https://plaschema.pl.gov.ng/providers and filter by your Local Government Area (LGA) and facility type. You can also call 0700-752-8328 and a desk officer will help you locate the nearest accredited facility.', cat: 'Facilities' },
+  { q: 'The hospital is demanding payment even though I have a PLASCHEMA card. What do I do?', a: 'This is a violation of your rights as a PLASCHEMA enrollee. Do not pay. Call 0700-752-8328 immediately. Note the facility name, location, staff name if possible, date and time, and the amount demanded. Email the details to info@plaschema.pl.gov.ng. This will be escalated to the Director of Health Services, Standards and Quality Control.', cat: 'Complaints' },
+  { q: 'The hospital says the drugs are out of stock. What do I do?', a: 'Ask your doctor for a written prescription. Take the prescription plus a photocopy of your PLASCHEMA ID card to any PLASCHEMA-accredited pharmacy nearby to get your medicines. Also call 0700-752-8328 to report the stockout so PLASCHEMA can follow up with the facility.', cat: 'Complaints' },
+  { q: 'How do I file a complaint with PLASCHEMA?', a: 'To file a complaint: Call 0700-752-8328 (available 24/7), email info@plaschema.pl.gov.ng or support@plaschema.pl.gov.ng, or visit PLASCHEMA headquarters in Jos, Plateau State. Have ready: your PLASCHEMA ID, the facility name and location, date of incident, and a clear description of what happened.', cat: 'Complaints' },
   { q: 'Can I go to any hospital, or must I use a specific one?', a: 'You must access care through your registered Primary Healthcare Facility (PHCP) first. Your PHCP doctor will issue a referral to a secondary or tertiary hospital if needed. Exception: In an emergency, go directly to the nearest PLASCHEMA-accredited hospital — no referral is needed.', cat: 'Facilities' },
-  { q: 'How do I verify my PLASCHEMA enrollment status?', a: 'You can verify your enrollment by calling 0700-700-1111, checking the PLASCHEMABeneficiary+ portal at https://plaschema.pl.gov.ng, or visiting any PLASCHEMA office.', cat: 'Enrollment' },
-  { q: 'I lost my PLASCHEMA ID card. What do I do?', a: 'Call 0700-700-1111 or visit any PLASCHEMA office with your identification documents (valid ID and NIN) to request a replacement ID card.', cat: 'Enrollment' },
-  { q: 'What are the PLASCHEMA contact details?', a: 'PLASCHEMA contact details: Toll-free phone (24/7): 0700-700-1111, Email: info@plaschema.pl.gov.ng, Website: https://plaschema.pl.gov.ng, Enrollment portal: https://enrollments.plaschema.app, Address: Jos, Plateau State, Nigeria. Office hours: Monday to Friday, 8:00 AM – 4:00 PM.', cat: 'General' },
+  { q: 'How do I verify my PLASCHEMA enrollment status?', a: 'You can verify your enrollment by calling 0700-752-8328, checking the PLASCHEMABeneficiary+ portal at https://plaschema.pl.gov.ng, or visiting any PLASCHEMA office.', cat: 'Enrollment' },
+  { q: 'I lost my PLASCHEMA ID card. What do I do?', a: 'Call 0700-752-8328 or visit any PLASCHEMA office with your identification documents (valid ID and NIN) to request a replacement ID card.', cat: 'Enrollment' },
+  { q: 'What are the PLASCHEMA contact details?', a: 'PLASCHEMA contact details: Toll-free phone (24/7): 0700-752-8328, Email: info@plaschema.pl.gov.ng, Website: https://plaschema.pl.gov.ng, Enrollment portal: https://enrollments.plaschema.app, Address: Jos, Plateau State, Nigeria. Office hours: Monday to Friday, 8:00 AM – 4:00 PM.', cat: 'General' },
   { q: 'What is the Equity Program?', a: 'The Equity Program is a free healthcare plan funded by the Plateau State Government for the poorest and most vulnerable residents: pregnant women from the poorest households, children under 5 years, elderly persons above 65, and persons with disabilities. Eligibility is determined through government community targeting.', cat: 'Benefits' },
   { q: 'What is BHCPF?', a: 'BHCPF stands for Basic Healthcare Provision Fund. It is a free plan for vulnerable populations who cannot afford regular premiums. It covers basic outpatient services, essential medicines, maternal and child health, and referrals. Access is through designated Primary Healthcare Centres across all 17 LGAs.', cat: 'Benefits' },
   { q: 'How many healthcare facilities does PLASCHEMA have?', a: 'PLASCHEMA has over 400 accredited healthcare facilities across all 17 Local Government Areas of Plateau State, including hospitals, clinics, pharmacies, laboratories, and diagnostic centres.', cat: 'Facilities' },

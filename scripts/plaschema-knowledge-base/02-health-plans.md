@@ -109,7 +109,7 @@ The poorest and most vulnerable groups in Plateau State, specifically:
 - Referral services for complex cases
 
 **How to Access:**
-Eligibility is determined by community-based targeting. Contact the PLASCHEMA headquarters at 0700-700-1111 or visit the nearest LGA office.
+Eligibility is determined by community-based targeting. Contact the PLASCHEMA headquarters at 0700-752-8328 or visit the nearest LGA office.
 
 ---
 
@@ -156,4 +156,4 @@ Eligibility is determined by community-based targeting. Contact the PLASCHEMA he
 - Coverage includes basic outpatient services, essential medicines, and referrals
 - Students receive a health insurance ID card upon enrollment
 
-Contact your school's health centre or call PLASCHEMA at **0700-700-1111** for more details.
+Contact your school's health centre or call PLASCHEMA at **0700-752-8328** for more details.

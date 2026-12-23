@@ -29,7 +29,7 @@ Empower poor rural communities to plan, co-finance, construct, and maintain thei
 
 ## How to Reach It
 - **Office Location**: Jos, Plateau State
-- **Phone**: +2348037042854
+- **Phone**: +2347067798704
 - **Email**: csda@plateaustate.gov.ng
 - **Website**: https://plateaustate.gov.ng
 

@@ -46,7 +46,7 @@ Formulate, regulate, and supervise education policies across basic, secondary, t
 
 ## How to Reach It
 - **Office Location**: Joseph Gomwalk State Secretariat Complex, Jos, Plateau State
-- **Phone**: +2348038724158
+- **Phone**: No phone number is published for this office. The Citizen Contact Centre can take the request and pass it on.
 - **Email**: moe@plateaustate.gov.ng
 - **Website**: https://plateaustate.gov.ng
 

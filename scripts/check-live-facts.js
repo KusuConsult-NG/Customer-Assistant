@@ -49,6 +49,17 @@ function differences(live) {
   });
   if (faqs.length) out.push(`${faqs.length} FAQ answers are missing or old: ${some(faqs.map((f) => f.question))}.`);
 
+  // What staff uploaded or wrote is theirs, but must not give a number that was withdrawn.
+  const { withdrawnNumbers, loadRecords } = require('./official-facts');
+  const ours = new Set([...stateDocuments().map((d) => d.title), ...generatedFaqs().map((f) => f.question.toLowerCase())]);
+  const records = loadRecords();
+  const theirs = [
+    ...live.documents.map((d) => [d.title, d.title, d.chunks.join('\n')]),
+    ...live.faqs.map((f) => [f.question.toLowerCase(), `The FAQ "${f.question}"`, f.answer]),
+  ].filter(([key]) => !ours.has(key));
+  const numbers = [...new Set(theirs.flatMap(([, where, text]) => withdrawnNumbers(where, text, records)))];
+  if (numbers.length) out.push(`Correct on the Knowledge or FAQ page (facts:refresh does not touch these): ${numbers.join('; ')}.`);
+
   if (!live.search) out.push('The search index could not be read, so it was not checked.');
   else {
     const found = new Set(live.search.map(undated));

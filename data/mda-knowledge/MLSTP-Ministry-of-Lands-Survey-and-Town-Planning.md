@@ -41,7 +41,7 @@ Administer all state land resources, conduct cadastral and geodetic surveys, iss
 
 ## How to Reach It
 - **Office Location**: Joseph Gomwalk State Secretariat, Jos, Plateau State
-- **Phone**: +2348036916250
+- **Phone**: +2349098634499
 - **Email**: lands@plateaustate.gov.ng
 - **Website**: https://plateaustate.gov.ng
 

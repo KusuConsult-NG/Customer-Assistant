@@ -30,7 +30,7 @@ Manage, staff, and supervise all Primary Health Centres (PHCs) and basic health 
 
 ## How to Reach It
 - **Office Location**: Jos, Plateau State
-- **Phone**: +2348035990349
+- **Phone**: No phone number is published for this office. The Citizen Contact Centre can take the request and pass it on.
 - **Email**: psphcb@plateaustate.gov.ng
 - **Website**: https://plateaustate.gov.ng
 

@@ -1283,11 +1283,11 @@ const MDA_CATALOG = [
       'Informal Sector Health Plan: Artisans, traders, farmers, transport operators, and self-employed individuals (₦12,000/year per person; ₦50,000/year family of 6)',
       'Equity Plan (Vulnerable): Free government and BHCPF-subsidized healthcare coverage for pregnant women, children under 5, elderly aged 65+, and persons living with disabilities',
       'Healthcare provider facility selection, biometric enrollment, and e-card issuance',
-      'Complaints and grievance resolution against accredited hospitals charging unauthorized fees or denying covered medicines (Helpline: 0700-700-1111)'
+      'Complaints and grievance resolution against accredited hospitals charging unauthorized fees or denying covered medicines (Helpline: 0700-752-8328)'
     ],
     contact: {
       office: 'No. 36 Murtala Mohammed Way, PMB 2014, Jos, Plateau State',
-      phones: ['+2347007001111', '+2348035990349'],
+      phones: ['+2347007528328', '+2348035990349'],
       email: 'info@plaschema.org',
       website: 'https://plaschema.app'
     },

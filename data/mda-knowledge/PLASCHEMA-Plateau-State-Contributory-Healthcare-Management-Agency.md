@@ -28,7 +28,7 @@ Implement mandatory and voluntary contributory health insurance in Plateau State
 - Informal Sector Health Plan: Artisans, traders, farmers, transport operators, and self-employed individuals (₦12,000/year per person; ₦50,000/year family of 6)
 - Equity Plan (Vulnerable): Free government and BHCPF-subsidized healthcare coverage for pregnant women, children under 5, elderly aged 65+, and persons living with disabilities
 - Healthcare provider facility selection, biometric enrollment, and e-card issuance
-- Complaints and grievance resolution against accredited hospitals charging unauthorized fees or denying covered medicines (Helpline: 0700-700-1111)
+- Complaints and grievance resolution against accredited hospitals charging unauthorized fees or denying covered medicines (Helpline: 0700-752-8328)
 
 ## Current Projects, Strategic Initiatives & Ongoing Activities
 - Informal Sector Universal Health Coverage Expansion: Massive statewide enrollment drives enrolling artisans, market traders, farmers, and self-employed individuals at ₦12,000/year per person or ₦50,000/year for families of 6.
@@ -38,8 +38,8 @@ Implement mandatory and voluntary contributory health insurance in Plateau State
 
 ## How to Reach It
 - **Office Location**: No. 36 Murtala Mohammed Way, PMB 2014, Jos, Plateau State
-- **Phone**: +2347007001111, +2348035990349
-- **Email**: info@plaschema.org
+- **Phone**: +2347007528328
+- **Email**: info@plaschema.pl.gov.ng
 - **Website**: https://plaschema.app
 
 ## Legal Framework and Enabling Law

@@ -28,7 +28,7 @@ Mainstream the 17 United Nations Sustainable Development Goals into state develo
 
 ## How to Reach It
 - **Office Location**: Jos, Plateau State
-- **Phone**: +2348037042854
+- **Phone**: +2348065080133
 - **Email**: sdgs@plateaustate.gov.ng
 - **Website**: https://plateaustate.gov.ng
 

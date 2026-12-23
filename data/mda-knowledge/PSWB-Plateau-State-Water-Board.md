@@ -34,7 +34,7 @@ Treat and distribute potable drinking water across Jos-Bukuru metropolis and reg
 
 ## How to Reach It
 - **Office Location**: British America Junction, Jos, Plateau State
-- **Phone**: +2348037042854
+- **Phone**: No phone number is published for this office. The Citizen Contact Centre can take the request and pass it on.
 - **Email**: pswb@plateaustate.gov.ng
 - **Website**: https://plateaustate.gov.ng
 

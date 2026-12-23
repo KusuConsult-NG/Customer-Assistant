@@ -28,7 +28,7 @@ Carry out routine and periodic road maintenance, emergency pothole repairs, culv
 
 ## How to Reach It
 - **Office Location**: Works Yard, Joseph Gomwalk Secretariat, Jos, Plateau State
-- **Phone**: +2348037042854
+- **Phone**: No phone number is published for this office. The Citizen Contact Centre can take the request and pass it on.
 - **Email**: plarama@plateaustate.gov.ng
 - **Website**: https://plateaustate.gov.ng
 

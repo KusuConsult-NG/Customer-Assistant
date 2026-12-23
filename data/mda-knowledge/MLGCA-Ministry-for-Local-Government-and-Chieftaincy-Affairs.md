@@ -36,7 +36,7 @@ Supervise and coordinate the administration of the 17 Local Government Councils,
 
 ## How to Reach It
 - **Office Location**: No. 2 Richard Road, Behind Leventis Motors, P.M.B. 2138, Jos, Plateau State
-- **Phone**: +2348065822795
+- **Phone**: +2348065822795, +2348060855925
 - **Email**: Info.minlgc@plateaustate.gov.ng
 - **Website**: https://plateaustate.gov.ng
 

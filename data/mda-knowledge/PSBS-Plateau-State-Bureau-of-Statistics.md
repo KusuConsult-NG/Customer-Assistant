@@ -29,7 +29,7 @@ Collect, compile, analyze, and disseminate official demographic, socioeconomic, 
 
 ## How to Reach It
 - **Office Location**: Joseph Gomwalk Secretariat, Jos, Plateau State
-- **Phone**: +2348037042854
+- **Phone**: +2348037050376
 - **Email**: psbs@plateaustate.gov.ng
 - **Website**: https://plateaustate.gov.ng
 

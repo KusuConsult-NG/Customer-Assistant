@@ -36,7 +36,7 @@ Manage and develop state-owned tourist attractions; preserve flora, fauna, and w
 
 ## How to Reach It
 - **Office Location**: Jos Wildlife Park Grounds, Tudun Wada, Jos, Plateau State
-- **Phone**: +2348037042854
+- **Phone**: +2348034534215
 - **Email**: tourismcorp@plateaustate.gov.ng
 - **Website**: https://plateaustate.gov.ng
 

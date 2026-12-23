@@ -40,7 +40,7 @@ Formulate and execute state ICT policy; deploy and manage government email, web 
 
 ## How to Reach It
 - **Office Location**: New Government House, Little Rayfield, Jos, Plateau State
-- **Phone**: +2348037042854
+- **Phone**: No phone number is published for this office. The Citizen Contact Centre can take the request and pass it on.
 - **Email**: pictda.ictlaison@plateaustate.gov.ng
 - **Website**: https://pictda.plateaustate.gov.ng
 

@@ -21,7 +21,7 @@ As a registered PLASCHEMA enrollee, you have the following rights:
 **What to do:**
 - Refuse to pay if the service is covered under your plan
 - Note the exact amount requested, the name of the staff member (if possible), and the date/time
-- Call **0700-700-1111** immediately
+- Call **0700-752-8328** immediately
 - Email details to **info@plaschema.pl.gov.ng**
 
 ### 2. Refusal of Care
@@ -29,7 +29,7 @@ As a registered PLASCHEMA enrollee, you have the following rights:
 
 **What to do:**
 - Ask to see the facility's management or medical director
-- Call **0700-700-1111** immediately while at the facility
+- Call **0700-752-8328** immediately while at the facility
 - Document the name of the staff who refused and the reason given
 - If it is an emergency, ask to be treated while the issue is resolved, or go to the nearest alternative accredited facility
 
@@ -39,14 +39,14 @@ As a registered PLASCHEMA enrollee, you have the following rights:
 **What to do:**
 - Ask the doctor for a written prescription
 - Take your prescription + a photocopy of your PLASCHEMA ID card to any PLASCHEMA-accredited pharmacy nearby
-- Also call **0700-700-1111** to report the stockout so PLASCHEMA can follow up with the facility
+- Also call **0700-752-8328** to report the stockout so PLASCHEMA can follow up with the facility
 
 ### 4. Poor Quality of Care / Negligence
 **What it is:** Substandard treatment, disrespectful conduct, or medical negligence at an accredited facility.
 
 **What to do:**
 - Report to the facility's management first
-- If unresolved, call **0700-700-1111**
+- If unresolved, call **0700-752-8328**
 - File a formal written complaint to **info@plaschema.pl.gov.ng**
 
 ---
@@ -54,7 +54,7 @@ As a registered PLASCHEMA enrollee, you have the following rights:
 ## How to File a Formal Complaint
 
 ### Step 1 — Call Immediately
-Call the 24/7 toll-free line: **0700-700-1111**
+Call the 24/7 toll-free line: **0700-752-8328**
 
 The desk officer will:
 - Record your complaint
@@ -84,7 +84,7 @@ If the complaint is not resolved within 5–10 working days:
 
 | Contact | Details |
 |---|---|
-| **PLASCHEMA Toll-Free Line** | 0700-700-1111 (24 hours, 7 days a week) |
+| **PLASCHEMA Toll-Free Line** | 0700-752-8328 (24 hours, 7 days a week) |
 | **Email** | info@plaschema.pl.gov.ng |
 | **Support Email** | support@plaschema.pl.gov.ng |
 | **Address** | PLASCHEMA Headquarters, Jos, Plateau State |

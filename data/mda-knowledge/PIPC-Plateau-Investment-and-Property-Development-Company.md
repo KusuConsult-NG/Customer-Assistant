@@ -28,7 +28,7 @@ Manage the state government's equity portfolios in quoted and unquoted companies
 
 ## How to Reach It
 - **Office Location**: PIPC House, Murtala Mohammed Way, Jos, Plateau State
-- **Phone**: +2348037042854
+- **Phone**: No phone number is published for this office. The Citizen Contact Centre can take the request and pass it on.
 - **Email**: info@pipc.com.ng
 - **Website**: https://pipc.com.ng
 

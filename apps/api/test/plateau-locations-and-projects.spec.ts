@@ -205,8 +205,8 @@ describe('Smart 2023-present government project search', () => {
     expect(plaschema).not.toBeNull();
     expect(plaschema!.mda.acronym).toBe('PLASCHEMA');
     expect(plaschema!.summary).toContain('₦12,000/year');
-    expect(plaschema!.summary).toContain('+2347007001111');
-    expect(plaschema!.summary).toContain('info@plaschema.org');
+    expect(plaschema!.summary).toContain('+2347007528328');
+    expect(plaschema!.summary).toContain('info@plaschema.pl.gov.ng');
 
     const pictda = searchPlateauMda('Where is PICTDA located?');
     expect(pictda).not.toBeNull();

@@ -45,7 +45,7 @@ Formulate, execute, and monitor state agricultural policies, spearhead food secu
 
 ## How to Reach It
 - **Office Location**: Joseph Gomwalk State Secretariat Complex, Jos, Plateau State
-- **Phone**: +2348037042854
+- **Phone**: +2347073804747, +2348155133532
 - **Email**: info.agric@plateaustate.gov.ng
 - **Website**: https://plateaustate.gov.ng
 

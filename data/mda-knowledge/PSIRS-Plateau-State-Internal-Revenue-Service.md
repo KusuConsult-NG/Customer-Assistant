@@ -36,8 +36,8 @@ Assess, collect, and account for all internally generated revenue (IGR), persona
 
 ## How to Reach It
 - **Office Location**: Bank Road, Jos, Plateau State
-- **Phone**: +2348037042854
-- **Email**: info@psirs.gov.ng
+- **Phone**: +2348031230301, +2347056990777
+- **Email**: contactus@psirs.gov.ng
 - **Website**: https://psirs.gov.ng
 
 ## Legal Framework and Enabling Law

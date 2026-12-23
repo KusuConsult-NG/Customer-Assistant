@@ -31,7 +31,7 @@ Broadcast radio and television programs that inform, educate, and entertain the 
 
 ## How to Reach It
 - **Office Location**: PRTVC Headquarters, Rayfield, Jos, Plateau State
-- **Phone**: +2348037042854
+- **Phone**: +2348171843002
 - **Email**: prtvjos@gmail.com
 - **Website**: https://prtvjos.com.ng
 

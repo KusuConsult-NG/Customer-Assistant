@@ -97,7 +97,7 @@ Since assuming office on **May 29, 2023**, His Excellency **Barr. Caleb Manasseh
 2. **600+ Operation Rainbow Operatives, OPEP Support & Peaceful LGA Elections**:
    - Recruited and kitted **600+ Operation Rainbow operatives and Agro-Rangers** with patrol vehicles and a 24/7 toll-free control room (**0800 0022 3344** / **09064000112**), supported **Operation Enduring Peace (OPEP)**, and conducted peaceful elections across all **17 LGAs and 325 wards on October 9, 2024**.
 3. **IGR Growth & Transformational Budgets (2024, 2025 & 2026)**:
-   - **PSIRS Digital CBS**: Grew IGR from ~₦15B to **₦38.36B in 2024** and **₦62.54B target in 2025/2026**.
+   - **PSIRS Digital CBS**: The 2024 budget projected **₦38.89B** in IGR, and the 2025 proposal **₦50.42B**.
    - **2024 Budget ("Budget of New Beginnings")**: ₦314.86 Billion.
-   - **2025 Budget ("Budget of Sustainability and Economic Transformation")**: ₦468.49 Billion (60.9% Capital Expenditure).
+   - **2025 Budget ("Budget of Consolidation and Sustainability")**: ₦499.45 Billion as approved, raised to ₦609.17 Billion by a supplementary budget.
    - **2026 Budget ("Budget of Consolidation and Sustainability 2.0")**: Scales up capital expenditure for road completion, healthcare, agriculture, education, water, and security.

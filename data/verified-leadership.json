@@ -380,6 +380,12 @@
       "name": "Mrs. Charity Elisha Davou, FCNA",
       "asOf": "2026",
       "source": "https://plateaustate.gov.ng/mdas"
+    },
+    "CAST": {
+      "position": "Provost",
+      "name": "Dr. Kitdanka Goteng",
+      "asOf": "June 2026",
+      "source": "https://brainboxnews.com/abu-verification-team-visits-fuep-over-planned-revival-of-ijmb-programme/"
     }
   },
   "principalOfficers": [
@@ -450,8 +456,7 @@
     {
       "institution": "College of Arts, Science and Technology (CAST), Kurgwi",
       "position": "Provost",
-      "name": null,
-      "awaitingSource": "\"Mr. Birmiap Patrick Yilpoe\" was in the Citizen Guide with no source"
+      "sameAs": "CAST"
     }
   ]
 }
