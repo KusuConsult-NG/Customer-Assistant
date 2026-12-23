@@ -70,6 +70,7 @@ import { ElevenLabsTakeoverService } from './elevenlabs-takeover.service';
 import { OnboardingService } from '../onboarding/onboarding.service';
 import { lookupLgaLeadership, normalizePlateauSearchQuery, plateauLgaFact, resolvePlateauLocation } from './plateau-locations';
 import { searchTrackedProjects } from './project-search';
+import { revenueFigures } from './recorded-totals';
 import { searchPlateauMda } from './mda-search';
 
 /**
@@ -2027,6 +2028,19 @@ export class AgentToolsService implements OnModuleInit, OnModuleDestroy {
               year: projectHit.year,
               instruction:
                 `${FULL_ANSWER_NOTE} For each project say its name, its place and whether it is completed or ongoing; the sum or agency only if they asked. No markdown bullets.`,
+            },
+          };
+        }
+
+        // What the State has collected: asked of the revenue service, its directory entry holds no figures.
+        const revenue = revenueFigures(searchQ);
+        if (revenue) {
+          return {
+            ok: true,
+            speak: revenue,
+            data: {
+              source: 'recorded-totals',
+              instruction: `${FULL_ANSWER_NOTE} Say plainly which part of what they asked is not published yet, and offer a desk-officer callback for that part only.`,
             },
           };
         }

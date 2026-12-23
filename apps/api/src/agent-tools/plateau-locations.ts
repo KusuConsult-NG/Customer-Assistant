@@ -332,6 +332,9 @@ export function normalizePlateauSearchQuery(query: string): string {
     .replace(/\bmango(?=\s+(?:roads?|projects?|local\s+government|lga)\b)/gi, 'Mangu')
     .replace(/\b(projects?|roads?)\b([^.?!]*?)\bin\s+mango\b/gi, '$1$2in Mangu')
     .replace(/\br[\s.]*a[\s.]*(?:a[\s.]*)?m[\s.]*p\b(?=\s+(?:projects?|roads?)\b)|\bR[\s.]*A[\s.]*A[\s.]*M[\s.]*P\b|\bRAMP\b/g, 'RAAMP')
+    // "Projects executed by Ram" (23 Dec 2026: one caller was told there was no information). Never the animal.
+    .replace(/\b(projects?|roads?)\b([^.?!]*?)\bby\s+(?:the\s+)?ram(?:p|ps|s)?\b/gi, '$1$2by RAAMP')
+    .replace(/\bwhat\s+(has|did|is)\s+(?:the\s+)?ram(?:p|ps)?\s+(done|do|doing|achieved|built)\b/gi, 'what $1 RAAMP $2')
     .replace(/\b(?:root|rude|rode|rote)\s+(project|projects|work|works|construction|rehabilitation|repair|repairs)\b/gi, 'road $1')
     .replace(/\b(project|projects)\s+(?:on|for)\s+(?:root|rude|rode|rote)s?\b/gi, '$1 on roads')
     .replace(/\b(?:anamo|anamu)\b/gi, 'Namu')

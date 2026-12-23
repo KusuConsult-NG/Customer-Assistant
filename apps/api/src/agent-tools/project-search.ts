@@ -1,5 +1,6 @@
 import * as fs from 'fs';
 import * as path from 'path';
+import { ASKS_TEACHERS_RE, recordedTotal } from './recorded-totals';
 import { MAIN_ONES } from './full-answers';
 import { loadPlateauLocations, normalizePlace, normalizePlateauSearchQuery, resolvePlateauLocation } from './plateau-locations';
 
@@ -205,7 +206,6 @@ const NON_PROJECT_SERVICE_RE =
  */
 const ASKS_LENGTH_RE = /\b(km|kms|kilomet(?:er|re)s?|total\s+length|how\s+long)\b/i;
 const ASKS_COUNT_RE = /\b(how\s+many|number\s+of|total|count)\b/i;
-let cachedClassrooms: string | null = null;
 function recordedTotals(q: string): string {
   let totals = '';
   if (ASKS_LENGTH_RE.test(q) && /\b(roads?|highways?|construction)\b/i.test(q)) {
@@ -213,15 +213,13 @@ function recordedTotals(q: string): string {
     const [report, done] = p?.details.split(/\s*Delivered:\s*/) ?? [];
     if (p) totals += `State-wide road totals, as the ${p.agency} recorded them (the date of its report is not given): ${report}${done ? ` Delivered: ${done}` : ''} `;
   }
-  if (ASKS_COUNT_RE.test(q) && /\b(schools?|classrooms?)\b/i.test(q)) {
-    if (cachedClassrooms === null) {
-      const dir = findHubDir();
-      const file = dir && path.join(dir, '..', 'Governor-Caleb-Mutfwang-Projects-and-Achievements.md');
-      const text = file && fs.existsSync(file) ? fs.readFileSync(file, 'utf8').replace(/\*/g, '') : '';
-      cachedClassrooms = /constructed\/renovated ([\d,]+\+? [^,.\n]*classrooms[^,.\n]*)/i.exec(text)?.[1].trim() ?? '';
-    }
-    if (cachedClassrooms) totals += `State-wide: ${cachedClassrooms}, constructed or renovated; the records give no single count of schools, primary or secondary. `;
-  }
+  // "How many teachers for secondary schools" is about teachers alone.
+  const asksTeachers = ASKS_TEACHERS_RE.test(q);
+  const asksSchools = /\bclassrooms?\b|\bschools?\b[^.?!]*\b(?:built|build|construct\w*|renovat\w*|rehabilitat\w*|new|completed)\b|\b(?:built|build|construct\w*|renovat\w*|rehabilitat\w*|new|completed)\b[^.?!]*\bschools?\b/i.test(q);
+  // "What has been done in secondary school education?" is asked of both.
+  const both = /\b(done|achiev\w*|accomplish\w*)\b/i.test(q) && /\bsecondary (?:school )?education\b|\bsecondary schools?\b/i.test(q);
+  if (both || (ASKS_COUNT_RE.test(q) && /\b(schools?|classrooms?)\b/i.test(q) && (asksSchools || !asksTeachers))) totals += `${recordedTotal('schools')} `;
+  if (both || asksTeachers) totals += `${recordedTotal('teachers')} `;
   return totals;
 }
 
@@ -247,7 +245,7 @@ export function searchTrackedProjects(
 ): ProjectSearchResult | null {
   const whole = normalizePlateauSearchQuery(query);
   // RAAMP is itself a project, so its name alone asks about one.
-  if (!whole || !(PROJECT_QUERY_RE.test(whole) || /\bRAAMP\b|\brural\s+access\b/i.test(whole) || namedTrackedMarket(whole) || PROJECT_WORD_RE.test(whole) || FACILITY_RE.test(whole))) return null;
+  if (!whole || !(PROJECT_QUERY_RE.test(whole) || ASKS_TEACHERS_RE.test(whole) || /\bRAAMP\b|\brural\s+access\b/i.test(whole) || namedTrackedMarket(whole) || PROJECT_WORD_RE.test(whole) || FACILITY_RE.test(whole))) return null;
   const named = opts.anyAgency ? null : namedAgency(whole);
   // Who runs an agency, or where it is: the directory of offices answers that.
   if (named && AGENCY_ITSELF_RE.test(whole) && !/\b(projects?|contracts?)\b/i.test(whole)) return null;
@@ -256,7 +254,7 @@ export function searchTrackedProjects(
 
   const asksForProjects = PROJECT_WORD_RE.test(whole) || GOVERNOR_DID_RE.test(whole);
   if (ROAD_USE_RE.test(q) && !asksForProjects) return null;
-  const facilityOnly = FACILITY_RE.test(q) && !WORKS_NOUN_RE.test(q) && !asksForProjects && !named && !namedTrackedMarket(whole);
+  const facilityOnly = FACILITY_RE.test(q) && !ASKS_TEACHERS_RE.test(whole) && !WORKS_NOUN_RE.test(q) && !asksForProjects && !named && !namedTrackedMarket(whole);
   if (facilityOnly && !opts.lastResort) return null;
 
   const projects = loadTrackedProjects();

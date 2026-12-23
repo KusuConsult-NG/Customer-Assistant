@@ -23,6 +23,7 @@
  *     said, never read back and never asked twice; no phone question.
  */
 import { searchTrackedProjects } from '../agent-tools/project-search';
+import { revenueFigures } from '../agent-tools/recorded-totals';
 import { isPlateauStateOrg, TEAM_PERSONAS, type AgentOrganization, type TeamPersona } from '../agent-tools/agent-tool-catalog';
 import { ASK_CALLBACK_TIME, ASK_CALLBACK_TIME_NOTE, NO_PROMISE_NOTE, callbackPreference } from '../agent-tools/agent-tools.service';
 import { normalizePlateauSearchQuery } from '../agent-tools/plateau-locations';
@@ -677,6 +678,57 @@ export function scenarios(org: { name: string }): Scenario[] {
       },
     },
     {
+      // Calls of 23 Dec 2026: "I don't have the exact figures", with most of them in the records.
+      name: 'D6e: schools built, teachers recruited and revenue collected are given, and what is not published is said',
+      vars: {
+        ...base,
+        sip_callerstatus: 'returning',
+        sip_callername: 'Steven',
+        sip_callerprofile: 'LGA: Jos North; ward: Rantya; community: Rantya; follow-up number: this number',
+        sip_callermissing: 'none',
+        sip_welcome: 'Welcome back, Steven. Are you still calling from Rantya?',
+      },
+      lookup: { ok: true, data: { known: true, name: 'Steven', lga: 'Jos North', ward: 'Rantya', community: 'Rantya', phoneConfirmedForFollowUp: true } },
+      lines: [
+        'Yes, I am.',
+        'How many secondary schools have been constructed, and how many new teachers have been recruited?',
+        'I would like to know what the internal revenue service has generated, what is PAYE and what is non PAYE taxes, for the year 2026.',
+      ],
+      check: (turns) => {
+        const p = commonProblems(turns);
+        const schools = turns[1]?.replies.join(' ') ?? '';
+        const money = turns[2]?.replies.join(' ') ?? '';
+        if (!/\b55\b|fifty[- ]five/i.test(schools)) p.push(`did not give the schools being built: "${schools}"`);
+        if (!/989|nine hundred and eighty[- ]nine/i.test(schools)) p.push(`did not give the teachers recruited: "${schools}"`);
+        if (/1,?971|one thousand,? nine hundred/i.test(schools)) p.push(`added two counts of the same teachers: "${schools}"`);
+        if (!/45\.1|forty[- ]five point one/i.test(money)) p.push(`did not give the revenue collected in 2025: "${money}"`);
+        if (!/not (yet )?(been )?(published|available)|n't (yet )?(been )?(published|available)|do(es)? not (yet )?(have|give|show|include)|don't (yet )?have/i.test(money)) p.push(`did not say the 2026 split is not published: "${money}"`);
+        return p;
+      },
+    },
+    {
+      // The same day: "projects executed by Ram" and Ministry of Works roads were both "I don't have that information".
+      name: 'D6f: the rural roads project is found as recognition writes it, and so are the Ministry of Works roads',
+      vars: {
+        ...base,
+        sip_callerstatus: 'returning',
+        sip_callername: 'Steven',
+        sip_callerprofile: 'LGA: Jos North; ward: Rantya; community: Rantya; follow-up number: this number',
+        sip_callermissing: 'none',
+        sip_welcome: 'Welcome back, Steven. Are you still calling from Rantya?',
+      },
+      lookup: { ok: true, data: { known: true, name: 'Steven', lga: 'Jos North', ward: 'Rantya', community: 'Rantya', phoneConfirmedForFollowUp: true } },
+      lines: ['Yes, I am.', 'What I want to know is the projects executed by Ram in the state.', 'Can you give me road projects by Ministry of Works in the state?'],
+      check: (turns) => {
+        const p = commonProblems(turns);
+        for (const [i, count] of [[1, /\b40\b|\bforty\b/i], [2, /\b37\b|thirty[- ]seven/i]] as Array<[number, RegExp]>) {
+          const said = turns[i]?.replies.join(' ') ?? '';
+          if (!count.test(said) || !/road/i.test(said)) p.push(`turn ${i + 1}: did not give the projects on record: "${said}"`);
+        }
+        return p;
+      },
+    },
+    {
       // Too many to say: the total, how it breaks down, the main ones, and a question that narrows it.
       name: 'D6c: a very long list is summed up and narrowed, and given in full when asked',
       vars: {
@@ -938,6 +990,8 @@ function standIn(sc: Scenario, name: string, args: Record<string, any>): unknown
     const q = normalizePlateauSearchQuery(rawQ);
     const projects = searchTrackedProjects(q);
     if (projects) return { ok: true, speak: projects.summary, data: { source: 'projects-2023-present', found: true } };
+    const revenue = revenueFigures(q);
+    if (revenue) return { ok: true, speak: revenue, data: { source: 'recorded-totals', found: true } };
     if (/information/i.test(q)) {
       return { ok: true, speak: 'The Commissioner for Information and Communication is Rt. Hon. Joyce Lohya Ramnap, M N I.', data: { found: true } };
     }

@@ -158,7 +158,7 @@ const PROJECTS_MAP = {
     "Silicon Plateau & Tech Ecosystem Collaboration: Hosting the Plateau State Tech Summit and partnering with NITDA, World Bank, PLATEC, and nHub."
   ],
   PSIRS: [
-    "Central Billing System (CBS) & Automated Tax Clearance Certificate (e-TCC): Fully automated taxpayer self-service portal (`psirs.gov.ng`) enabling online tax filing, instant electronic receipts, and e-TCC verification—growing Plateau's IGR from ~₦15B to over ₦38B–₦62B+.",
+    "Central Billing System (CBS) & Automated Tax Clearance Certificate (e-TCC): Fully automated taxpayer self-service portal (`psirs.gov.ng`) enabling online tax filing, instant electronic receipts, and e-TCC verification.",
     "Harmonized Informal Sector Revenue & Single-Haulage Ticketing: Digital POS/USSD ticketing eliminating multiple taxation and illegal roadblocks across all 17 LGAs."
   ],
   PSPBA: [
