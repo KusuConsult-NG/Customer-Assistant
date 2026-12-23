@@ -162,7 +162,7 @@ export default function PlatformConsolePage() {
     // A reason is required by the API and recorded against the suspension, so
     // it is collected here rather than sent blank and rejected.
     const reason = window.prompt(
-      `Suspend ${agency.name}?\n\nThis stops the agency answering citizens immediately — every member is signed out on their next action.\n\nState the reason (recorded, and shown to the agency):`
+      `Suspend ${agency.name}?\n\nEvery member is signed out on their next action and nobody there can sign in. The assistant keeps answering the agency’s phone line and WhatsApp.\n\nState the reason (recorded, and shown to the agency):`
     );
     if (reason === null) return;
     if (!reason.trim()) {

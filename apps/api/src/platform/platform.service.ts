@@ -396,8 +396,8 @@ export class PlatformService {
    * Take an agency out of service.
    *
    * This is not cosmetic: `JwtStrategy` refuses every member of a suspended
-   * agency on their next request, so the agency stops answering citizens
-   * straight away. A reason is REQUIRED — a suspension nobody can explain later
+   * agency on their next request. The assistant itself is not stopped: the phone
+   * line and WhatsApp go on answering citizens. A reason is REQUIRED — a suspension nobody can explain later
    * is indistinguishable from a mistake.
    */
   async suspendAgency(
