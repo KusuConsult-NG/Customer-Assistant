@@ -33,6 +33,17 @@ export function autoDialMode(): 'off' | 'trial' | 'on' {
   return trialNumbers().length ? 'trial' : 'on';
 }
 
+/**
+ * Whether the assistant rings this one by itself when its time comes, else staff must (owner, 22 Dec 2026): somebody
+ * promised a call, or with an update to tell them. Bookings from before the rule stay with staff.
+ */
+export function ringsItself(row: { promisedText: string; updateNote: string | null; phoneNumber: string }): boolean {
+  if (autoDialMode() === 'off') return false;
+  if (!CALL_PROMISES.includes(row.promisedText) && !row.updateNote) return false;
+  const only = trialNumbers();
+  return !only.length || only.includes(normalizePhoneNumber(row.phoneNumber));
+}
+
 /** A network or voicemail announcement, not the citizen. */
 const ANNOUNCEMENT = /switched off|not reachable|cannot be reached|not available at the moment|currently unavailable|leave (?:a|your) message|after the (?:tone|beep)|voice ?mail/i;
 
@@ -139,7 +150,6 @@ export class CallbackDispatcherService implements OnModuleInit, OnModuleDestroy 
 
     await this.settleFromCallLogs(now);
     const reopened = await this.reopenAbandoned(now);
-    const only = trialNumbers();
 
     // ── Why this reads far more rows than it will dial ─────────────────────
     //
@@ -187,9 +197,7 @@ export class CallbackDispatcherService implements OnModuleInit, OnModuleDestroy 
       // call within 48 hours. Only citizens who were promised that, or whose
       // booking has an update: bookings from before the rule stay with staff,
       // or switching this on would ring the whole backlog in one evening.
-      if (process.env.CALLBACK_AUTO_DIAL !== '1') continue;
-      if (!CALL_PROMISES.includes(row.promisedText) && !row.updateNote) continue;
-      if (only.length && !only.includes(normalizePhoneNumber(row.phoneNumber))) continue;
+      if (!ringsItself(row)) continue;
 
       // Our own line rings one citizen at a time: this one is rung on a later sweep, with no attempt used up.
       if (outgoingCalls.busy()) continue;

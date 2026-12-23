@@ -20,11 +20,14 @@
  */
 
 import React, { useCallback, useEffect, useState } from 'react';
-import { PhoneCall, Clock, CheckCircle2, XCircle, AlertTriangle, RefreshCw, Phone } from 'lucide-react';
+import { PhoneCall, Clock, CheckCircle2, XCircle, AlertTriangle, RefreshCw, Phone, Plus } from 'lucide-react';
 import { API_URL, apiFetch } from '@/lib/api';
 import { useToast } from '@/components/ui/Toast';
 import EmptyState from '@/components/ui/EmptyState';
 import { RoleNotice } from '@/components/RoleNotice';
+import { canWrite } from '@/lib/roles';
+import { fromLagosInput } from '@/lib/lagos-time';
+import { NewCallback, whoRings } from './NewCallback';
 
 type Callback = {
   id: string;
@@ -86,9 +89,9 @@ const CHIP = 'px-2.5 py-1 text-[10px] font-bold rounded-lg border whitespace-now
 const BUTTON = 'px-3 py-2 rounded-xl text-xs font-bold whitespace-nowrap disabled:opacity-50 transition-colors';
 const PLAIN = 'border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800';
 
-/** "Fri 25 Dec, 2:03 pm": read at a glance, no seconds. */
+/** "Fri 25 Dec, 2:03 pm" in Plateau State, whatever the computer is set to: read at a glance, no seconds. */
 const when = (iso: string) =>
-  new Date(iso).toLocaleString('en-NG', { weekday: 'short', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit', hour12: true });
+  new Date(iso).toLocaleString('en-NG', { timeZone: 'Africa/Lagos', weekday: 'short', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit', hour12: true });
 
 export default function CallbacksPage() {
   const toast = useToast();
@@ -96,6 +99,11 @@ export default function CallbacksPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
+  const [adding, setAdding] = useState(false);
+  const [booked, setBooked] = useState<string | null>(null);
+  // Read after mount: the server that first draws the page has no signed-in member.
+  const [mayBook, setMayBook] = useState(false);
+  useEffect(() => setMayBook(canWrite('/callbacks')), []);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -143,7 +151,7 @@ export default function CallbacksPage() {
       }
       if (body.status === 'COMPLETED') toast.success(`Recorded as reached — ${body.reference}`);
       else if (body.status === 'FAILED') toast.error(`No attempts left — ${body.reference} is now NOT REACHED for a supervisor`);
-      else toast.success(`Attempt ${body.attempts} recorded — next try ${new Date(body.dueAt).toLocaleString('en-NG')}`);
+      else toast.success(`Attempt ${body.attempts} recorded — next try ${when(body.dueAt)}`);
       await load();
     } catch (e: any) {
       toast.error(e?.message || 'Could not record the attempt');
@@ -211,12 +219,12 @@ export default function CallbacksPage() {
   };
 
   const reschedule = (r: Callback) => {
-    const when = window.prompt('New time agreed with the citizen (e.g. 2026-11-12 16:00)');
-    if (!when) return;
-    const parsed = new Date(when.replace(' ', 'T'));
-    if (Number.isNaN(parsed.getTime())) { toast.error('That is not a date and time.'); return; }
+    const at = window.prompt('New time agreed with the citizen (e.g. 2026-11-12 16:00)');
+    if (!at) return;
+    let dueAt: string;
+    try { dueAt = fromLagosInput(at.trim().replace(' ', 'T')); } catch { toast.error('That is not a date and time.'); return; }
     const preferredTime = window.prompt('What did they say suits them? (optional, e.g. "after 4pm")') ?? '';
-    patchJson(r, 'reschedule', { dueAt: parsed.toISOString(), ...(preferredTime ? { preferredTime } : {}) }, 'Rescheduled');
+    patchJson(r, 'reschedule', { dueAt, ...(preferredTime ? { preferredTime } : {}) }, 'Rescheduled');
   };
 
   const act = async (id: string, url: string, method: 'POST' | 'PATCH', label: string, path: string) => {
@@ -277,16 +285,42 @@ export default function CallbacksPage() {
             <PhoneCall className="w-6 h-6 text-brand-700 dark:text-brand-300" /> Callback Queue
           </h2>
           <p className="text-slate-600 dark:text-slate-400 text-sm mt-1">
-            Citizens the assistant promised a call back, and whether that promise was kept.
+            People we owe a call, and whether each one was reached.
           </p>
         </div>
-        <button
-          onClick={load}
-          className="whitespace-nowrap flex items-center gap-2 px-4 py-2.5 rounded-xl bg-brand-600 hover:bg-brand-700 text-white font-semibold text-sm transition-all shadow-sm"
-        >
-          <RefreshCw className="w-4 h-4" /> Refresh
-        </button>
+        <div className="flex flex-wrap gap-2">
+          {mayBook && (
+            <button
+              onClick={() => { setAdding(true); setBooked(null); }}
+              className="whitespace-nowrap flex items-center gap-2 px-4 py-2.5 rounded-xl bg-brand-600 hover:bg-brand-700 text-white font-semibold text-sm transition-all shadow-sm"
+            >
+              <Plus className="w-4 h-4" /> New callback
+            </button>
+          )}
+          <button onClick={load} className={`${BUTTON} ${PLAIN} flex items-center gap-2 px-4 py-2.5 !text-sm`}>
+            <RefreshCw className="w-4 h-4" /> Refresh
+          </button>
+        </div>
       </div>
+
+      {adding && (
+        <NewCallback
+          onClose={() => setAdding(false)}
+          onBooked={(b, name, hadMessage) => {
+            setAdding(false);
+            setBooked(
+              `${b.existing ? `${name} already had a callback waiting, so it was changed to` : `${name} is booked for`} ${when(b.dueAt)}. ` +
+                `Reference ${b.reference}. ${whoRings(b, hadMessage)}`,
+            );
+            load();
+          }}
+        />
+      )}
+      {booked && (
+        <p role="status" className="rounded-2xl border border-emerald-300 dark:border-emerald-500/40 bg-emerald-50 dark:bg-emerald-500/10 p-4 text-sm text-emerald-900 dark:text-emerald-200 break-words">
+          {booked}
+        </p>
+      )}
 
       <div className="grid grid-cols-3 gap-2 sm:gap-4">
         <Stat label="Open promises" value={open.length} icon={<Clock className="w-4 h-4" />} />
