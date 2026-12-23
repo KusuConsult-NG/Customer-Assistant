@@ -3,7 +3,7 @@
 import React, { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { api, API_URL, apiFetch } from '@/lib/api';
-import { addDays, dayLabel, formatLagos, fromLagosInput, lagosDay, lagosHour, mondayOf, toLagosInput } from '@/lib/lagos-time';
+import { addDays, dayLabel, lagosDateTime, fromLagosInput, lagosDay, lagosHour, mondayOf, toLagosInput } from '@/lib/lagos-time';
 import { RoleNotice } from '@/components/RoleNotice';
 import {
   Calendar as CalendarIcon,
@@ -406,7 +406,7 @@ export default function SchedulingPage() {
       kind === 'booking' ? fetchBookings : fetchReservations
     );
     if (ok) {
-      showToast(`${name} moved to ${formatLagos(iso)}.`);
+      showToast(`${name} moved to ${lagosDateTime(iso)}.`);
       setRescheduleFor(null); setNewTime('');
       setSelectedBooking(null); setSelectedReservation(null);
     }
@@ -675,7 +675,7 @@ export default function SchedulingPage() {
                     <td className="px-6 py-4 font-mono text-xs text-blue-700 dark:text-blue-400">{t.ticketNumber}</td>
                     <td className="px-6 py-4 text-slate-700 dark:text-slate-300">{t.subject}</td>
                     <td className="px-6 py-4 text-slate-600 dark:text-slate-400">{t.contactName || '—'}</td>
-                    <td className="px-6 py-4 text-slate-600 dark:text-slate-400 font-mono text-xs">{t.createdAt ? formatLagos(t.createdAt) : '—'}</td>
+                    <td className="px-6 py-4 text-slate-600 dark:text-slate-400 font-mono text-xs">{t.createdAt ? lagosDateTime(t.createdAt) : '—'}</td>
                     <td className="px-6 py-4">{getStatusBadge(t.status)}</td>
                   </tr>
                 ))}
@@ -719,7 +719,7 @@ export default function SchedulingPage() {
                         Ref {bookingRef(b)}
                       </div>
                     </td>
-                    <td className="px-6 py-4 text-slate-600 dark:text-slate-400 font-mono text-xs">{formatLagos(b.startTime)}</td>
+                    <td className="px-6 py-4 text-slate-600 dark:text-slate-400 font-mono text-xs">{lagosDateTime(b.startTime)}</td>
                     <td className="px-6 py-4 text-slate-600 dark:text-slate-400">{b.staffName || <span className="text-slate-500 dark:text-slate-400">unassigned</span>}</td>
                     <td className="px-6 py-4">{getStatusBadge(b.status)}</td>
                     <td className="px-6 py-4 text-right text-xs text-blue-700 dark:text-blue-400 group-hover:underline">Inspect Details →</td>
@@ -761,7 +761,7 @@ export default function SchedulingPage() {
                       {r.contact?.fullName ?? 'Unknown contact'}
                     </td>
                     <td className="px-6 py-4 text-slate-600 dark:text-slate-400 font-bold">{r.partySize} Guests</td>
-                    <td className="px-6 py-4 text-slate-600 dark:text-slate-400 font-mono text-xs">{formatLagos(r.reservationTime)}</td>
+                    <td className="px-6 py-4 text-slate-600 dark:text-slate-400 font-mono text-xs">{lagosDateTime(r.reservationTime)}</td>
                     <td className="px-6 py-4 text-slate-600 dark:text-slate-400">{r.tableOrRoomNumber || <span className="text-slate-500 dark:text-slate-400">—</span>}</td>
                     <td className="px-6 py-4">{getStatusBadge(r.status)}</td>
                     <td className="px-6 py-4 text-right text-xs text-blue-700 dark:text-blue-400 group-hover:underline">Inspect Details →</td>
@@ -785,7 +785,7 @@ export default function SchedulingPage() {
           <div className="w-full max-w-md bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-6 shadow-2xl space-y-4">
             <div className="flex items-center justify-between border-b border-slate-200 dark:border-slate-800 pb-3">
               <h3 className="font-bold text-slate-900 dark:text-white text-base">New Appointment Booking</h3>
-              <button onClick={() => setShowAddBookingModal(false)} className="text-slate-500 dark:text-slate-400 hover:text-slate-700 dark:text-slate-300">
+              <button aria-label="Close" onClick={() => setShowAddBookingModal(false)} className="text-slate-500 dark:text-slate-400 hover:text-slate-700 dark:text-slate-300">
                 <X className="w-5 h-5" />
               </button>
             </div>
@@ -850,7 +850,7 @@ export default function SchedulingPage() {
           <div className="w-full max-w-md bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-6 shadow-2xl space-y-4">
             <div className="flex items-center justify-between border-b border-slate-200 dark:border-slate-800 pb-3">
               <h3 className="font-bold text-slate-900 dark:text-white text-base">New Table / Room Reservation</h3>
-              <button onClick={() => setShowAddReservationModal(false)} className="text-slate-500 dark:text-slate-400 hover:text-slate-700 dark:text-slate-300">
+              <button aria-label="Close" onClick={() => setShowAddReservationModal(false)} className="text-slate-500 dark:text-slate-400 hover:text-slate-700 dark:text-slate-300">
                 <X className="w-5 h-5" />
               </button>
             </div>
@@ -910,7 +910,7 @@ export default function SchedulingPage() {
                 <span className="text-[10px] font-mono text-blue-700 dark:text-blue-400 uppercase tracking-widest font-bold">Booking Inspector</span>
                 <h3 className="text-xl font-bold text-slate-900 dark:text-white mt-0.5">{selectedBooking.contact?.fullName ?? 'Unknown contact'}</h3>
               </div>
-              <button
+              <button aria-label="Close"
                 onClick={() => setSelectedBooking(null)}
                 className="p-2 rounded-xl bg-slate-50 dark:bg-slate-800/60 hover:bg-white/[0.1] text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white transition-all"
               >
@@ -938,7 +938,7 @@ export default function SchedulingPage() {
                 </div>
                 <div className="p-3 rounded-xl bg-white dark:bg-slate-900/80 border border-slate-200 dark:border-slate-800 col-span-2">
                   <span className="text-[10px] text-slate-500 dark:text-slate-400 block">Scheduled Date & Time (WAT)</span>
-                  <span className="text-sm font-mono text-blue-700 dark:text-blue-300 font-semibold">{formatLagos(selectedBooking.startTime)}</span>
+                  <span className="text-sm font-mono text-blue-700 dark:text-blue-300 font-semibold">{lagosDateTime(selectedBooking.startTime)}</span>
                 </div>
                 <div className="p-3 rounded-xl bg-white dark:bg-slate-900/80 border border-slate-200 dark:border-slate-800">
                   <span className="text-[10px] text-slate-500 dark:text-slate-400 block">Reference</span>
@@ -946,7 +946,7 @@ export default function SchedulingPage() {
                 </div>
                 <div className="p-3 rounded-xl bg-white dark:bg-slate-900/80 border border-slate-200 dark:border-slate-800">
                   <span className="text-[10px] text-slate-500 dark:text-slate-400 block">Booked on</span>
-                  <span className="text-sm text-slate-800 dark:text-slate-200">{selectedBooking.createdAt ? formatLagos(selectedBooking.createdAt) : '—'}</span>
+                  <span className="text-sm text-slate-800 dark:text-slate-200">{selectedBooking.createdAt ? lagosDateTime(selectedBooking.createdAt) : '—'}</span>
                 </div>
                 <div className="p-3 rounded-xl bg-white dark:bg-slate-900/80 border border-slate-200 dark:border-slate-800 col-span-2">
                   <span className="text-[10px] text-slate-500 dark:text-slate-400 block">Notes</span>
@@ -1034,7 +1034,7 @@ export default function SchedulingPage() {
                 <span className="text-[10px] font-mono text-purple-700 dark:text-purple-400 uppercase tracking-widest font-bold">Reservation Inspector</span>
                 <h3 className="text-xl font-bold text-slate-900 dark:text-white mt-0.5">{selectedReservation.contact?.fullName ?? 'Unknown contact'}</h3>
               </div>
-              <button
+              <button aria-label="Close"
                 onClick={() => setSelectedReservation(null)}
                 className="p-2 rounded-xl bg-slate-50 dark:bg-slate-800/60 hover:bg-white/[0.1] text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white transition-all"
               >
@@ -1062,11 +1062,11 @@ export default function SchedulingPage() {
                 </div>
                 <div className="p-3 rounded-xl bg-white dark:bg-slate-900/80 border border-slate-200 dark:border-slate-800">
                   <span className="text-[10px] text-slate-500 dark:text-slate-400 block">Reserved For (WAT)</span>
-                  <span className="text-sm font-mono text-purple-700 dark:text-purple-300">{formatLagos(selectedReservation.reservationTime)}</span>
+                  <span className="text-sm font-mono text-purple-700 dark:text-purple-300">{lagosDateTime(selectedReservation.reservationTime)}</span>
                 </div>
                 <div className="p-3 rounded-xl bg-white dark:bg-slate-900/80 border border-slate-200 dark:border-slate-800">
                   <span className="text-[10px] text-slate-500 dark:text-slate-400 block">Made on</span>
-                  <span className="text-sm text-slate-800 dark:text-slate-200">{selectedReservation.createdAt ? formatLagos(selectedReservation.createdAt) : '—'}</span>
+                  <span className="text-sm text-slate-800 dark:text-slate-200">{selectedReservation.createdAt ? lagosDateTime(selectedReservation.createdAt) : '—'}</span>
                 </div>
                 <div className="p-3 rounded-xl bg-white dark:bg-slate-900/80 border border-slate-200 dark:border-slate-800 col-span-2">
                   <span className="text-[10px] text-slate-500 dark:text-slate-400 block">Special Requests & Dietary Notes</span>
@@ -1133,7 +1133,7 @@ export default function SchedulingPage() {
           <div className="w-full max-w-md bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-6 shadow-2xl space-y-4">
             <div className="flex items-center justify-between border-b border-slate-200 dark:border-slate-800 pb-3">
               <h3 className="font-bold text-slate-900 dark:text-white text-base">Move {rescheduleFor.name}</h3>
-              <button onClick={() => { setRescheduleFor(null); setActionError(null); }} className="text-slate-500 dark:text-slate-400 hover:text-slate-700 dark:hover:text-slate-300">
+              <button aria-label="Close" onClick={() => { setRescheduleFor(null); setActionError(null); }} className="text-slate-500 dark:text-slate-400 hover:text-slate-700 dark:hover:text-slate-300">
                 <X className="w-5 h-5" />
               </button>
             </div>
@@ -1175,7 +1175,7 @@ export default function SchedulingPage() {
               <h3 className="font-bold text-slate-900 dark:text-white text-base">
                 {reasonFor.action === 'cancel' ? `Cancel for ${reasonFor.name}` : `Refund request for ${reasonFor.name}`}
               </h3>
-              <button onClick={() => { setReasonFor(null); setActionError(null); }} className="text-slate-500 dark:text-slate-400 hover:text-slate-700 dark:hover:text-slate-300">
+              <button aria-label="Close" onClick={() => { setReasonFor(null); setActionError(null); }} className="text-slate-500 dark:text-slate-400 hover:text-slate-700 dark:hover:text-slate-300">
                 <X className="w-5 h-5" />
               </button>
             </div>

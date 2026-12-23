@@ -4,6 +4,7 @@ import { IndustryType } from '@ace/shared-types';
 import { OrganizationsService } from '../organizations/organizations.service';
 import { generateUniqueSlug } from '../common/slug';
 import { AceLogger } from '../config/logger';
+import { OPEN_TICKET_STATUSES } from '../common/ticket-status';
 
 const log = new AceLogger('PlatformService');
 
@@ -104,7 +105,7 @@ export class PlatformService {
         prisma.conversation.groupBy({ by: ['organizationId'], where, _count: { _all: true } }),
         prisma.ticket.groupBy({
           by: ['organizationId'],
-          where: { ...where, status: { in: ['OPEN', 'IN_PROGRESS', 'PENDING_CUSTOMER'] } },
+          where: { ...where, status: { in: [...OPEN_TICKET_STATUSES] } },
           _count: { _all: true },
         }),
         prisma.callLog.groupBy({ by: ['organizationId'], where, _count: { _all: true } }),
@@ -174,7 +175,7 @@ export class PlatformService {
       prisma.contact.count(),
       prisma.conversation.count(),
       prisma.callLog.count(),
-      prisma.ticket.count({ where: { status: { in: ['OPEN', 'IN_PROGRESS', 'PENDING_CUSTOMER'] } } }),
+      prisma.ticket.count({ where: { status: { in: [...OPEN_TICKET_STATUSES] } } }),
       prisma.booking.count(),
       prisma.message.count({ where: { sender: 'AI' } }),
       prisma.message.count(),

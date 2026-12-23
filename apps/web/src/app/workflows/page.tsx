@@ -19,6 +19,7 @@ import {
   MinusCircle,
   Clock,
 } from 'lucide-react';
+import { lagosDateTime } from '@/lib/lagos-time';
 
 /**
  * Workflow builder.
@@ -553,7 +554,7 @@ export default function WorkflowsPage() {
           result.status === 'SUCCEEDED'
             ? `Ran ${result.stepsExecuted} step(s) successfully.`
             : result.status === 'PAUSED'
-            ? `Ran ${result.stepsExecuted} step(s); paused until ${new Date(result.resumesAt).toLocaleString()}.`
+            ? `Ran ${result.stepsExecuted} step(s); paused until ${lagosDateTime(result.resumesAt)}.`
             : `Run failed after ${result.stepsExecuted} step(s): ${result.error ?? 'unknown error'}`,
       });
       await refreshRuns(activeWorkflow.id);
@@ -627,7 +628,7 @@ export default function WorkflowsPage() {
           }`}
         >
           <span>{statusNotice.text}</span>
-          <button onClick={() => setStatusNotice(null)}>
+          <button aria-label="Close" onClick={() => setStatusNotice(null)}>
             <X className="w-4 h-4" />
           </button>
         </div>
@@ -671,19 +672,19 @@ export default function WorkflowsPage() {
                     className={`w-2 h-2 rounded-full shrink-0 ${wf.isActive ? 'bg-emerald-500' : 'bg-slate-400'}`}
                   />
                 </div>
-                <p className="text-xs text-slate-500 dark:text-slate-400 truncate">
+                <p className="text-xs text-slate-600 dark:text-slate-400 truncate">
                   {TRIGGER_LABELS[wf.triggerType] ?? wf.triggerType}
                 </p>
-                <div className="flex items-center justify-between text-[10px] text-slate-500 dark:text-slate-400 pt-1">
-                  <span>{wf.runCount ?? 0} run(s)</span>
+                <div className="flex items-center justify-between text-[10px] text-slate-600 dark:text-slate-400 pt-1">
+                  <span>{(n => `${n} run${n === 1 ? "" : "s"}`)(wf.runCount ?? 0)}</span>
                   {wf.problems && wf.problems.length > 0 ? (
                     <span className="text-amber-700 dark:text-amber-400 font-semibold">Needs setup</span>
                   ) : (
-                    <span>{wf.nodes?.length || 0} nodes</span>
+                    <span>{(n => `${n} step${n === 1 ? "" : "s"}`)(wf.nodes?.length || 0)}</span>
                   )}
                 </div>
                 {wf.lastRun && (
-                  <div className="text-[10px] text-slate-500 dark:text-slate-400">
+                  <div className="text-[10px] text-slate-600 dark:text-slate-400">
                     Last: <span className={runStatusClass(wf.lastRun.status)}>{wf.lastRun.status}</span>
                   </div>
                 )}
@@ -732,7 +733,7 @@ export default function WorkflowsPage() {
                     <button
                       onClick={handleTestExecute}
                       disabled={testing}
-                      className="whitespace-nowrap flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-600/15 border border-emerald-300 dark:border-emerald-500/30 text-emerald-700 dark:text-emerald-400 hover:bg-emerald-600/25 text-xs font-semibold disabled:opacity-50"
+                      className="whitespace-nowrap flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-600/15 border border-emerald-300 dark:border-emerald-500/30 text-emerald-800 dark:text-emerald-400 hover:bg-emerald-600/25 text-xs font-semibold disabled:opacity-50"
                     >
                       <Play className="w-3.5 h-3.5" /> {testing ? 'Running…' : 'Run Now'}
                     </button>
@@ -742,7 +743,7 @@ export default function WorkflowsPage() {
                     >
                       <Save className="w-3.5 h-3.5" /> Save
                     </button>
-                    <button
+                    <button aria-label="Delete"
                       onClick={() => handleDeleteWorkflow(activeWorkflow.id)}
                       className="p-2 rounded-xl text-slate-500 dark:text-slate-400 hover:text-red-600 dark:hover:text-red-400 transition-colors"
                     >
@@ -918,7 +919,7 @@ export default function WorkflowsPage() {
                           >
                             <span className={`font-bold ${runStatusClass(run.status)}`}>{run.status}</span>
                             <span className="text-slate-500 dark:text-slate-400 truncate">
-                              {new Date(run.queuedAt).toLocaleString()}
+                              {lagosDateTime(run.queuedAt)}
                             </span>
                             {run.ranInline && (
                               <span className="text-[10px] px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400">
@@ -995,7 +996,7 @@ export default function WorkflowsPage() {
               <h2 className="text-lg font-bold text-slate-900 dark:text-white flex items-center gap-2">
                 <GitFork className="w-5 h-5 text-blue-700 dark:text-blue-400" /> New Workflow
               </h2>
-              <button onClick={() => setShowNewModal(false)} className="text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white">
+              <button aria-label="Close" onClick={() => setShowNewModal(false)} className="text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white">
                 <X className="w-5 h-5" />
               </button>
             </div>
@@ -1031,6 +1032,7 @@ export default function WorkflowsPage() {
               <div>
                 <label className="block text-slate-600 dark:text-slate-400 font-medium mb-1">Description (optional)</label>
                 <textarea
+                  aria-label="Description (optional)"
                   rows={2}
                   value={wfDescription}
                   onChange={(e) => setWfDescription(e.target.value)}
@@ -1067,7 +1069,7 @@ export default function WorkflowsPage() {
                 <Plus className="w-5 h-5 text-blue-700 dark:text-blue-400" />
                 {editingNodeId ? 'Edit step' : 'Add step'}
               </h2>
-              <button onClick={() => setShowNodeModal(false)} className="text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white">
+              <button aria-label="Close" onClick={() => setShowNodeModal(false)} className="text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white">
                 <X className="w-5 h-5" />
               </button>
             </div>

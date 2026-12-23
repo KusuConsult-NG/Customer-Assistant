@@ -1,4 +1,5 @@
 import {
+  BadRequestException,
   Controller, Post, Get, Body, Query, Req, Res,
   Headers, UseGuards, HttpCode,
 } from '@nestjs/common';
@@ -11,6 +12,7 @@ import { CallbackDispatcherService } from './callback-dispatcher.service';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { RolesGuard } from '../common/guards/roles.guard';
 import { Roles } from '../common/decorators/roles.decorator';
+import { normalizePhoneNumber } from '@ace/database';
 import { TelephonyProviderType, AuthUser, CallStatus } from '@ace/shared-types';
 
 @Controller('api/telephony')
@@ -372,9 +374,11 @@ export class TelephonyController {
     @Req() req: { user: AuthUser },
     @Body() body: { toNumber: string; provider?: TelephonyProviderType }
   ) {
+    const toNumber = typeof body?.toNumber === 'string' ? normalizePhoneNumber(body.toNumber) : '';
+    if (!/^\+\d{8,15}$/.test(toNumber)) throw new BadRequestException('Enter a full phone number to call, for example 08031234567.');
     return this.telephonyService.initiateOutboundCall(
       req.user.organizationId,
-      body.toNumber,
+      toNumber,
       body.provider
     );
   }

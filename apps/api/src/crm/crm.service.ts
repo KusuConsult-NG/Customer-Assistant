@@ -29,6 +29,18 @@ function referencePrefix(organizationName: string | null | undefined): string {
   return initials || 'REF';
 }
 
+/** A citizen record needs a name staff can read and a number that can be rung. */
+function nameToSave(value: unknown): string {
+  const name = typeof value === 'string' ? value.trim() : '';
+  if (!name) throw new BadRequestException('Enter the citizen’s name.');
+  return name;
+}
+function numberToSave(value: unknown): string {
+  const phone = typeof value === 'string' ? normalizePhoneNumber(value) : '';
+  if (!/^\+\d{8,15}$/.test(phone)) throw new BadRequestException('Enter a full phone number, for example 08031234567.');
+  return phone;
+}
+
 @Injectable()
 export class CrmService {
   constructor(
@@ -61,17 +73,19 @@ export class CrmService {
   }
 
   async createContact(organizationId: string, data: { fullName: string; phoneNumber: string; email?: string; tags?: string[]; address?: string; city?: string; state?: string }) {
+    const fullName = nameToSave(data?.fullName);
+    const phoneNumber = numberToSave(data?.phoneNumber);
     let contact;
     try {
       contact = await prisma.contact.create({
         data: {
           organizationId,
-          fullName: data.fullName,
+          fullName,
           // Stored canonical, so a number typed as 08012345678 is the same
           // record as the +234… one a call creates. The unique constraint on
           // [organizationId, phoneNumber] then catches the duplicate that used
           // to slip through as a differently-formatted string.
-          phoneNumber: normalizePhoneNumber(data.phoneNumber),
+          phoneNumber,
           email: data.email,
           tags: data.tags || [],
           // address/city/state existed in the schema from day one but were
@@ -474,8 +488,8 @@ export class CrmService {
     return prisma.contact.update({
       where: { id: contactId },
       data: {
-        ...(data.fullName !== undefined && { fullName: data.fullName }),
-        ...(data.phoneNumber !== undefined && { phoneNumber: normalizePhoneNumber(data.phoneNumber) }),
+        ...(data.fullName !== undefined && { fullName: nameToSave(data.fullName) }),
+        ...(data.phoneNumber !== undefined && { phoneNumber: numberToSave(data.phoneNumber) }),
         ...(data.email !== undefined && { email: data.email }),
         ...(data.tags !== undefined && { tags: data.tags }),
         ...(data.address !== undefined && { address: data.address }),
@@ -656,12 +670,15 @@ export class CrmService {
   }
 
   async searchContacts(organizationId: string, query: string) {
+    query = query.trim();
+    // Numbers are stored as +234803…, and people write 0803… or 0803 000 0000.
+    const digits = /^[+\d\s().-]+$/.test(query) ? query.replace(/\D/g, '').replace(/^0+/, '') : '';
     return prisma.contact.findMany({
       where: {
         organizationId,
         OR: [
           { fullName: { contains: query, mode: 'insensitive' } },
-          { phoneNumber: { contains: query } },
+          ...(digits ? [{ phoneNumber: { contains: digits } }] : []),
           { email: { contains: query, mode: 'insensitive' } },
         ],
       },

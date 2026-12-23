@@ -38,7 +38,10 @@ export class PrismaExceptionFilter implements ExceptionFilter {
     // Anything already expressed as an HTTP exception passes through untouched.
     if (exception instanceof HttpException) {
       const status = exception.getStatus();
-      return res.status(status).json(this.forAudience(host, exception.getResponse()));
+      const given = exception.getResponse();
+      // A bare sentence is wrapped: every screen reads `message`, and showed only "Request failed (429)".
+      const body = typeof given === 'string' ? { statusCode: status, message: given } : given;
+      return res.status(status).json(this.forAudience(host, body));
     }
 
     const message: string = exception?.message ?? '';
@@ -151,6 +154,31 @@ export class PrismaExceptionFilter implements ExceptionFilter {
         statusCode: 400,
         error: 'Bad Request',
         message: 'A referenced record does not exist.',
+      });
+    }
+
+    // ── The wrong kind of value was sent ───────────────────────────────────
+    // A number where text belongs, or a required field left out. Still logged:
+    // the screen that sent it may be the one at fault.
+    if (
+      exception?.name === 'PrismaClientValidationError' ||
+      (exception instanceof TypeError && /\.(trim|toLowerCase|toUpperCase|split|replace|slice|startsWith|match|map|filter|find|some|every) is not a function$/.test(message))
+    ) {
+      this.logger.error(`Wrong kind of value in a request: ${message}`, exception?.stack);
+      return res.status(HttpStatus.BAD_REQUEST).json({
+        statusCode: 400,
+        error: 'Bad Request',
+        message: 'Something in this form is missing or not the kind of value expected. Check it and try again.',
+      });
+    }
+
+    // ── Another service could not be reached ───────────────────────────────
+    if (exception instanceof TypeError && message === 'fetch failed') {
+      this.logger.error(`An outside service could not be reached: ${(exception.cause as Error | undefined)?.message ?? message}`, exception?.stack);
+      return res.status(HttpStatus.SERVICE_UNAVAILABLE).json({
+        statusCode: 503,
+        error: 'Service Unavailable',
+        message: 'An outside service this needs could not be reached. Please try again shortly.',
       });
     }
 

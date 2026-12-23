@@ -9,6 +9,7 @@ import {
   Save, CheckCircle2, AlertCircle, AlertTriangle, Eye, EyeOff, Copy, Plus,
   Globe, Zap, Shield, X, Loader2, ChevronDown, KeyRound, ScrollText, Landmark
 } from 'lucide-react';
+import { lagosDateTime, lagosTime } from '@/lib/lagos-time';
 
 type Tab = 'profile' | 'general' | 'whatsapp' | 'voice' | 'agent' | 'team' | 'activity' | 'apikeys';
 
@@ -312,15 +313,15 @@ function ProfileTab({ authHeaders, showToast }: any) {
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
           <div>
             <label className={labelCls}>Full Name</label>
-            <input type="text" value={user?.fullName || ''} disabled className={`${inputCls} opacity-50 cursor-not-allowed`} />
+            <input aria-label="Full name" type="text" value={user?.fullName || ''} disabled className={`${inputCls} opacity-50 cursor-not-allowed`} />
           </div>
           <div>
             <label className={labelCls}>Email Address</label>
-            <input type="email" value={user?.email || ''} disabled className={`${inputCls} opacity-50 cursor-not-allowed`} />
+            <input aria-label="Email address" type="email" value={user?.email || ''} disabled className={`${inputCls} opacity-50 cursor-not-allowed`} />
           </div>
           <div>
             <label className={labelCls}>Role</label>
-            <input type="text" value={user?.role || ''} disabled className={`${inputCls} opacity-50 cursor-not-allowed`} />
+            <input aria-label="Role" type="text" value={user?.role || ''} disabled className={`${inputCls} opacity-50 cursor-not-allowed`} />
           </div>
         </div>
       </Section>
@@ -445,7 +446,7 @@ function GeneralTab({ org, authHeaders, showToast, onSaved }: any) {
         </div>
         <div>
           <label className={labelCls}>Industry</label>
-          <input type="text" value={org?.industry || ''} disabled className={`${inputCls} opacity-50 cursor-not-allowed`} />
+          <input aria-label="Industry" type="text" value={org?.industry || ''} disabled className={`${inputCls} opacity-50 cursor-not-allowed`} />
         </div>
       </Section>
 
@@ -1161,7 +1162,7 @@ function WhatsAppTab({ org, authHeaders, showToast }: any) {
                     <p className="font-semibold">
                       {d.outcome.replace(/_/g, ' ')}
                       <span className="font-normal opacity-70">
-                        {' '}· {new Date(d.at).toLocaleTimeString()}
+                        {' '}· {lagosTime(d.at)}
                         {d.fromSuffix ? ` · from …${d.fromSuffix}` : ''}
                       </span>
                     </p>
@@ -1469,7 +1470,7 @@ function WhatsAppTab({ org, authHeaders, showToast }: any) {
               className={`${inputCls} pr-12`}
               placeholder={wa.accessToken ? `Current: ${wa.accessToken} — enter new to replace` : 'EAA...'}
             />
-            <button type="button" onClick={() => setShowToken(!showToken)} className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-500 dark:text-slate-400 hover:text-slate-700 dark:text-slate-300">
+            <button aria-label={showToken ? 'Hide' : 'Show'} type="button" onClick={() => setShowToken(!showToken)} className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-500 dark:text-slate-400 hover:text-slate-700 dark:text-slate-300">
               {showToken ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
             </button>
           </div>
@@ -1484,7 +1485,7 @@ function WhatsAppTab({ org, authHeaders, showToast }: any) {
               className={`${inputCls} pr-12`}
               placeholder={wa.webhookVerifyToken ? `Current: ${wa.webhookVerifyToken} — enter new to replace` : 'e.g. my_verify_token_123'}
             />
-            <button type="button" onClick={() => setShowVerifyToken(!showVerifyToken)} className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-500 dark:text-slate-400 hover:text-slate-700 dark:text-slate-300">
+            <button aria-label={showVerifyToken ? 'Hide' : 'Show'} type="button" onClick={() => setShowVerifyToken(!showVerifyToken)} className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-500 dark:text-slate-400 hover:text-slate-700 dark:text-slate-300">
               {showVerifyToken ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
             </button>
           </div>
@@ -2230,7 +2231,7 @@ function HostedAgentTab({ showToast }: any) {
                   placeholder={status?.fingerprint ? `Replace the current key (${status.fingerprint})` : 'sk_...'}
                   autoComplete="off"
                 />
-                <button type="button" onClick={() => setShowSecrets(!showSecrets)} className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-500 dark:text-slate-400 hover:text-slate-700 dark:hover:text-slate-300">
+                <button aria-label={showSecrets ? 'Hide' : 'Show'} type="button" onClick={() => setShowSecrets(!showSecrets)} className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-500 dark:text-slate-400 hover:text-slate-700 dark:hover:text-slate-300">
                   {showSecrets ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                 </button>
               </div>
@@ -2250,7 +2251,7 @@ function HostedAgentTab({ showToast }: any) {
                   placeholder={status?.webhookSecretConfigured ? 'Replace the current secret' : 'wsec_...'}
                   autoComplete="off"
                 />
-                <button type="button" onClick={() => setShowSecrets(!showSecrets)} className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-500 dark:text-slate-400 hover:text-slate-700 dark:hover:text-slate-300">
+                <button aria-label={showSecrets ? 'Hide' : 'Show'} type="button" onClick={() => setShowSecrets(!showSecrets)} className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-500 dark:text-slate-400 hover:text-slate-700 dark:hover:text-slate-300">
                   {showSecrets ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                 </button>
               </div>
@@ -2336,7 +2337,7 @@ function HostedAgentTab({ showToast }: any) {
 function AssistantNameStatus({ agent }: { agent: any }) {
   const last = agent.lastNameRotation;
   const when = (iso: string) => {
-    try { return new Date(iso).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' }); } catch { return iso; }
+    try { return lagosDateTime(iso); } catch { return iso; }
   };
   const trigger = (t: string) =>
     t === 'sync' ? 'Sync configuration' : t === 'call-ended' ? 'the end of a call' : t === 'lookup' ? 'a caller lookup' : t;
@@ -2420,11 +2421,11 @@ function CallHealthPanel({ health, error }: { health: any; error: string | null 
             <span className="font-semibold text-slate-700 dark:text-slate-300 tabular-nums">{r.count}</span>
             {r.kind !== 'normal' && (r.lastAt || r.calls?.length) ? (
               <div className="basis-full text-[11px] text-slate-500 dark:text-slate-400 space-y-0.5 mt-0.5">
-                {r.lastAt && <p>Last: {new Date(r.lastAt).toLocaleString()}</p>}
+                {r.lastAt && <p>Last: {lagosDateTime(r.lastAt)}</p>}
                 {/* Open each in ElevenLabs → Agents → Call History to read why it ended this way. */}
                 {(r.calls ?? []).map((c: any) => (
                   <p key={c.conversationId} className="font-mono">
-                    {c.at ? new Date(c.at).toLocaleString() : 'time unknown'} · {c.direction ?? 'direction unknown'}
+                    {c.at ? lagosDateTime(c.at) : 'time unknown'} · {c.direction ?? 'direction unknown'}
                     {c.durationSecs !== null && c.durationSecs !== undefined ? ` · ${c.durationSecs}s` : ''} · {c.conversationId}
                   </p>
                 ))}
@@ -2467,7 +2468,7 @@ function CallerRecognitionPanel({ recognition, windowHours }: { recognition: any
             </p>
             <p>
               {recognition.lastLookedUpAt
-                ? `The last call that was looked up: ${new Date(recognition.lastLookedUpAt).toLocaleString()}.`
+                ? `The last call that was looked up: ${lagosDateTime(recognition.lastLookedUpAt)}.`
                 : `No call in the last ${windowHours} hours was looked up.`}{' '}
               Usual causes: the platform was asleep or slow when the call came in, or the phone bridge&apos;s shared secret no longer matches the platform&apos;s. The State platform team can check both.
             </p>
@@ -2482,7 +2483,7 @@ function CallerRecognitionPanel({ recognition, windowHours }: { recognition: any
         <div className="text-[11px] text-slate-500 dark:text-slate-400 space-y-0.5">
           {recognition.recentMisses.map((c: any) => (
             <p key={c.conversationId} className="font-mono">
-              {c.at ? new Date(c.at).toLocaleString() : 'time unknown'} · not looked up
+              {c.at ? lagosDateTime(c.at) : 'time unknown'} · not looked up
               {c.durationSecs !== null && c.durationSecs !== undefined ? ` · ${c.durationSecs}s` : ''} · {c.conversationId}
             </p>
           ))}
@@ -2628,7 +2629,7 @@ function ActivityLogTab({ showToast }: any) {
                     </code>
                   </div>
                   <span className="text-[10px] text-slate-500 dark:text-slate-400 flex-shrink-0">
-                    {new Date(e.createdAt).toLocaleString('en-NG')}
+                    {lagosDateTime(e.createdAt)}
                   </span>
                 </div>
 

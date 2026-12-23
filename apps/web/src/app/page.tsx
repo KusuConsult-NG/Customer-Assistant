@@ -8,6 +8,8 @@ import {
   ArrowUpRight, AlertTriangle
 } from 'lucide-react';
 import Link from 'next/link';
+import { lagosTime, lagosToday } from '@/lib/lagos-time';
+import { greetingName } from '@/lib/greeting-name';
 
 /**
  * `null` means NOT KNOWN, and it is not interchangeable with 0.
@@ -201,7 +203,7 @@ export default function DashboardPage() {
       // The signed-in user's own name, from the session the login flow stored.
       try {
         const u = JSON.parse(localStorage.getItem('ace_user') || 'null');
-        if (u?.fullName) setFirstName(String(u.fullName).split(' ')[0]);
+        if (u?.fullName) setFirstName(greetingName(String(u.fullName)));
       } catch { /* a malformed session is not worth failing the dashboard over */ }
 
       const recentActivities: Activity[] = [];
@@ -212,10 +214,10 @@ export default function DashboardPage() {
           title: `Voice call ${c.status === 'COMPLETED' ? 'completed' : 'ended'}`,
           // A call log with no number is a WITHHELD caller, which is a fact
           // worth showing. "From Customer" said nothing and read like a name.
-          subtitle: `From ${c.fromNumber || 'a withheld number'} · ${Math.round((c.durationSeconds || 0) / 60)}m ${(c.durationSeconds || 0) % 60}s`,
+          subtitle: `${c.direction === 'OUTBOUND' ? `To ${c.toNumber || 'an unknown number'}` : `From ${c.fromNumber || 'a withheld number'}`} · ${Math.floor((c.durationSeconds || 0) / 60)}m ${(c.durationSeconds || 0) % 60}s`,
           // CallLog has startedAt, not createdAt — reading createdAt made every row
           // display the literal string "Recently".
-          time: c.startedAt ? new Date(c.startedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : 'Recently',
+          time: c.startedAt ? lagosTime(c.startedAt) : 'Recently',
           status: c.status,
         });
       });
@@ -259,7 +261,7 @@ export default function DashboardPage() {
     return () => { cancelled = true; };
   }, []);
 
-  const today = new Date().toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' });
+  const today = lagosToday(Date.now());
 
   /** An unknown figure is a dash. It is never a zero. */
   const num = (v: number | null) => (v === null ? '—' : v.toLocaleString());

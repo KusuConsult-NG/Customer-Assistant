@@ -6,6 +6,7 @@ import { CallRecordingPlayer } from '@/components/CallRecordingPlayer';
 import { RoleNotice } from '@/components/RoleNotice';
 import { canWrite, storedRole, type Role } from '@/lib/roles';
 import { AlertCircle, CheckCircle, ClipboardCheck, FileText, RefreshCw, RotateCcw, Save, User } from 'lucide-react';
+import { lagosDateTime } from '@/lib/lagos-time';
 
 /**
  * Call review (owner's rule, 20 Dec 2026).
@@ -35,7 +36,9 @@ interface Caller {
 interface CallRow {
   id: string;
   startedAt: string;
-  fromNumber: string;
+  /** The citizen's number, whoever placed the call. */
+  citizenNumber: string | null;
+  direction: string;
   durationSeconds: number;
   summary: string | null;
   reviewedAt: string | null;
@@ -64,7 +67,7 @@ const ACTIONS: Record<string, string> = {
   'call_review.reopened': 'Review reopened',
 };
 
-const when = (iso: string) => new Date(iso).toLocaleString('en-NG', { dateStyle: 'medium', timeStyle: 'short' });
+const when = (iso: string) => lagosDateTime(iso);
 const minutes = (s: number) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
 
 /** What a person said; the line's own guess is not a choice anyone made. */
@@ -243,7 +246,7 @@ export default function CallReviewPage() {
                 <span className="text-xs text-slate-500">{when(r.startedAt)}</span>
               </div>
               <div className="text-xs text-slate-500 mt-1 flex flex-wrap gap-x-3">
-                <span>{r.fromNumber}</span>
+                <span>{r.direction === 'OUTBOUND' ? `We called ${r.citizenNumber ?? 'an unknown number'}` : r.citizenNumber ?? 'Withheld number'}</span>
                 <span>{minutes(r.durationSeconds)}</span>
                 {r.caller?.community && <span>{r.caller.community}</span>}
                 {r.caller?.nameNeedsCheck && <span className="text-amber-700 dark:text-amber-400 font-medium">Name needs checking</span>}
@@ -278,7 +281,7 @@ export default function CallReviewPage() {
             <>
               <section className="rounded-xl border border-slate-200 dark:border-slate-800 p-4 space-y-3">
                 <div className="flex items-center justify-between gap-2 flex-wrap">
-                  <h2 className="font-semibold">{when(selected.startedAt)} · {selected.fromNumber} · {minutes(selected.durationSeconds)}</h2>
+                  <h2 className="font-semibold">{when(selected.startedAt)} · {selected.direction === 'OUTBOUND' ? `We called ${selected.citizenNumber ?? 'an unknown number'}` : selected.citizenNumber ?? 'Withheld number'} · {minutes(selected.durationSeconds)}</h2>
                   {selected.reviewedAt ? (
                     <span className="text-sm text-emerald-700 dark:text-emerald-400">Reviewed by {selected.reviewedBy ?? 'staff'}, {when(selected.reviewedAt)}</span>
                   ) : (
@@ -344,7 +347,7 @@ export default function CallReviewPage() {
                 {selected.transcriptCorrected && (
                   <p className="text-xs text-slate-500">Corrected by {selected.transcriptCorrectedBy ?? 'staff'}{selected.transcriptCorrectedAt ? `, ${when(selected.transcriptCorrectedAt)}` : ''}. The original is kept.</p>
                 )}
-                <textarea className={`${input} font-mono min-h-[18rem]`} disabled={!editable} value={transcript} onChange={(e) => setTranscript(e.target.value)} />
+                <textarea aria-label="Transcript" className={`${input} font-mono min-h-[18rem]`} disabled={!editable} value={transcript} onChange={(e) => setTranscript(e.target.value)} />
                 {editable && (
                   <div className="flex gap-2 flex-wrap">
                     <button

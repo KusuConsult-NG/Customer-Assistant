@@ -35,7 +35,8 @@ import { io } from 'socket.io-client';
 
 import { API_URL, clearSession, refreshSession } from '@/lib/api';
 import { ToastProvider } from '@/components/ui/Toast';
-import { canView, storedRole, type Role } from '@/lib/roles';
+import { SCREENS, canView, isLiaisonSession, storedRole, type Role } from '@/lib/roles';
+import { lagosTime } from '@/lib/lagos-time';
 
 /**
  * Routes reachable without a session.
@@ -177,6 +178,9 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         }
       } else if (token && pathname === '/login') {
         router.replace('/');
+      } else if (token && pathname === '/' && isLiaisonSession()) {
+        // Their work is the cases referred to them; the State's dashboard is refused to them.
+        router.replace('/cases');
       }
     };
 
@@ -276,7 +280,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
                 ? 'bg-[#0f172a]/95 border-r border-slate-800/80' 
                 : 'bg-white/90 border-r border-slate-200/80 shadow-sm'
             } backdrop-blur-xl ${sidebarOpen ? 'translate-x-0' : '-translate-x-full'} md:translate-x-0`}>
-              <button 
+              <button aria-label="Close" 
                 className="md:hidden absolute top-4 right-4 text-slate-500 dark:text-slate-400 hover:text-slate-200 z-50 p-1"
                 onClick={() => setSidebarOpen(false)}
               >
@@ -434,7 +438,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
                   : 'bg-white/80 border-slate-200/80'
               } backdrop-blur-xl z-20`}>
                 <div className="flex items-center gap-2 min-w-0 text-sm text-slate-500 dark:text-slate-400">
-                  <button 
+                  <button aria-label="Open menu" 
                     className="md:hidden mr-2 p-1.5 rounded-lg text-slate-500 dark:text-slate-400 hover:text-slate-200 hover:bg-slate-800/50" 
                     onClick={() => setSidebarOpen(true)}
                   >
@@ -444,7 +448,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
                   <span className="hidden sm:inline font-semibold truncate max-w-[14rem] text-brand-700 dark:text-brand-300">{user?.organizationName || 'Customer Care'}</span>
                   <ChevronRight className="hidden sm:inline w-3.5 h-3.5 opacity-60" />
                   <span className={`font-semibold capitalize truncate ${theme === 'dark' ? 'text-white' : 'text-slate-900'}`}>
-                    {pathname === '/' ? 'Executive Dashboard' : pathname.slice(1).replace(/-/g, ' ')}
+                    {pathname === '/' ? 'Executive Dashboard' : SCREENS[pathname]?.label ?? pathname.slice(1).replace(/-/g, ' ')}
                   </span>
                 </div>
 
@@ -474,7 +478,9 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
 
                   {/* Notifications Bell */}
                   <div className="relative">
-                    <button 
+                    <button
+                      aria-label={unreadCount > 0 ? `Notifications, ${unreadCount} new` : 'Notifications'}
+                      aria-expanded={showNotifications}
                       className={`relative p-2 rounded-xl border transition-colors ${
                         theme === 'dark'
                           ? 'bg-slate-800/50 border-slate-700/60 text-slate-300 hover:text-white hover:bg-slate-800'
@@ -504,7 +510,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
                                 <div className="w-2 h-2 mt-1.5 rounded-full bg-brand-600 dark:bg-brand-500 flex-shrink-0" style={{ opacity: n.read ? 0.3 : 1 }} />
                                 <div>
                                   <div className="text-xs font-medium">{n.text}</div>
-                                  <div className="text-[10px] text-slate-500 dark:text-slate-400 mt-1">{new Date(n.timestamp).toLocaleTimeString()}</div>
+                                  <div className="text-[10px] text-slate-500 dark:text-slate-400 mt-1">{lagosTime(n.timestamp)}</div>
                                 </div>
                               </div>
                             ))

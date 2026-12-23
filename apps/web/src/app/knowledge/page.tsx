@@ -12,6 +12,7 @@ import {
   Plus, X, ExternalLink, Database, Zap, Brain, MessageSquare,
   ChevronRight, Layers, ArrowUp, ArrowDown, Info, Download
 } from 'lucide-react';
+import { lagosDate } from '@/lib/lagos-time';
 
 interface KnowledgeDoc {
   id: string;
@@ -999,7 +1000,7 @@ export default function KnowledgePage() {
           <div className="w-full max-w-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-6 shadow-2xl space-y-4">
             <div className="flex items-center justify-between border-b border-slate-200 dark:border-slate-800 pb-3">
               <h2 className="text-lg font-bold text-slate-900 dark:text-white">Paste Knowledge Text</h2>
-              <button onClick={() => setShowPasteModal(false)} className="text-slate-500 dark:text-slate-400 hover:text-slate-700 dark:text-slate-300">
+              <button aria-label="Close" onClick={() => setShowPasteModal(false)} className="text-slate-500 dark:text-slate-400 hover:text-slate-700 dark:text-slate-300">
                 <X className="w-5 h-5" />
               </button>
             </div>
@@ -1045,7 +1046,7 @@ export default function KnowledgePage() {
           <div className="w-full max-w-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-6 shadow-2xl space-y-4">
             <div className="flex items-center justify-between border-b border-slate-200 dark:border-slate-800 pb-3">
               <h2 className="text-lg font-bold text-slate-900 dark:text-white">Add FAQ Rule</h2>
-              <button onClick={() => setShowFaqModal(false)} className="text-slate-500 dark:text-slate-400 hover:text-slate-700 dark:text-slate-300">
+              <button aria-label="Close" onClick={() => setShowFaqModal(false)} className="text-slate-500 dark:text-slate-400 hover:text-slate-700 dark:text-slate-300">
                 <X className="w-5 h-5" />
               </button>
             </div>
@@ -1121,7 +1122,7 @@ function GovernanceRow({ doc, onChanged }: { doc: any; onChanged: (d: any) => vo
         {status === 'APPROVED' ? 'Answering citizens' : status === 'WITHDRAWN' ? 'Withdrawn — not used' : 'Draft — not used until approved'}
       </span>
       {doc.mdaOwner && <span className="text-slate-500">Owner: {doc.mdaOwner}</span>}
-      {doc.verifiedAt && <span className="text-slate-500">Verified {new Date(doc.verifiedAt).toLocaleDateString()}</span>}
+      {doc.verifiedAt && <span className="text-slate-500">Verified {lagosDate(doc.verifiedAt)}</span>}
       {reviewOverdue && <span className="font-bold text-red-700 dark:text-red-400">Review overdue</span>}
       {status !== 'APPROVED' && (
         <button className="underline font-semibold text-slate-700 dark:text-slate-200" disabled={busy}
@@ -1176,7 +1177,7 @@ function KnowledgeGaps() {
           <li key={g.id} className="py-2 flex flex-wrap items-start justify-between gap-2">
             <div className="min-w-0">
               <p className="text-sm text-slate-800 dark:text-slate-100">“{g.sampleText}”</p>
-              <p className="text-[11px] text-slate-500">Asked {g.count} time{g.count === 1 ? '' : 's'} · last {new Date(g.lastAskedAt).toLocaleDateString()}{g.status === 'ASSIGNED' ? ' · assigned' : ''}</p>
+              <p className="text-[11px] text-slate-500">Asked {g.count} time{g.count === 1 ? '' : 's'} · last {lagosDate(g.lastAskedAt)}{g.status === 'ASSIGNED' ? ' · assigned' : ''}</p>
             </div>
             <div className="flex gap-2 text-xs">
               <button className="underline font-semibold" onClick={() => { const resolution = window.prompt('Where is the answer now? (document or FAQ title)'); if (resolution) update(g.id, { status: 'RESOLVED', resolution }); }}>Resolved</button>

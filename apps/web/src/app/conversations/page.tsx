@@ -6,6 +6,7 @@ import { API_URL, apiFetch } from '@/lib/api';
 import SharedEmptyState from '@/components/ui/EmptyState';
 import FlowInProgressPanel, { type FlowSnapshot } from '@/components/FlowInProgressPanel';
 import { RoleNotice } from '@/components/RoleNotice';
+import { lagosTime, lagosWhen } from '@/lib/lagos-time';
 
 interface Conversation {
   id: string;
@@ -344,7 +345,7 @@ export default function ConversationsPage() {
                   <div className="flex items-center justify-between mb-1">
                     <h4 className="text-sm font-bold text-slate-900 dark:text-slate-100 truncate">{conv.contactName || conv.contactPhone}</h4>
                     <span className="text-[10px] text-slate-500 dark:text-slate-400 whitespace-nowrap ml-2">
-                      {new Date(conv.updatedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                      {lagosWhen(conv.updatedAt)}
                     </span>
                   </div>
                   <div className="flex items-center justify-between gap-2">
@@ -472,7 +473,7 @@ export default function ConversationsPage() {
                             rendered "Invalid Date" on every message in the thread. The
                             optimistic bubble below sets `sentAt` too; `createdAt` is kept
                             as a fallback for any caller still sending it. */}
-                        {new Date(msg.sentAt ?? msg.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                        {lagosTime(msg.sentAt ?? msg.createdAt)}
                       </div>
                     </div>
                   </div>
@@ -512,7 +513,7 @@ export default function ConversationsPage() {
                     placeholder="Type a WhatsApp reply..."
                     className="flex-1 bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 rounded-xl px-4 py-3 text-sm text-slate-900 dark:text-white placeholder-gray-500 focus:outline-none focus:border-blue-500/50"
                   />
-                  <button
+                  <button aria-label="Send reply"
                     type="submit"
                     disabled={!newMessage.trim()}
                     className="px-4 py-3 bg-brand-600 hover:bg-blue-700 disabled:opacity-50 text-white rounded-xl flex items-center justify-center transition-colors"

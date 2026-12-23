@@ -18,6 +18,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { api } from '@/lib/api';
 import { RoleNotice } from '@/components/RoleNotice';
 import { AlertTriangle, CheckCircle2, FileSpreadsheet, Landmark, MapPin, RefreshCw, Search, Upload } from 'lucide-react';
+import { lagosDateTime } from '@/lib/lagos-time';
 
 type Doc = {
   id: string; title: string; documentType: string; fiscalYear: number; status: 'DRAFT' | 'APPROVED' | 'WITHDRAWN';
@@ -98,14 +99,17 @@ export default function BudgetPage() {
   }, []);
   useEffect(() => { load(); }, [load]);
 
-  async function run(id: string, fn: () => Promise<unknown>, ok?: string) {
+  /** Whether it was done; the reason is on the page when it was not. */
+  async function run(id: string, fn: () => Promise<unknown>, ok?: string): Promise<boolean> {
     setBusy(id); setError(null); setNotice(null);
     try {
       await fn();
       if (ok) setNotice(ok);
       await load();
+      return true;
     } catch (e: any) {
       setError(String(e?.message ?? e));
+      return false;
     } finally {
       setBusy(null);
     }
@@ -226,7 +230,7 @@ function Documents(props: {
   docs: Doc[] | null;
   busy: string | null;
   validations: Record<string, Validation>;
-  onCreate: (b: { title: string; documentType: string; fiscalYear: number; sourceUrl?: string; reportingPeriod?: string; declaredTotal?: string }) => void;
+  onCreate: (b: { title: string; documentType: string; fiscalYear: number; sourceUrl?: string; reportingPeriod?: string; declaredTotal?: string }) => Promise<boolean>;
   onImport: (id: string, csv: string) => void;
   onValidate: (id: string) => void;
   onApprove: (id: string) => void;
@@ -247,9 +251,9 @@ function Documents(props: {
         </p>
         <form
           className="grid gap-3 mt-4 sm:grid-cols-2 lg:grid-cols-3"
-          onSubmit={(e) => {
+          onSubmit={async (e) => {
             e.preventDefault();
-            props.onCreate({
+            const saved = await props.onCreate({
               title: form.title,
               documentType: form.documentType,
               fiscalYear: Number(form.fiscalYear),
@@ -257,6 +261,8 @@ function Documents(props: {
               ...(form.reportingPeriod ? { reportingPeriod: form.reportingPeriod } : {}),
               ...(form.declaredTotal ? { declaredTotal: form.declaredTotal } : {}),
             });
+            // Left filled in, a second press made a second draft of the same document.
+            if (saved) setForm({ ...form, title: '', sourceUrl: '', reportingPeriod: '', declaredTotal: '' });
           }}
         >
           <div className="sm:col-span-2">
@@ -508,7 +514,7 @@ function Projects(props: {
                 <div className="min-w-0">
                   <p className="text-xs font-semibold text-slate-800 dark:text-slate-100">{o.project.name}{o.project.lga ? ` · ${o.project.lga}` : ''}</p>
                   <p className="text-xs text-slate-600 dark:text-slate-300 mt-1">"{o.text}"</p>
-                  <p className="text-[11px] text-slate-400 mt-1">{new Date(o.createdAt).toLocaleString()} {o.channel ? `· ${o.channel}` : ''}</p>
+                  <p className="text-[11px] text-slate-400 mt-1">{lagosDateTime(o.createdAt)} {o.channel ? `· ${o.channel}` : ''}</p>
                 </div>
                 <button className={btn} onClick={() => props.onReferred(o.id)} disabled={props.busy === `o-${o.id}`}>Mark referred</button>
               </li>

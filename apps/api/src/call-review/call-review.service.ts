@@ -73,6 +73,7 @@ export class CallReviewService {
           id: true,
           startedAt: true,
           fromNumber: true,
+          toNumber: true,
           direction: true,
           status: true,
           durationSeconds: true,
@@ -89,6 +90,7 @@ export class CallReviewService {
     ]);
     const data = rows.map(({ recordingUrl, contact, ...r }) => ({
       ...r,
+      citizenNumber: r.direction === 'OUTBOUND' ? r.toNumber : r.fromNumber,
       recordingPlayable: recordingPlayable({ recordingUrl, fromNumber: r.fromNumber, status: r.status, durationSeconds: r.durationSeconds }, !!agent?.agentId),
       caller: callerDetails(contact),
     }));
@@ -115,6 +117,7 @@ export class CallReviewService {
       startedAt: call.startedAt,
       endedAt: call.endedAt,
       fromNumber: call.fromNumber,
+      citizenNumber: call.direction === 'OUTBOUND' ? call.toNumber : call.fromNumber,
       direction: call.direction,
       status: call.status,
       durationSeconds: call.durationSeconds,

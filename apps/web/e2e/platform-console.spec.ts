@@ -122,7 +122,11 @@ test.afterAll(async () => {
   // ANOTHER worker's agencies while it was still using them — which surfaced
   // as this file intermittently failing one assertion in a full run and
   // passing every time it ran alone.
-  for (const id of createdOrgIds) {
+  // This hook can run more than once in a worker, with tests of this file after
+  // it. They must seed again: a remembered operator who has just been deleted is
+  // sent to sign in, over and over.
+  seeded = null;
+  for (const id of createdOrgIds.splice(0)) {
     await prisma.auditLog.deleteMany({ where: { organizationId: id } });
     await prisma.organization.delete({ where: { id } }).catch(() => {});
   }

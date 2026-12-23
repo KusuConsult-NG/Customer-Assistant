@@ -238,7 +238,7 @@ export default function WhiteLabelPage() {
                           )}
                         </div>
                         {ev.delivered ? (
-                          <button type="button" onClick={() => toggleEvent(ev.key)} className="flex-shrink-0">
+                          <button type="button" role="switch" aria-checked={isWebhookEventEnabled(enabledEvents, ev.key)} aria-label={ev.label} onClick={() => toggleEvent(ev.key)} className="flex-shrink-0">
                             {isWebhookEventEnabled(enabledEvents, ev.key)
                               ? <ToggleRight className="w-8 h-8 text-blue-700 dark:text-blue-400" />
                               : <ToggleLeft className="w-8 h-8 text-slate-500 dark:text-slate-400" />

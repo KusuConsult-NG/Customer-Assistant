@@ -344,11 +344,13 @@ export function searchTrackedProjects(
     'health', 'school', 'schools', 'education', 'agriculture', 'power', 'energy', 'work', 'works', 'street', 'cost',
     'value', 'worth', 'price', 'amount', 'contract', 'percentage', 'percent', 'completion', 'status', 'agency', 'budget',
   ]);
+  // The words of the area asked about ("Langtang", "north") say where, not which project.
+  const areaWords = explicitLga ? explicitLga.toLowerCase().replace(/[^a-z0-9\s]+/g, ' ').split(/\s+/) : [];
   const queryTerms = q
     .toLowerCase()
     .replace(/[^a-z0-9\s]+/g, ' ')
     .split(/\s+/)
-    .filter((w) => w.length >= 4 && !stopWords.has(w) && !(bothLangtangs && w === 'langtang') && !locData.lgas.some((l) => normalizePlace(l.name) === w));
+    .filter((w) => w.length >= 4 && !stopWords.has(w) && !(bothLangtangs && w === 'langtang') && !locData.lgas.some((l) => normalizePlace(l.name) === w) && !areaWords.includes(w));
   const asksSpecificallyForRoads = /\b(road|roads|highway|bridge|asphalt|flyover|interchange)\b/i.test(q) && !/\b(solar|grid|street\s*light)\b/i.test(q);
 
   if (!named && !normLga && matchedSectors.length === 0 && !targetYear && !wantCompleted && !wantOngoing && queryTerms.length === 0) {

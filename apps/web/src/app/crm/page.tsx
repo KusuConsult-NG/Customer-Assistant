@@ -15,6 +15,7 @@ import {
   AlertCircle, XCircle, ArrowUpRight, LayoutGrid, List,
   Download, ArrowRight, FileText, ExternalLink, ShieldCheck, Target, DollarSign
 } from 'lucide-react';
+import { lagosDate, lagosDateTime } from '@/lib/lagos-time';
 
 type Tab = 'enrollees' | 'contacts' | 'leads' | 'deals' | 'tickets';
 type ViewMode = 'table' | 'kanban';
@@ -272,10 +273,21 @@ export default function CrmPage() {
   useEffect(() => { fetchAll(); }, [fetchAll]);
 
   /** After a record is added: say whose it is when the number was already on file. */
+  /** Show the officer the record they just saved: its own list, unfiltered, and a word that it was saved. */
   const handleAdded = (filedUnder?: any) => {
+    const added = modalType && ({
+      contact: ['contacts', 'Citizen saved.'],
+      lead: ['leads', 'Inquiry saved.'],
+      deal: ['deals', 'Programme record saved.'],
+      ticket: ['tickets', 'Case ticket saved.'],
+    } as const)[modalType];
+    if (added) {
+      setTab(added[0]);
+      setSearch('');
+      toast.success(filedUnder ? `${added[1]} That number is already on file as ${filedUnder.fullName}, so it was added to them.` : added[1]);
+    }
     setModalType(null);
     setTicketContact(null);
-    if (filedUnder) toast.success(`That number is already on file as ${filedUnder.fullName}, so the record was added to them.`);
     fetchAll();
   };
 
@@ -707,7 +719,7 @@ function ContactsTable({ searchQuery, refreshKey, onAdd, onSelectContact, onDele
                       )}
                     </div>
                   </td>
-                  <td className="px-5 py-4 text-slate-500 dark:text-slate-400 text-xs">{c.createdAt ? new Date(c.createdAt).toLocaleDateString() : '—'}</td>
+                  <td className="px-5 py-4 text-slate-500 dark:text-slate-400 text-xs">{c.createdAt ? lagosDate(c.createdAt) : '—'}</td>
                   <td className="px-5 py-4 text-right space-x-2">
                     <button
                       onClick={(e) => { e.stopPropagation(); onSelectContact(c); }}
@@ -715,7 +727,7 @@ function ContactsTable({ searchQuery, refreshKey, onAdd, onSelectContact, onDele
                     >
                       View Profile
                     </button>
-                    <button onClick={(e) => { e.stopPropagation(); onDelete(c.id); }} className="p-1.5 rounded-lg bg-red-50 dark:bg-red-500/10 text-red-700 dark:text-red-400 hover:bg-red-100 dark:hover:bg-red-100 dark:bg-red-500/20 transition-all">
+                    <button aria-label="Delete" onClick={(e) => { e.stopPropagation(); onDelete(c.id); }} className="p-1.5 rounded-lg bg-red-50 dark:bg-red-500/10 text-red-700 dark:text-red-400 hover:bg-red-100 dark:hover:bg-red-100 dark:bg-red-500/20 transition-all">
                       <Trash2 className="w-4 h-4" />
                     </button>
                   </td>
@@ -845,9 +857,9 @@ function LeadsTable({ data, loading, onAdd, onRefresh, onDelete }: { data: any[]
                 ))}
               </select>
             </td>
-            <td className="px-5 py-4 text-slate-500 dark:text-slate-400 text-xs">{l.createdAt ? new Date(l.createdAt).toLocaleDateString() : '—'}</td>
+            <td className="px-5 py-4 text-slate-500 dark:text-slate-400 text-xs">{l.createdAt ? lagosDate(l.createdAt) : '—'}</td>
             <td className="px-5 py-4 text-right">
-              <button onClick={() => onDelete(l.id)} className="p-1.5 rounded-lg bg-red-50 dark:bg-red-500/10 text-red-700 dark:text-red-400 hover:bg-red-100 dark:bg-red-500/20 transition-all">
+              <button aria-label="Delete" onClick={() => onDelete(l.id)} className="p-1.5 rounded-lg bg-red-50 dark:bg-red-500/10 text-red-700 dark:text-red-400 hover:bg-red-100 dark:bg-red-500/20 transition-all">
                 <Trash2 className="w-4 h-4" />
               </button>
             </td>
@@ -909,10 +921,10 @@ function DealsTable({ onePage, data, loading, onAdd, onDelete, onQuote }: { /** 
               <td className="px-5 py-4 text-slate-600 dark:text-slate-400 text-xs">{d.contact?.fullName || '—'}</td>
               <td className="px-5 py-4 font-bold text-emerald-700 dark:text-emerald-400">₦{(d.amount || 0).toLocaleString()}</td>
               <td className="px-5 py-4"><Badge text={d.stage || '—'} color={statusColor(d.stage)} /></td>
-              <td className="px-5 py-4 text-slate-500 dark:text-slate-400 text-xs">{d.createdAt ? new Date(d.createdAt).toLocaleDateString() : '—'}</td>
+              <td className="px-5 py-4 text-slate-500 dark:text-slate-400 text-xs">{d.createdAt ? lagosDate(d.createdAt) : '—'}</td>
               <td className="px-5 py-4 text-right space-x-2">
                 <button onClick={() => onQuote(d.id)} className="px-2 py-1.5 rounded-lg bg-purple-50 dark:bg-purple-500/10 text-purple-700 dark:text-purple-400 hover:bg-purple-100 dark:bg-purple-500/20 text-xs font-semibold transition-all">Generate Quotation</button>
-                <button onClick={() => onDelete(d.id)} className="p-1.5 rounded-lg bg-red-50 dark:bg-red-500/10 text-red-700 dark:text-red-400 hover:bg-red-100 dark:bg-red-500/20 transition-all"><Trash2 className="w-4 h-4" /></button>
+                <button aria-label="Delete" onClick={() => onDelete(d.id)} className="p-1.5 rounded-lg bg-red-50 dark:bg-red-500/10 text-red-700 dark:text-red-400 hover:bg-red-100 dark:bg-red-500/20 transition-all"><Trash2 className="w-4 h-4" /></button>
               </td>
             </tr>
           ))}
@@ -950,13 +962,13 @@ function DealsKanban({ data, loading, onAdd, onRefresh, onDelete, onQuote }: { d
                   <div key={deal.id} className="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 space-y-2 hover:border-blue-200 dark:border-blue-500/30 transition-all">
                     <div className="flex items-center justify-between">
                       <p className="font-semibold text-sm text-slate-900 dark:text-white">{deal.title}</p>
-                      <button onClick={() => onDelete(deal.id)} className="text-slate-500 dark:text-slate-400 hover:text-red-600 dark:text-red-400"><Trash2 className="w-3.5 h-3.5" /></button>
+                      <button aria-label="Delete" onClick={() => onDelete(deal.id)} className="text-slate-500 dark:text-slate-400 hover:text-red-600 dark:text-red-400"><Trash2 className="w-3.5 h-3.5" /></button>
                     </div>
                     <p className="text-xs text-slate-600 dark:text-slate-400">{deal.contact?.fullName || 'No contact'}</p>
                     <p className="text-sm font-bold text-emerald-700 dark:text-emerald-400">₦{(deal.amount || 0).toLocaleString()}</p>
                     <button onClick={() => onQuote(deal.id)} className="w-full mt-1 py-1 text-[10px] rounded bg-purple-50 dark:bg-purple-500/10 text-purple-700 dark:text-purple-400 font-bold border border-purple-200 dark:border-purple-500/20 hover:bg-purple-100 dark:bg-purple-500/20">Generate Quotation</button>
                     <div className="pt-2 border-t border-slate-200 dark:border-slate-800 flex items-center justify-between">
-                      <span className="text-[10px] text-slate-500 dark:text-slate-400">{new Date(deal.createdAt).toLocaleDateString()}</span>
+                      <span className="text-[10px] text-slate-500 dark:text-slate-400">{lagosDate(deal.createdAt)}</span>
                       <select
                         value={deal.stage}
                         onChange={e => updateStage(deal.id, e.target.value)}
@@ -1037,9 +1049,9 @@ function TicketsTable({ data, loading, onAdd, onRefresh, onDelete }: { data: any
                 {TICKET_STATUSES.map(s => <option key={s} value={s} className="bg-slate-50 dark:bg-slate-50 dark:bg-slate-900/90 border border-slate-200 dark:border-slate-800 shadow-sm text-slate-900 dark:text-white">{s}</option>)}
               </select>
             </td>
-            <td className="px-5 py-4 text-slate-500 dark:text-slate-400 text-xs">{t.createdAt ? new Date(t.createdAt).toLocaleDateString() : '—'}</td>
+            <td className="px-5 py-4 text-slate-500 dark:text-slate-400 text-xs">{t.createdAt ? lagosDate(t.createdAt) : '—'}</td>
             <td className="px-5 py-4 text-right">
-              <button onClick={() => onDelete(t.id)} className="p-1.5 rounded-lg bg-red-50 dark:bg-red-500/10 text-red-700 dark:text-red-400 hover:bg-red-100 dark:bg-red-500/20 transition-all"><Trash2 className="w-4 h-4" /></button>
+              <button aria-label="Delete" onClick={() => onDelete(t.id)} className="p-1.5 rounded-lg bg-red-50 dark:bg-red-500/10 text-red-700 dark:text-red-400 hover:bg-red-100 dark:bg-red-500/20 transition-all"><Trash2 className="w-4 h-4" /></button>
             </td>
           </tr>
         ))}
@@ -1055,7 +1067,7 @@ function ModalWrapper({ title, onClose, children }: { title: string; onClose: ()
       <div className="w-full max-w-md bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-6 shadow-2xl space-y-4">
         <div className="flex items-center justify-between border-b border-slate-200 dark:border-slate-800 pb-3">
           <h2 className="text-lg font-bold text-slate-900 dark:text-white">{title}</h2>
-          <button onClick={onClose} className="text-slate-500 dark:text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 transition-colors">
+          <button aria-label="Close" onClick={onClose} className="text-slate-500 dark:text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 transition-colors">
             <X className="w-5 h-5" />
           </button>
         </div>
@@ -1067,10 +1079,10 @@ function ModalWrapper({ title, onClose, children }: { title: string; onClose: ()
 
 function Field({ label, children }: { label: string; children: React.ReactNode }) {
   return (
-    <div>
-      <label className="text-xs font-bold text-slate-700 dark:text-slate-300 mb-1.5 block">{label}</label>
+    <label className="block">
+      <span className="text-xs font-bold text-slate-700 dark:text-slate-300 mb-1.5 block">{label}</span>
       {children}
-    </div>
+    </label>
   );
 }
 
@@ -1533,7 +1545,7 @@ function ContactDetailModal({ contact, onClose, onErased, onOpenTicket }: { cont
             <Users className="w-4 h-4 text-indigo-700 dark:text-indigo-400" />
             <h2 className="text-sm font-extrabold text-slate-900 dark:text-white uppercase tracking-wider">Customer Profile 360°</h2>
           </div>
-          <button 
+          <button aria-label="Close" 
             onClick={onClose}
             className="p-1.5 rounded-lg text-slate-500 dark:text-slate-400 hover:text-slate-700 dark:hover:text-white hover:bg-slate-200 dark:hover:bg-slate-800 transition-colors"
           >
@@ -1650,7 +1662,7 @@ function ContactDetailModal({ contact, onClose, onErased, onOpenTicket }: { cont
                 </div>
                 <div className="flex justify-between items-center text-xs">
                   <span className="text-slate-500 dark:text-slate-400 font-medium">First Interaction</span>
-                  <span className="text-slate-900 dark:text-slate-200 font-bold">{contact.createdAt ? new Date(contact.createdAt).toLocaleString() : '—'}</span>
+                  <span className="text-slate-900 dark:text-slate-200 font-bold">{contact.createdAt ? lagosDateTime(contact.createdAt) : '—'}</span>
                 </div>
                 <div className="flex justify-between items-center text-xs">
                   <span className="text-slate-500 dark:text-slate-400 font-medium">Primary Channel</span>
@@ -1701,7 +1713,7 @@ function ContactDetailModal({ contact, onClose, onErased, onOpenTicket }: { cont
                       <div className="flex items-start justify-between gap-3">
                         <span className="text-xs font-extrabold text-slate-800 dark:text-slate-100">{e.title}</span>
                         <span className="text-[10px] font-mono text-slate-500 dark:text-slate-400 shrink-0">
-                          {e.timestamp ? new Date(e.timestamp).toLocaleString() : ''}
+                          {e.timestamp ? lagosDateTime(e.timestamp) : ''}
                         </span>
                       </div>
                       {e.description && (

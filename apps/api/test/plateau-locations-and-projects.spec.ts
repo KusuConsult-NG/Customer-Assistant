@@ -351,6 +351,33 @@ describe('Several local governments named in one question', () => {
     expect(r.summary).toMatch(/in Bokkos LGA/);
     expect(r.summary).toMatch(/in Namu, Qua'an Pan LGA/);
   });
+  // 24 Dec 2026: "projects in Langtang North" was taken as its town, Langtang, and left out its two roads.
+  it('each of the 17 asked for alone, and beside any other, is answered whole, with every project of its own (more than 15 are summed up)', () => {
+    const lgas = loadPlateauLocations().lgas.map((l) => l.name);
+    for (const a of lgas) {
+      const r = searchTrackedProjects(`Which projects are in ${a}?`)!;
+      expect(r.summary).toMatch(new RegExp(`^Found \\d+ tracked government projects in ${a} LGA`));
+      const own = Number(/^Found (\d+)/.exec(r.summary)![1]) > 15 ? [] : loadTrackedProjects().filter((p) => p.lgas.length === 1 && p.lgas[0] === a);
+      for (const p of own) {
+        expect(r.summary).toContain(p.title.replace(/\s+/g, ' ').trim().slice(0, 30));
+      }
+      for (const b of lgas.filter((x) => x !== a)) {
+        const both = searchTrackedProjects(`projects in ${a} and ${b}`)!.summary;
+        expect(both).toContain(`in ${a} LGA`);
+        expect(both).toContain(`in ${b} LGA`);
+      }
+    }
+  });
+  it('newest first for each of the 17: a word of the area\'s own name is not a project asked for by name', () => {
+    for (const { name } of loadPlateauLocations().lgas) {
+      const own = searchTrackedProjects(`Which projects are in ${name}?`)!.top.filter((p) => !p.isStatewide && p.lgas.length <= 4).map((p) => p.year ?? 0);
+      expect({ name, years: own }).toEqual({ name, years: [...own].sort((a, b) => b - a) });
+    }
+  });
+  it('the town is still found when it is the town that is said', () => {
+    expect(resolvePlateauLocation('I am calling about Langtang North')).toMatchObject({ kind: 'lga_only', lga: 'Langtang North' });
+    expect(resolvePlateauLocation('I am calling about Langtang Town, Langtang North')).toMatchObject({ kind: 'unique', match: { lga: 'Langtang North', ward: 'Keller' } });
+  });
   it('one with nothing of that kind is said, not left out', () => {
     const r = searchTrackedProjects('water projects of 2026 in Jos East and Mangu')!;
     expect(r.summary).toMatch(/list no such project in Jos East LGA/);

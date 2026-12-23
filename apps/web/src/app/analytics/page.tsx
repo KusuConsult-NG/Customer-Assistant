@@ -144,7 +144,7 @@ export default function AnalyticsPage() {
   if (!data) return null;
 
   const totalHandoffs = data.handoffReasons.reduce((s, r) => s + r.count, 0);
-  const sinceDate = new Date(data.since).toLocaleDateString('en-NG', { day: 'numeric', month: 'short' });
+  const sinceDate = new Date(data.since).toLocaleDateString('en-NG', { day: 'numeric', month: 'short', timeZone: 'Africa/Lagos' });
 
   return (
     <div className="max-w-6xl space-y-6">
