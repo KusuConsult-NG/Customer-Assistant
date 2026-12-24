@@ -259,13 +259,19 @@ const DISASTER = /\b(?:flood\w*|collaps\w*|landslides?|mudslides?|(?:wind|rain|t
 const MEDICAL =
   /\b(?:bleeding|unconscious|not breathing|in(?:to)? labou?r|labou?r pains?|accidents?|crash\w*|injur\w*|dying|poison\w*|snake ?bit\w*|heart attack)\b/i;
 
+/** A person who collapses is ill, not a fallen building: "my mother has collapsed" was given SEMA's flood line (24 Dec 2026). */
+const PERSON_COLLAPSED =
+  /\b(?:he|she|(?:my|our|his|her|their|the|a|an|this|one)\s+(?:\w+\s+)?(?:mother|father|mum|dad|mama|papa|wife|husband|son|daughter|brother|sister|child|baby|boy|girl|man|woman|person|patient|friend|neighbou?r|uncle|aunt|grandmother|grandfather|student|pupil|driver|worker))\s+(?:has|have|had|just|suddenly|don)?\s*(?:just\s+|suddenly\s+)?collaps\w*/i;
+
 /** "No injuries", "no one was injured": a farm destroyed by herders was filed as a medical emergency (practice caller, 24 Dec 2026). */
 const NOBODY_HURT =
   /\b(?:no|without|zero)\s+(?:any\s+|reported\s+|known\s+)?(?:casualt\w+\s+(?:or|and)\s+)?injur\w*|\b(?:nobody|no ?one|no person|none|not)\s+(?:was|were|is|got|has been|have been|been|wound|dey)?\s*(?:hurt\s+(?:or|and)\s+)?injur\w*/gi;
 
+const medicalWords = (t: string) => MEDICAL.test(t) || PERSON_COLLAPSED.test(t) || /\bfaint(?:ed|ing)\b|\bconvuls\w*|\bseizures?\b|\bchoking\b|\b(?:can ?not|can'?t|not|struggl\w*|difficult\w*|trouble)(?: \w+){0,2} breath\w*/i.test(t);
+
 /** The kind of emergency the caller's words describe, or null. */
 export function incidentKind(text: string): 'security' | 'fire' | 'disaster' | 'medical' | null {
-  return SECURITY.test(text) ? 'security' : FIRE.test(text) ? 'fire' : DISASTER.test(text) ? 'disaster' : MEDICAL.test(text.replace(NOBODY_HURT, ' ')) ? 'medical' : null;
+  return SECURITY.test(text) ? 'security' : FIRE.test(text) ? 'fire' : DISASTER.test(text) && !PERSON_COLLAPSED.test(text) ? 'disaster' : medicalWords(text.replace(NOBODY_HURT, ' ')) ? 'medical' : null;
 }
 
 // "Refuse has not been collected" is about rubbish and "my payment was not

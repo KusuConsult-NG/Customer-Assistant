@@ -2,7 +2,7 @@ import { FRAME_BYTES, FRAME_MS } from './audiosocket';
 import { FULL_ANSWER_NOTE } from '../agent-tools/full-answers';
 import { BARGE_IN_RMS, CALLER_VOICE_RMS, NoiseFloor, noiseLimitsMode } from './noise';
 import { CallRecorder, forPlayback, rms, silence, StreamingPlaybackEdges, toFrames } from './pcm';
-import { MORE_LINES, holdLinesInOrder, holdNeeded, replyIsComing, ALL_FILLERS, ALL_HAUSA_FILLERS, ALL_PIDGIN_FILLERS, agentAskedSomething, BEFORE_YOU_GO_LINES, CHECK_IN_LINES, FOLLOW_UP_LINES, nextMoreLine, LOOKUP_TOOLS, REPEAT_LINES, isCallerEnquiry, sentencesThatMayAsk, isDistress, lookupPool, pickFiller, thanksPool, withoutEchoedAck } from './fillers';
+import { MORE_LINES, holdLinesInOrder, holdNeeded, replyIsComing, ALL_FILLERS, ALL_HAUSA_FILLERS, ALL_PIDGIN_FILLERS, agentAskedSomething, BEFORE_YOU_GO_LINES, CHECK_IN_LINES, FOLLOW_UP_LINES, nextMoreLine, LOOKUP_TOOLS, REPEAT_LINES, isCallerEnquiry, sentencesThatMayAsk, isDistress, isMedicalEmergency, lookupPool, pickFiller, thanksPool, withoutEchoedAck } from './fillers';
 import { SentenceSplitter, TITLE_ABBREVIATIONS, type ChatMessage, type LlmEvent, type LlmUsage, type OnUsage, type ToolCall } from './llm';
 import type { CachedSpeech, SpitchTiming } from './tts';
 import type { HausaTurnTranscriber, SttEvents, SttFactory, SttLanguage, SttStream } from './stt';
@@ -1213,7 +1213,7 @@ export class VoiceSession {
     if (this.activeLanguage === 'ha' || this.inGreeting() || this.awaitingLanguage || this.responding) return;
     if (this.earlySearchesThisTurn >= 3) return;
     const words = [...this.heard, this.lastInterim].join(' ').replace(/\s+/g, ' ').trim();
-    if (!words || !asksForInformation(words) || words === this.earlySearch?.query) return;
+    if (!words || !asksForInformation(words) || isMedicalEmergency(words) || words === this.earlySearch?.query) return;
     this.earlySearchesThisTurn++;
     this.earlySearch = { query: words, promise: this.deps.runTool('search-knowledge', { query: words }).catch(() => null), startedAt: this.now() };
   }
@@ -2025,7 +2025,7 @@ export class VoiceSession {
    * on this call (and they did not decline), otherwise "anything else". Null when the answer already asked something.
    */
   followUpAfterAnswer(told: string): string | null {
-    if (!told.trim() || /\?/.test(told) || this.emergencyReported()) return null;
+    if (!told.trim() || /\?/.test(told) || SAYS_112.test(told) || this.inEmergency()) return null;
     const lang = this.activeLanguage;
     if (this.nameStillNeeded()) return FOLLOW_UP_LINES.name[lang];
     const line = nextMoreLine(lang, this.moreLinesSaid);
@@ -2035,15 +2035,21 @@ export class VoiceSession {
   /** The "anything else" lines this call has heard, oldest first (MORE_LINES). */
   private moreLinesSaid: string[] = [];
 
-  /** An emergency was registered on this call: nothing but the danger is spoken of by the line itself. */
-  private emergencyReported(): boolean {
-    return /"incidentKind":"/.test(issuedText(this.messages));
+  /**
+   * An emergency on this call: nothing but the danger is spoken of by the line itself. Known from the report, or before
+   * there is one from what was said: the caller's words, or the agent giving 112.
+   */
+  private inEmergency(): boolean {
+    if (/"incidentKind":"/.test(issuedText(this.messages))) return true;
+    if (this.messages.some((m) => m.role === 'assistant' && SAYS_112.test(String(m.content ?? '')))) return true;
+    const now = lastCallerWords(this.messages);
+    return isMedicalEmergency(now) && !/\b(?:yesterday|ago|last (?:night|week|month|year))\b/i.test(now);
   }
 
   /** No name on file, none saved on this call, and the caller has not declined to give one. */
   private nameStillNeeded(): boolean {
     // Nor in an emergency: a caller running from a fire was asked their full name (practice caller, 24 Dec 2026).
-    return !this.setup.nameOnFile && !this.nameSaved && !this.emergencyReported() && !nameAskedEnough(this.messages) && !declinedName(callerWordsInCall(this.messages));
+    return !this.setup.nameOnFile && !this.nameSaved && !this.inEmergency() && !nameAskedEnough(this.messages) && !declinedName(callerWordsInCall(this.messages));
   }
 
   /** What the agent last said to the caller. */
@@ -2173,7 +2179,8 @@ export class VoiceSession {
       if (answering && prefetchSearchEnabled()) {
         const words = lastCallerWords(this.messages);
         const early = this.takeEarlySearch(words);
-        if (asksForInformation(words)) {
+        // Nobody waits for a search in a medical emergency ("she cannot breathe, what should I do?").
+        if (asksForInformation(words) && !isMedicalEmergency(words)) {
           const started = this.now();
           // Started at the caller's pause (startEarlySearch) when it was for these words: often done already.
           const prefetchPromise = early ? early.promise : this.deps.runTool('search-knowledge', { query: words }).catch(() => null);
@@ -3289,7 +3296,9 @@ export function unbackedFacts(sentence: string, result: string, earlier: string)
     }),
   );
   const known = (w: string) => res.includes(w) || said.includes(w) || spelledOut.has(w);
-  const unbackedNumbers = numbers.filter((d) => !resDigits.replace(/\s/g, '').includes(d) && !saidDigits.replace(/\s/g, '').includes(d));
+  // 112 is the national emergency number, never a fact from the records: held, a caller whose mother could not breathe was
+  // left without it whenever a search had run in the same turn (24 Dec 2026).
+  const unbackedNumbers = numbers.filter((d) => d !== '112' && !resDigits.replace(/\s/g, '').includes(d) && !saidDigits.replace(/\s/g, '').includes(d));
   const unbackedNames = names.filter((w) => !known(w));
   const namesResult = names.some((w) => res.includes(w));
   if (unbackedNumbers.length) return [...unbackedNumbers, ...unbackedNames];
@@ -4363,6 +4372,9 @@ export function lgaNamed(text: string, lgas: readonly string[]): string | null {
   const hits = lgas.filter((l) => new RegExp(`(^|[^a-z])${l.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}([^a-z]|$)`, 'i').test(text));
   return hits.length === 1 ? hits[0] : null;
 }
+
+/** The agent gave the emergency number: "112", "1 1 2", "one one two"; never the start of a reference. */
+const SAYS_112 = /(?<!\d ?)\b1 ?1 ?2\b(?! ?\d)|\bone[ -]one[ -]two\b/i;
 
 export function unconfirmedReport(tool: string, args: Record<string, any>, callerSaid: string): Record<string, unknown> | null {
   if (tool !== 'create-ticket') return null;

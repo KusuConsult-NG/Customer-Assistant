@@ -93,6 +93,13 @@ describe('the check of the live server', () => {
     };
   };
 
+  it('a refresh date cut in two between passages is still only a date (false alarm on the 24 Dec 2026 deploy)', () => {
+    const chunks = (body: string) => chunkText(body.replace(/updated \d{4}-\d\d-\d\d/g, 'updated 2026-11-07'));
+    const documents = stateDocuments().map((d: any) => ({ title: d.title, chunks: chunks(d.body) }));
+    expect(documents.some((d: any) => d.chunks.some((c: string) => /^[\d-]{1,9}\.?$/.test(c)))).toBe(true);
+    expect(differences({ ...live(), documents, search: documents.flatMap((d: any) => d.chunks) })).toEqual([]);
+  });
+
   it('finds nothing when the server says what the records say', () => {
     expect(differences(live())).toEqual([]);
   });

@@ -81,9 +81,10 @@
     },
     "PLASCHEMA": {
       "phones": [
-        "+2347007528328"
+        "+2347007001111",
+        "+2347002574222"
       ],
-      "source": "State directory (plateaustate.gov.ng/mdas), read 23 Dec 2026; the agency's FAQ page (0700-PLATEAU) and Facebook page give the same"
+      "source": "Owner's confirmation, 24 Dec 2026: 0700-700-1111 and 0700-257-4222 are PLASCHEMA's correct helpline numbers. This replaces 0700-752-8328 (0700-PLATEAU), read on 23 Dec 2026 from the State directory (plateaustate.gov.ng/mdas) and the agency's FAQ and Facebook pages, which still show it"
     },
     "PEPSA": {
       "phones": [
@@ -204,7 +205,7 @@
     }
   },
   "withdrawn": {
-    "07007001111": "PLASCHEMA; its FAQ page, its Facebook page and the state directory give 0700-752-8328",
+    "07007528328": "PLASCHEMA; replaced by 0700-700-1111 and 0700-257-4222 (owner, 24 Dec 2026)",
     "07033547890": "Finance, Services Guide",
     "07035412200": "Health, Services Guide",
     "07031122334": "Education, Services Guide",

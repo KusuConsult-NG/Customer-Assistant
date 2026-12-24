@@ -98,6 +98,12 @@ it('nobody in a fire is asked their full name', async () => {
   expect(heard).not.toMatch(/full name/);
 });
 
+it('nobody in a medical emergency is asked their full name, nor loses "112" to a search', async () => {
+  const heard = await call('My mother has collapsed and she cannot breathe!', ['I am so sorry. Call 112 now, or get her to the nearest hospital at once.'], 'search-knowledge', { ok: true, data: { found: false } });
+  expect(heard).toMatch(/nearest hospital/);
+  expect(heard).not.toMatch(/full name|anything else/i);
+});
+
 it('a reference the reply left out is given by the line', async () => {
   const result = { ok: true, speak: 'Your unique complaint reference number is 1 9 5 0 4.', data: { ticketNumber: '19504' } };
   const heard = await call('Yes, that is correct.', ['Your report is registered. Keep your photos handy.'], 'create-ticket', result);
@@ -209,6 +215,12 @@ describe('nobody hurt is not a medical emergency', () => {
   ])('%s', (t) => expect(incidentKind(t)).not.toBe('medical'));
   it.each(['two people were injured on the road', 'there was an accident, no ambulance came, a man is injured', 'no help has come and she is bleeding'])('still medical: %s', (t) =>
     expect(incidentKind(t)).toBe('medical'),
+  );
+  it.each(['my mother has collapsed at home and is struggling to breathe', 'the man collapsed in the market', 'a child is not able to breathe well', 'she fainted at the bus stop'])('a person who collapses is a medical emergency, never a fallen building: %s', (t) =>
+    expect(incidentKind(t)).toBe('medical'),
+  );
+  it.each(['a building collapsed on two people', 'the bridge has collapsed and a man is trapped', 'the school wall collapsed'])('a building that falls is still a disaster: %s', (t) =>
+    expect(incidentKind(t)).toBe('disaster'),
   );
   it('nor are gunmen forgotten because nobody was hurt', () => expect(incidentKind('gunmen attacked, no one was injured')).toBe('security'));
 });
