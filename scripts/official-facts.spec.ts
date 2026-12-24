@@ -124,7 +124,9 @@ describe('the check of the live server', () => {
 
   it('the State-wide totals have a source, and a document that says something else is caught', () => {
     expect(facts.changedTotals(records)).toEqual([]);
-    expect(facts.changedTotals(records, 'Plateau State collected ₦62 billion.')).toHaveLength(3);
+    const caught = facts.changedTotals(records, 'Plateau State collected ₦62 billion.');
+    expect(caught).toHaveLength(4);
+    for (const topic of ['schools', 'teachers', 'revenue', 'support']) expect(caught.join()).toContain(`the ${topic} totals`);
     expect(facts.missingSources({ ...records, totals: { revenue: { text: 'x' } } })).toContain('the revenue totals has no source');
   });
 });
