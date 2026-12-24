@@ -110,7 +110,7 @@
 | Ministry of Education | Prof. Gloria Samuel Karuri (as of August 2026) | Not published | moe@plateaustate.gov.ng |
 | Ministry of Agriculture | Hon. Peter Nyam Gai (as of August 2026) | 07073804747, 08155133532 | info.agric@plateaustate.gov.ng |
 | Ministry of Works | Dr. Cletus Shurkuk (as of August 2026) | Not published | works@plateaustate.gov.ng |
-| PLASCHEMA | Dr. Dawal Solomon Kwande (as of 2025) | 07007528328 | info@plaschema.pl.gov.ng |
+| PLASCHEMA | Dr. Dawal Solomon Kwande (as of 2025) | 07007001111, 07002574222 | info@plaschema.pl.gov.ng |
 | PSIRS | Dr. Jim Wayas Pam (as of 2026) | 08031230301, 07056990777 | contactus@psirs.gov.ng |
 | PITA (Investment & Tourism) | — | Not published | Not published |
 | Plateau State Civil Service Commission | — | Not published | Not published |
@@ -271,7 +271,7 @@
 - General Hospital Wase — Government
 - Cottage Hospital Dansadau — Government
 
-> To confirm current PLASCHEMA accreditation status, call PLASCHEMA at 0700-752-8328 (0700-PLATEAU).
+> To confirm current PLASCHEMA accreditation status, call PLASCHEMA at 0700-700-1111 or 0700-257-4222.
 
 ---
 

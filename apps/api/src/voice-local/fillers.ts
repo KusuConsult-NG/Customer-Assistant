@@ -239,13 +239,25 @@ export const RECENT_BLOCK = 5;
 const DISTRESS =
   /\b(emergenc\w*|fire|burn\w*|attack\w*|kill\w*|murder\w*|died|dead|death|die|dying|accident\w*|robb\w*|thie\w*|tief|ole|stolen|kidnap\w*|abduct\w*|bandit\w*|sick|ill|hospital\w*|bleed\w*|blood|flood\w*|violen\w*|fight\w*|beat(en|ing)?|rape\w*|assault\w*|shoot\w*|shot|gun\w*|injur\w*|hurt\w*|wound\w*|stab\w*|missing|threat\w*|danger\w*|scared|afraid|crying|help me|please help|urgent\w*|katakata|kasala|kaccident|gobara|wuta|ambaliya|masifa|gaggawa|hari|farmaki|rikici|barayi|barawo|fashi|sata|garkuwa|sace|harbi|harbe|bindiga|kisa|kashe|fyade|mutuwa|mutu|rasu|hatsari|rauni|jini|ciwo|rashin lafiya|asibiti|tsoro|kuka|ku taimaka|a taimaka|taimakon gaggawa)\b/i;
 
+/**
+ * Medical emergencies as callers say them. Distress never waits for the language question, and "my mother cannot
+ * breathe" used none of the words above (24 Dec 2026). "labour" only as childbirth, never the ministry or a union.
+ */
+const MEDICAL_EMERGENCY =
+  /\b(unconscious|faint(?:s|ed|ing)?|collaps\w*|convuls\w*|seizures?|chok(?:e|es|ed|ing)|poison\w*|ambulance|stroke|chest pains?|(?:snake|dog|scorpion)\s*(?:bit|bite|bites|bitten)|bitten|hit by|(?:can ?not|can'?t|not|no|don'?t|struggl\w*|difficult\w*|hard|trouble)(?: \w+){0,2} breath\w*|in labou?r|giving birth|wan born|(?:ya|ta) suma|nakuda|maciji|(?:ba|bai|bata|baya)(?: \w+)? numfashi)\b/i;
+
 /** Fold Hausa hooked consonants (ɗ/ɓ/ƙ/ƴ) to ASCII so orthography and plain ASR both match. */
 function foldHausa(text: string): string {
   return text.toLowerCase().replace(/[ɗḍ]/g, 'd').replace(/[ɓḅ]/g, 'b').replace(/[ƙḳ]/g, 'k').replace(/ƴ/g, 'y');
 }
 
 export function isDistress(words: string): boolean {
-  return DISTRESS.test(foldHausa(words));
+  return DISTRESS.test(foldHausa(words)) || isMedicalEmergency(words);
+}
+
+/** Somebody needs medical help now, in the caller's words. */
+export function isMedicalEmergency(words: string): boolean {
+  return MEDICAL_EMERGENCY.test(foldHausa(words).replace(/[’]/g, "'"));
 }
 
 /**

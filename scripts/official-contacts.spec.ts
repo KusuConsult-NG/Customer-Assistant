@@ -54,8 +54,8 @@ describe('the phone numbers callers are given', () => {
 describe('the check', () => {
   it('catches a withdrawn number however it is written, and leaves the emergency lines alone', () => {
     const w = (t: string) => facts.withdrawnNumbers('x', t, facts.loadRecords());
-    for (const t of ['call 0700-700-1111', '+234 700 700 1111', '07033547890', '0703 354 7890']) expect(w(t)).toHaveLength(1);
-    expect(w('call 0700-752-8328, 112 or 09064000112')).toEqual([]);
+    for (const t of ['call 0700-752-8328', '+234 700 752 8328', '07033547890', '0703 354 7890']) expect(w(t)).toHaveLength(1);
+    expect(w('call 0700-700-1111 or 0700-257-4222, 112 or 09064000112')).toEqual([]);
   });
 
   it('looks for them in everything the live server can answer from', () => {
@@ -69,6 +69,6 @@ describe('the check', () => {
       documents: [...documents, ...extra], faqs: generatedFaqs(), search: [...documents, ...extra].flatMap((d: any) => d.chunks),
     });
     expect(differences(state([]))).toEqual([]);
-    expect(differences(state([{ title: 'Uploaded leaflet', chunks: ['Call 0700-700-1111'] }])).join()).toMatch(/Uploaded leaflet.*0700-700-1111/);
+    expect(differences(state([{ title: 'Uploaded leaflet', chunks: ['Call 0700-752-8328'] }])).join()).toMatch(/Uploaded leaflet.*0700-752-8328/);
   });
 });

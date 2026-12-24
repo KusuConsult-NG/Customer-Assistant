@@ -63,7 +63,7 @@ it('a reason given during the greeting is not lost: the model has it for its fir
   expect(JSON.stringify(r.requests[0])).toMatch(/bad road in Bukuru/);
   await r.s.finish('completed');
 });
-it.each([[['Please help, there is a fire in my house!'], []], [[], ['Fire! Help!']]])('distress is answered at once: %j %j', async (early, late) => {
+it.each([[['Please help, there is a fire in my house!'], []], [[], ['Fire! Help!']], [[], ['My mother cannot breathe.']]])('distress is answered at once: %j %j', async (early, late) => {
   const r = await call(early as string[], late as string[]);
   expect(r.requests).toHaveLength(1);
   await r.s.finish('completed');

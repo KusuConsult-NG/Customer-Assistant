@@ -14,7 +14,8 @@ const { stateDocuments, chunkText, STATE_PERSONA_PROMPT, STATE_WELCOME_MESSAGE }
 const { generatedFaqs, orphanFaqs, CATEGORY, WITHDRAWN_CATEGORY } = require('./seed-state-faqs');
 
 /** The day a document was refreshed is not a fact; everything else must match. */
-const undated = (text) => String(text).replace(/updated \d{4}-\d\d-\d\d/g, 'updated');
+// The date ends a document, so a passage can end inside it, or be only what is left of it ("6-12-24.").
+const undated = (text) => String(text).replace(/updated \d{4}-\d\d-\d\d/g, 'updated').replace(/updated [\d-]{1,9}$/, 'updated').replace(/^[\d-]{1,10}(?=\.?$)/, '');
 
 const some = (list) => `${list.slice(0, 3).join('; ')}${list.length > 3 ? `; and ${list.length - 3} more` : ''}`;
 
