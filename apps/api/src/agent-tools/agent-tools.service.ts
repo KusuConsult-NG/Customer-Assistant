@@ -70,7 +70,7 @@ import { ElevenLabsTakeoverService } from './elevenlabs-takeover.service';
 import { OnboardingService } from '../onboarding/onboarding.service';
 import { lookupLgaLeadership, normalizePlateauSearchQuery, plateauLgaFact, resolvePlateauLocation } from './plateau-locations';
 import { searchTrackedProjects } from './project-search';
-import { revenueFigures } from './recorded-totals';
+import { revenueFigures, supportAnswer } from './recorded-totals';
 import { searchPlateauMda } from './mda-search';
 
 /**
@@ -111,10 +111,15 @@ const NEW_CALLER_PROMPT =
  * be told one office while the case said another.
  */
 const WORKS = 'Plateau State Ministry of Works / Jos Metropolitan Development Board (JMDB)';
+const WATER_AND_ENERGY = 'Plateau State Ministry of Water Resources and Energy Development';
 const CIVIL_SERVICE = 'Office of the Head of Civil Service / Relevant Supervised MDA';
 const CENTRAL_DESK = 'Plateau State Ministry of Information and Communication (Central Citizen Desk)';
 const MDA_FOR_CATEGORY: Record<string, string> = {
-  infrastructure: WORKS, roads: WORKS, water: WORKS, electricity: WORKS, waste: WORKS, project: WORKS, environment: WORKS,
+  infrastructure: WORKS, roads: WORKS, project: WORKS,
+  // By each office's own mandate in data/mda-knowledge: a dead borehole and uncollected refuse went to Works (24 Dec 2026).
+  water: WATER_AND_ENERGY, electricity: WATER_AND_ENERGY,
+  waste: 'Plateau Environmental Protection and Sanitation Agency (PEPSA)',
+  environment: 'Plateau State Ministry of Environment, Climate Change and Mineral Development',
   health: 'Plateau State Ministry of Health / PLASCHEMA',
   education: 'Plateau State Ministry of Education / SUBEB',
   public_administration: CIVIL_SERVICE,
@@ -254,9 +259,13 @@ const DISASTER = /\b(?:flood\w*|collaps\w*|landslides?|mudslides?|(?:wind|rain|t
 const MEDICAL =
   /\b(?:bleeding|unconscious|not breathing|in(?:to)? labou?r|labou?r pains?|accidents?|crash\w*|injur\w*|dying|poison\w*|snake ?bit\w*|heart attack)\b/i;
 
+/** "No injuries", "no one was injured": a farm destroyed by herders was filed as a medical emergency (practice caller, 24 Dec 2026). */
+const NOBODY_HURT =
+  /\b(?:no|without|zero)\s+(?:any\s+|reported\s+|known\s+)?(?:casualt\w+\s+(?:or|and)\s+)?injur\w*|\b(?:nobody|no ?one|no person|none|not)\s+(?:was|were|is|got|has been|have been|been|wound|dey)?\s*(?:hurt\s+(?:or|and)\s+)?injur\w*/gi;
+
 /** The kind of emergency the caller's words describe, or null. */
 export function incidentKind(text: string): 'security' | 'fire' | 'disaster' | 'medical' | null {
-  return SECURITY.test(text) ? 'security' : FIRE.test(text) ? 'fire' : DISASTER.test(text) ? 'disaster' : MEDICAL.test(text) ? 'medical' : null;
+  return SECURITY.test(text) ? 'security' : FIRE.test(text) ? 'fire' : DISASTER.test(text) ? 'disaster' : MEDICAL.test(text.replace(NOBODY_HURT, ' ')) ? 'medical' : null;
 }
 
 // "Refuse has not been collected" is about rubbish and "my payment was not
@@ -1412,10 +1421,10 @@ export class AgentToolsService implements OnModuleInit, OnModuleDestroy {
     }
   ): Promise<ToolResult> {
     try {
-      if (!input?.phoneNumber?.trim()) {
-        return this.failed('request-callback', new Error('no phone number to call back'));
-      }
-      if (!input?.reason?.trim()) {
+      // A hidden number arrives empty: they are asked for one below. Refused here, nobody hiding theirs could book (24 Dec 2026).
+      if (!input) return this.failed('request-callback', new Error('nothing was asked for'));
+      input = { ...input, phoneNumber: input.phoneNumber?.trim() ?? '' };
+      if (!input.reason?.trim()) {
         return {
           ok: false,
           speak: 'Before I arrange that, could you tell me what the call should be about?',
@@ -1778,7 +1787,7 @@ export class AgentToolsService implements OnModuleInit, OnModuleDestroy {
             isEscalated: true,
             incidentKind: kind,
             instruction:
-              'Say the reference and the contacts, and give the caller CONFIDENCE the way a calm, experienced officer would: thank them for reporting, tell them their report is on record and flagged urgent with the State team, explain which agency does what (Operation Enduring Peace = military joint task force that responds to attacks and communal violence; Operation Rainbow = State early-warning/community security network that passes threats to the forces; Police = crimes such as robbery and kidnapping; Fire Service = fires; SEMA = floods/disasters; 112 = reaches all of them), remind them that reporting quickly and giving exact location is what gets help moving, and tell them to quote the reference. Be warm and steady, not scripted. Do NOT promise police, soldiers or rescue will arrive by a certain time. Offer a confirmed-number callback only if they want a follow-up. Never ask them to repeat details they already gave.',
+              'Say the reference and the contacts, and give the caller CONFIDENCE the way a calm, experienced officer would: thank them for reporting, tell them their report is on record and flagged urgent for the contact centre team to act on, and that only a call to 1 1 2 or the emergency number reaches the responders: nothing here alerts them, so never say the report was sent to an agency or that an agency has it. Say that once only, kindly; do not repeat in later replies what this line cannot do: each later reply gives the one next step that keeps them safe, in a sentence or two. Explain which agency does what (Operation Enduring Peace = military joint task force that responds to attacks and communal violence; Operation Rainbow = State early-warning/community security network that passes threats to the forces; Police = crimes such as robbery and kidnapping; Fire Service = fires; SEMA = floods/disasters; 112 = reaches all of them), remind them that reporting quickly and giving exact location is what gets help moving, and tell them to quote the reference. Be warm and steady, not scripted. Do NOT promise police, soldiers or rescue will arrive by a certain time. Offer a confirmed-number callback only if they want a follow-up. Never ask them to repeat details they already gave.',
           },
         };
       }
@@ -1806,7 +1815,7 @@ export class AgentToolsService implements OnModuleInit, OnModuleDestroy {
           isEscalated: isIntegrityComplaint,
           instruction:
             'Say this exactly, reading the reference number slowly and clearly — it is PHASE 8 and PHASE 10 of the ' +
-            'script — and wait for their answer. If they raise another matter, help them with it. When they are done, ' +
+            'script — and wait for their answer. The report is only MARKED for an office, and an officer refers it: never say it has been sent there. If they raise another matter, help them with it. When they are done, ' +
             'say "Thank you for calling the Plateau State Government Citizen Contact Centre. We wish you a pleasant day. ' +
             'Goodbye." and invoke end_call.',
         },
@@ -2033,6 +2042,14 @@ export class AgentToolsService implements OnModuleInit, OnModuleDestroy {
         }
 
         // What the State has collected: asked of the revenue service, its directory entry holds no figures.
+        const support = supportAnswer(searchQ);
+        if (support) {
+          return {
+            ok: true,
+            speak: support,
+            data: { source: 'recorded-totals', instruction: `${FULL_ANSWER_NOTE} Never promise that they will be chosen or paid, or say when; offer a desk-officer callback to help them apply.` },
+          };
+        }
         const revenue = revenueFigures(searchQ);
         if (revenue) {
           return {

@@ -181,7 +181,9 @@ describe('Smart 2023-present government project search', () => {
     const kwatas = searchTrackedProjects('What is the value of the Bod Washen Mabong Kwatas Road project?');
     expect(kwatas).not.toBeNull();
     expect(kwatas!.top[0].title).toMatch(/Kwatas/i);
-    expect(kwatas!.summary).toContain('0%');
+    // "(0%)" is a box nobody filled in (308 of the 380 completed projects carry it), so it is not told; a real percentage is.
+    expect(kwatas!.summary).not.toContain('(0%)');
+    expect(kwatas!.summary).toContain('(72%)');
     expect(kwatas!.summary).toContain('Rural Access and Agricultural Marketing Project');
     expect(kwatas!.summary).toContain('₦5.54 billion');
     expect(kwatas!.summary).toContain('PL-2023-022');

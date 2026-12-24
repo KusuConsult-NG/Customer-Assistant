@@ -66,7 +66,8 @@ function parseMarkdownProjects(md: string, sector: string): TrackedProject[] {
     const isStatewide = lgas.length >= 10 || /statewide|all 17/i.test(lgaRaw);
     const ward = /Ward:\s*([^|]+)/i.exec(metaLine)?.[1]?.trim() ?? '';
     const agency = /Agency:\s*([^|]+)/i.exec(metaLine)?.[1]?.trim() ?? '';
-    const status = /Status:\s*([^|]+)/i.exec(metaLine)?.[1]?.trim() ?? '';
+    // "(0%)" stands beside 308 of the 380 completed projects: a box nobody filled in. Told, it made a caller doubt a finished school.
+    const status = (/Status:\s*([^|]+)/i.exec(metaLine)?.[1]?.trim() ?? '').replace(/\s*\(0%\)/, '');
     const contractSum = /Contract Sum:\s*([^|]+)/i.exec(metaLine)?.[1]?.trim();
     const details = detailsLine.replace(/^- Details:\s*/i, '').trim();
     out.push({ code, year, title, sector, lgas, isStatewide, ward, agency, status, contractSum, details });
@@ -317,8 +318,12 @@ export function searchTrackedProjects(
   const asksForMarket = namedTrackedMarket(q);
   const sectorQ = asksForMarket ? q.replace(/\bmarkets?\b/gi, ' ') : q;
   const matchedSectors = SECTOR_FILES.filter((s) => s.keywords.test(sectorQ)).map((s) => s.sector);
-  const yearMatch = /\b(202[3-6])\b/.exec(q);
-  const targetYear = yearMatch ? Number(yearMatch[1]) : null;
+  // One year named is that year. Several, or an open span, is every year: "from 2023 to present" gave 2023 alone, and a
+  // caller was told that was all there was (24 Dec 2026).
+  const yearsNamed = new Set(q.match(/\b202[3-6]\b/g) ?? []);
+  const openSpan =
+    /\b(?:since|from|exclud\w+|except|after|before)\s+202[3-6]\b|\b202[3-6]\s*(?:-|–|—|to|till|until|through)\s*(?:the\s+)?(?:present|date|now|today|current)\b|\b202[3-6]\s+(?:onwards?|upwards?)\b/i.test(q);
+  const targetYear = yearsNamed.size === 1 && !openSpan ? Number([...yearsNamed][0]) : null;
   const saysCompleted = /\b(completed|finished|delivered)\b/i.test(q);
   const saysOngoing = /\b(ongoing|in progress|current|under construction)\b/i.test(q);
   // Both asked for: neither is left out.

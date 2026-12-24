@@ -511,7 +511,7 @@ export function agentToolCatalog(
     'create-ticket': build(
       'create-ticket',
       'Register a complaint, report or request (PHASE 8 of the call script) and get its reference number. For non-emergencies, call this ONLY after you have read the PHASE 6 summary back and the caller confirmed it. For incidents (attacks, fires, floods, accidents, injuries) call it as soon as you have the essentials. ' +
-        'Fill every field from what the caller already told you — never re-ask. It classifies the report, routes it to the right ministry or agency, and returns the reference (and emergency contacts for incidents).',
+        'Fill every field from what the caller already told you — never re-ask — and write every field in English, whatever language the call is in: officers read it. It classifies the report, routes it to the right ministry or agency, and returns the reference (and emergency contacts for incidents).',
       {
         phoneNumber: callerPhone,
         fullName: askedOf('string', "The caller's full name, if known."),

@@ -56,6 +56,27 @@ describe('a reply OpenAI fails because it is busy is asked once more', () => {
     expect(warn.mock.calls.flat().join(' ')).toContain(`voice_local_llm_busy_retry model=gpt-6.2-sol code=${code}`);
   });
 
+  // 24 Dec 2026: the account's per-minute allowance was full for 10 ms and seven practice calls went to the backup line.
+  const limited = 'Rate limit reached on tokens per min (TPM): Limit 4000000. Please try again in 10ms.';
+  it('over the per-minute limit, in the stream or as HTTP 429: asked again after the wait OpenAI names', async () => {
+    const inStream = { type: 'response.failed', response: { error: { code: 'rate_limit_exceeded', message: limited } } };
+    const http = () => new Response(JSON.stringify({ error: { code: 'rate_limit_exceeded', message: limited } }), { status: 429 });
+    for (const first of [() => sse(inStream), http]) {
+      const f = fetchSeq(first, () => sse(text('Hello.'), done));
+      const r = await drain(streamChat(MSGS, [], new AbortController().signal, f));
+      expect(r.error).toBeNull();
+      expect(r.events).toEqual([{ type: 'text', delta: 'Hello.' }]);
+    }
+  });
+  it('no credit left, or a wait too long for a caller: not asked again', async () => {
+    for (const [code, message] of [['insufficient_quota', 'You exceeded your current quota.'], ['rate_limit_exceeded', 'Please try again in 20s.']]) {
+      const f = fetchSeq(() => new Response(JSON.stringify({ error: { code, message } }), { status: 429 }));
+      const r = await drain(streamChat(MSGS, [], new AbortController().signal, f));
+      expect(r.error).not.toBeNull();
+      expect(f).toHaveBeenCalledTimes(1);
+    }
+  });
+
   it('asked once more only: still busy, the reply fails as before (the call goes to the backup line)', async () => {
     const f = fetchSeq(() => sse(failed('server_is_overloaded')));
     const r = await drain(streamChat(MSGS, [], new AbortController().signal, f));

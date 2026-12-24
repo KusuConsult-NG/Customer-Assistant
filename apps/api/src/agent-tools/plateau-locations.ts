@@ -345,6 +345,7 @@ export function normalizePlateauSearchQuery(query: string): string {
     .replace(/\b(dg|director[\s-]+general)\s+of\s+(?:pidgin|pigeon|victor)\b/gi, '$1 of PICTDA')
     .replace(/\b(?:datang|that\s+tongue)\b/gi, 'Datong')
     .replace(/\b(?:kwan\s*pan|quan\s*pan|kwampang?|pampa)\b/gi, "Qua'an Pan")
+    .replace(/\bbo[ck]+[ou]s\b/gi, 'Bokkos')
     // "Jos East" as "just east", "Jaws East", "this? East local government" (22 Dec 2026: one caller was told there was
     // no information, and another got the six projects minutes later). Not "just south of Mangu".
     .replace(/\b(?:just|jaws|joss|joes|joe['’]s)\s+(north|south|east)\b(?!\s+of\b)/gi, (_m, side: string) => `Jos ${side[0].toUpperCase()}${side.slice(1).toLowerCase()}`)

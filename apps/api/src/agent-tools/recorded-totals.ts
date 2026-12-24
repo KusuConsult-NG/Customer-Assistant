@@ -6,7 +6,7 @@ import * as path from 'path';
  * constructed, and how many new teachers recruited?" and "what has the internal revenue service generated?" were
  * answered "I don't have the exact figures", while the records held most of them under titles no question matches.
  */
-type Topic = 'schools' | 'teachers' | 'revenue';
+type Topic = 'schools' | 'teachers' | 'revenue' | 'support';
 let cached: Partial<Record<Topic, { text: string }>> | null = null;
 export function recordedTotal(topic: Topic): string {
   if (!cached) {
@@ -38,4 +38,14 @@ export function revenueFigures(question: string): string | null {
   const text = recordedTotal('revenue');
   // Asked about 2026, the model gave the target and left out the 2025 total (2 real-model answers of 3).
   return text ? `${text} (Whichever year they asked about, give the latest published total and its year as well.)` : null;
+}
+
+const IN_NEED_RE = /\b(widows?|elderly|aged|older (?:people|persons?|women|men|citizens)|old (?:people|persons?|women|woman|men|man|age)|senior citizens|poor(?:est)? (?:people|households?|families)|vulnerable|social register|cash transfers?)\b/i;
+const HELP_RE = /\b(help|support|assist\w*|welfare|benefits?|giv\w+|dey give|grants?|palliatives?|programmes?|programs?|empower\w*|cash transfers?|social register|eligib\w*|apply)\b/i;
+const NOT_SUPPORT_RE = /\b(who (?:is|heads?|runs?)|commissioner|hospitals?|phone|number|address|budget\w*|projects?|PLASCHEMA|insurance)\b/i;
+
+/** What the State has for widows, older people and the poorest: two practice callers were told there was no information (24 Dec 2026). */
+export function supportAnswer(question: string): string | null {
+  if (!IN_NEED_RE.test(question) || !HELP_RE.test(question) || NOT_SUPPORT_RE.test(question)) return null;
+  return recordedTotal('support') || null;
 }

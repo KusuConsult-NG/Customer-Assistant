@@ -131,5 +131,5 @@ export function nameLooksWrong(name: string): boolean {
   const words = name.replace(/[^\p{L}\s'-]/gu, ' ').trim().split(/\s+/).filter((w) => w.length >= 2);
   // Written without a capital, recognition heard words and not a name ("status double"); and the Governor's name is one it
   // is told to expect, so it writes it for others (both saved as callers' names, 22 Dec 2026).
-  return words.length < 2 || placeNotName(name) !== null || words.some((w) => /^\p{Ll}/u.test(w)) || /\bmutfwang\b/i.test(name);
+  return words.length < 2 || placeNotName(name) !== null || words.some((w) => /^\p{Ll}/u.test(w)) || /\b(?:mutfwang|jos)\b/i.test(name);
 }

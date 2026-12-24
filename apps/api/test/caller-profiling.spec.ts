@@ -621,7 +621,7 @@ describe('The Contact Centre script on the phone line', () => {
         );
         const c = await caseFor(res.body.data.ticketNumber);
         expect(c?.category).toBe('water');
-        expect(c?.responsibleMda).toMatch(/Ministry of Works/);
+        expect(c?.responsibleMda).toMatch(/Ministry of Water Resources/);
       });
 
       it('an office the caller names is the one the case is marked for', async () => {
