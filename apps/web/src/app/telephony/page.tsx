@@ -10,6 +10,7 @@ import {
   Play, Pause, FileText, Clock, User, Volume2, RefreshCw, X, ArrowUpRight, ArrowDownLeft, PhoneOff,
   Lock,
 } from 'lucide-react';
+import { lagosDateTime, lagosTime } from '@/lib/lagos-time';
 
 /** One of the agency's voice lines, as `GET /api/organizations/me` returns it. */
 interface CarrierLine {
@@ -485,7 +486,7 @@ export default function TelephonyPage() {
           <h3 className="font-extrabold text-slate-900 dark:text-white text-base flex items-center gap-2">
             <Volume2 className="w-5 h-5 text-purple-700 dark:text-purple-400" /> Live Call Logs & Audio Transcripts
           </h3>
-          <button onClick={fetchCallLogs} className="text-slate-500 dark:text-slate-400 hover:text-slate-600 dark:hover:text-slate-900 dark:hover:text-white transition-colors">
+          <button aria-label="Refresh" onClick={fetchCallLogs} className="text-slate-500 dark:text-slate-400 hover:text-slate-600 dark:hover:text-slate-900 dark:hover:text-white transition-colors">
             <RefreshCw className={`w-4 h-4 ${logsLoading ? 'animate-spin' : ''}`} />
           </button>
         </div>
@@ -575,7 +576,7 @@ export default function TelephonyPage() {
                     </span>
                   </td>
                   <td className="px-5 py-4 text-xs text-slate-500 dark:text-slate-400">
-                    {log.startedAt ? new Date(log.startedAt).toLocaleString('en-NG', { day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit', hourCycle: 'h12' }) : '—'}
+                    {log.startedAt ? lagosDateTime(log.startedAt) : '—'}
                   </td>
                   <td className="px-5 py-4">
                     <div className="flex items-start justify-end gap-2">
@@ -701,7 +702,7 @@ export default function TelephonyPage() {
                     Do the providers answer?
                   </p>
                   <span className="text-[10px] text-slate-500 dark:text-slate-400">
-                    asked {new Date(providers.checkedAt).toLocaleTimeString()}
+                    asked {lagosTime(providers.checkedAt)}
                   </span>
                 </div>
                 <p className="text-[11px] text-slate-600 dark:text-slate-400">{providers.summary}</p>
@@ -864,7 +865,7 @@ export default function TelephonyPage() {
           <div className="w-full max-w-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-6 shadow-2xl space-y-4">
             <div className="flex items-center justify-between border-b border-slate-200 dark:border-slate-800 pb-3">
               <h3 className="font-bold text-slate-900 dark:text-white text-base">Call Audio Transcript</h3>
-              <button onClick={() => setSelectedCall(null)} className="text-slate-500 dark:text-slate-400 hover:text-slate-700 dark:text-slate-300">
+              <button aria-label="Close" onClick={() => setSelectedCall(null)} className="text-slate-500 dark:text-slate-400 hover:text-slate-700 dark:text-slate-300">
                 <X className="w-5 h-5" />
               </button>
             </div>

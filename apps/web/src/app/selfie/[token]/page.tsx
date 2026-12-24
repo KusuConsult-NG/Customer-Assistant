@@ -3,6 +3,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { useParams } from 'next/navigation';
 import { API_URL } from '@/lib/api';
+import { lagosDate } from '@/lib/lagos-time';
 
 /**
  * Customer-facing selfie upload.
@@ -413,7 +414,7 @@ export default function SelfieUploadPage() {
           <div className="px-6 pb-6">
             <p className="text-[10px] leading-relaxed text-slate-500 dark:text-slate-400 text-center">
               {info?.organizationName ?? ''}
-              {info ? ` This photo link expires on ${new Date(info.expiresAt).toLocaleDateString()}.` : ''}
+              {info ? ` This photo link expires on ${lagosDate(info.expiresAt)}.` : ''}
             </p>
           </div>
         )}

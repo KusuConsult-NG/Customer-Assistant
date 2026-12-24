@@ -25,7 +25,7 @@
  * somebody stops trusting.
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Phone, PhoneOff, Mic, MicOff } from 'lucide-react';
+import { Phone, PhoneOff, Mic, MicOff, X } from 'lucide-react';
 import { apiFetch, API_URL } from '@/lib/api';
 
 type Status =
@@ -217,6 +217,13 @@ export function OfficerPhone() {
       <div className="flex items-center gap-3">
         <Phone className={`w-4 h-4 ${ringing ? 'text-emerald-600' : 'text-slate-500'}`} />
         <span className="font-medium">{label}</span>
+
+        {/* It sits over the bottom of every page, so it must not hide a Save button for good. */}
+        {status.kind === 'error' && (
+          <button type="button" aria-label="Close" onClick={() => setStatus({ kind: 'off', detail: 'Closed.', blocked: [] })} className="p-1 rounded-lg hover:bg-red-100 dark:hover:bg-red-500/20">
+            <X className="w-4 h-4" />
+          </button>
+        )}
 
         {ringing && (
           <>

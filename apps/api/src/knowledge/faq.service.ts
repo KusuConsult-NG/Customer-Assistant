@@ -11,6 +11,9 @@ export class FaqService {
   }
 
   async createFaq(organizationId: string, data: { question: string; answer: string; category?: string }) {
+    if (typeof data?.question !== 'string' || !data.question.trim() || typeof data.answer !== 'string' || !data.answer.trim()) {
+      throw new BadRequestException('Enter both the question and the answer.');
+    }
     const count = await prisma.faqEntry.count({ where: { organizationId } });
     return prisma.faqEntry.create({
       data: {

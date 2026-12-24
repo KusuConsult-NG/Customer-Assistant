@@ -24,6 +24,7 @@
 import { Injectable } from '@nestjs/common';
 import { prisma } from '@ace/database';
 import { AceLogger } from '../config/logger';
+import { FINISHED_TICKET_STATUSES, OPEN_TICKET_STATUSES } from '../common/ticket-status';
 
 const log = new AceLogger('AnalyticsInsights');
 
@@ -305,11 +306,11 @@ export class AnalyticsInsightsService {
     const [opened, resolved, openByPriorityRaw, refundRequests] = await Promise.all([
       prisma.ticket.count({ where: { organizationId, createdAt: { gte: since } } }),
       prisma.ticket.count({
-        where: { organizationId, status: 'RESOLVED', updatedAt: { gte: since } },
+        where: { organizationId, status: { in: [...FINISHED_TICKET_STATUSES] }, updatedAt: { gte: since } },
       }),
       prisma.ticket.groupBy({
         by: ['priority'],
-        where: { organizationId, status: 'OPEN' },
+        where: { organizationId, status: { in: [...OPEN_TICKET_STATUSES] } },
         _count: { _all: true },
       }),
       // Refunds carry the REF- prefix precisely so staff can tell them apart.

@@ -593,10 +593,22 @@ async function* streamResponses(
       if (yielded || attempt >= 1 || signal.aborted || !(err instanceof ProviderBusyError)) throw err;
       // eslint-disable-next-line no-console
       console.warn(`voice_local_llm_busy_retry model=${model} code=${err.code}`);
-      await waitAbortable(OVERLOAD_RETRY_WAIT_MS, signal);
+      await waitAbortable(rateLimitWaitMs(`${err.code} ${err.message}`) ?? OVERLOAD_RETRY_WAIT_MS, signal);
       if (signal.aborted) throw err;
     }
   }
+}
+
+/**
+ * How long to wait before asking again after a full per-minute allowance, or null when asking again is no use: no credit
+ * left, or a wait no caller should sit through. OpenAI names the wait ("Please try again in 10ms"). 24 Dec 2026: it was
+ * 10 ms, and seven practice calls were handed to the backup line for it.
+ */
+function rateLimitWaitMs(text: string): number | null {
+  if (!/rate_limit_exceeded|rate limit reached/i.test(text)) return null;
+  const m = /try again in\s+(?:(\d+)m(?!s))?\s*(?:([\d.]+)(ms|s))?/i.exec(text);
+  const named = m ? Number(m[1] ?? 0) * 60_000 + Number(m[2] ?? 0) * (m[3]?.toLowerCase() === 's' ? 1_000 : 1) : 0;
+  return named > 1_500 ? null : named + OVERLOAD_RETRY_WAIT_MS;
 }
 
 /** Codes OpenAI sends in a failed stream when the fault is on its side, and asking again may well succeed. */
@@ -636,10 +648,11 @@ async function* streamResponsesOnce(
   if (!res.ok && !signal.aborted) {
     const status = res.status;
     const text = await res.text().catch(() => '');
-    if (TRANSIENT_LLM_STATUSES.has(status)) {
+    const limited = status === 429 ? rateLimitWaitMs(text) : null;
+    if (TRANSIENT_LLM_STATUSES.has(status) || limited !== null) {
       // eslint-disable-next-line no-console
       console.warn(`voice_local_llm_retry status=${status} model=${model} reason=${text.replace(/\s+/g, ' ').slice(0, 120)}`);
-      await waitAbortable(300, signal);
+      await waitAbortable(limited ?? 300, signal);
       if (!signal.aborted) res = await doFetch();
     } else {
       res = new Response(text, { status, statusText: res.statusText });
@@ -709,7 +722,7 @@ async function* streamResponsesOnce(
         case 'error': {
           const err = ev.response?.error ?? ev.error ?? {};
           const message = `Language model failed mid-reply (${err.code ?? 'error'}) ${String(err.message ?? '').slice(0, 200)}`;
-          if (PROVIDER_BUSY_CODES.has(String(err.code ?? ''))) throw new ProviderBusyError(String(err.code), message);
+          if (PROVIDER_BUSY_CODES.has(String(err.code ?? '')) || rateLimitWaitMs(`${err.code ?? ''} ${err.message ?? ''}`) !== null) throw new ProviderBusyError(String(err.code), message);
           throw new Error(message);
         }
         default:

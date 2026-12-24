@@ -4,6 +4,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { API_URL } from '@/lib/api';
 import { Camera, Copy, Check, X, Trash2, Eye, AlertTriangle } from 'lucide-react';
 import { copyToClipboard } from '@/lib/clipboard';
+import { lagosDate, lagosDateTime } from '@/lib/lagos-time';
 
 /**
  * Onboarding selfie capture, for an agent working a live conversation or a contact
@@ -186,7 +187,7 @@ export default function SelfieRequestPanel({ contactId, contactName, conversatio
           }`}
         >
           <span>{notice.text}</span>
-          <button onClick={() => setNotice(null)}>
+          <button aria-label="Close" onClick={() => setNotice(null)}>
             <X className="w-3 h-3" />
           </button>
         </div>
@@ -199,7 +200,7 @@ export default function SelfieRequestPanel({ contactId, contactName, conversatio
           </p>
           <div className="flex items-center gap-2">
             <code className="flex-1 text-[10px] text-slate-700 dark:text-slate-300 truncate">{lastLink}</code>
-            <button
+            <button aria-label="Copy link"
               onClick={copy}
               className="p-1.5 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300"
             >
@@ -246,7 +247,7 @@ export default function SelfieRequestPanel({ contactId, contactName, conversatio
                   {r.status}
                 </span>
                 <span className="text-[10px] text-slate-500 dark:text-slate-400 flex-1 truncate">
-                  {r.purpose || 'No reason given'} · {new Date(r.createdAt).toLocaleDateString()}
+                  {r.purpose || 'No reason given'} · {lagosDate(r.createdAt)}
                 </span>
                 <div className="flex items-center gap-1 shrink-0">
                   {r.status === 'RECEIVED' && (
@@ -266,13 +267,13 @@ export default function SelfieRequestPanel({ contactId, contactName, conversatio
               </div>
               {r.status === 'PENDING' && (
                 <p className="text-[10px] text-slate-500 dark:text-slate-400">
-                  Expires {new Date(r.expiresAt).toLocaleString()}
+                  Expires {lagosDateTime(r.expiresAt)}
                   {r.attempts > 0 ? ` · ${r.attempts} failed attempt(s)` : ''}
                 </p>
               )}
               {r.status === 'RECEIVED' && (
                 <p className="text-[10px] text-slate-500 dark:text-slate-400">
-                  Received {new Date(r.receivedAt!).toLocaleString()} via {r.receivedVia}
+                  Received {lagosDateTime(r.receivedAt!)} via {r.receivedVia}
                   {r.sizeBytes ? ` · ${Math.round(r.sizeBytes / 1024)}KB` : ''}
                 </p>
               )}

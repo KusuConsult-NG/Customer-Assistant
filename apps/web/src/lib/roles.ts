@@ -75,6 +75,16 @@ export function storedRole(): Role | undefined {
   }
 }
 
+/** An MDA liaison works on the cases referred to their MDA; the server refuses them the rest. */
+const LIAISON_SCREENS = ['/cases', '/settings'];
+export function isLiaisonSession(): boolean {
+  try {
+    return !!JSON.parse(localStorage.getItem('ace_user') || '{}')?.mdaName;
+  } catch {
+    return false;
+  }
+}
+
 /**
  * Can this role open this screen?
  *
@@ -86,6 +96,7 @@ export function storedRole(): Role | undefined {
 export function canView(path: string, role: Role | undefined = storedRole()): boolean {
   const screen = SCREENS[path];
   if (!screen) return true;
+  if (isLiaisonSession() && !LIAISON_SCREENS.includes(path)) return false;
   if (!role) return true;
   return screen.view.includes(role);
 }

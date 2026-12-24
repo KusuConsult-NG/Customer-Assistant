@@ -124,7 +124,12 @@ const LANG_WORDS: Array<[CallLanguage, string]> = [
   ['ha', 'hausa|housa|hausar|haussa'],
   ['en', 'english|inglish|turanci'],
 ];
+/** The small words around a language in a clause that only chooses it: "I just said English now", "English is fine". */
+const CHOICE_LEAD = "i|i'll|just|already|said|say|told you|okay|ok|yes|please|abeg|na|make it|let's|let us|go with|use|only|the|in|for|eh|ah|well|then|so|small small";
+const CHOICE_TAIL = 'is|fine|ok|okay|good|better|best|will|do|please|abeg|now|only|oh|o|na|language|for me|thank you|thanks|sir|ma|is what i want|would be';
 export function languageChoice(said: string): CallLanguage | null {
+  // "I do not speak English" names a language without choosing it.
+  said = said.replace(/\b(?:do not|don['’]?t|can ?not|can['’]?t|no)\s+(?:speak|understand|hear|sabi|know)\s+\w+(?=\s*(?:[.!?;,]|$))/gi, ' ');
   const t = said.toLowerCase().replace(/[^a-z' ]+/g, ' ');
   const short = onlyAChoice(said);
   for (const [lang, words] of LANG_WORDS) {
@@ -132,6 +137,9 @@ export function languageChoice(said: string): CallLanguage | null {
     if (short) return lang;
     const asked = new RegExp(`\\b(speak|speaking|talk|reply|answer|use|prefer|choose|want|yarn)( to)?( in| for| with)?( the)? (${words})\\b|\\b(${words})( language)? (please|abeg)\\b|\\b(${words}) language\\b`);
     if (asked.test(t)) return lang;
+    // Said with their request: "English. But abeg I want to talk to a person", "I said English now!" (practice callers, 24 Dec 2026).
+    const alone = new RegExp(`^(?:(?:${CHOICE_LEAD})\\s+)*(?:${words})(?:\\s+(?:${words}|${CHOICE_TAIL}))*$`);
+    if (said.toLowerCase().split(/[.!?;,\n]+/).some((c) => alone.test(c.replace(/[^a-z' ]+/g, ' ').replace(/\s+/g, ' ').trim()))) return lang;
   }
   // Real call on 29 Nov 2026: Deepgram English ASR heard a bare "Hausa" as
   // "Also,". Match these phonetic mishearings ONLY as a standalone reply to
@@ -512,7 +520,7 @@ export function onlyListening(text: string): boolean {
  * The plain question instead.
  */
 export function plainOffer(sentence: string): string {
-  return sentence.replace(/\bwhat(?:['’]s|\s+is)\s+on\s+your\s+mind\b/i, (m) => (m[0] === 'W' ? 'What' : 'what') + ' would you like help with');
+  return markedNotSent(sentence).replace(/\bwhat(?:['’]s|\s+is)\s+on\s+your\s+mind\b/i, (m) => (m[0] === 'W' ? 'What' : 'what') + ' would you like help with');
 }
 
 /** No sound from the caller's side for this long is a gap in the line, not a late frame. */
@@ -723,6 +731,10 @@ export class VoiceSession {
   private pendingGenderNote: string | null = null;
   /** Last language persisted via update-caller-profile in this session (avoids duplicate writes). */
   private savedLanguage: CallLanguage | null = null;
+  /** Every reference a tool issued on this call, for the call's summary. */
+  readonly issuedReferences: string[] = [];
+  /** A report's reference the caller has not been told yet: the line says it if the reply does not (24 Dec 2026). */
+  private referenceOwed: string | null = null;
   /** In-flight prefetch search that outlasted PREFETCH_MAX_MS, reused if the model calls search-knowledge next. */
   private pendingPrefetch: { query: string; promise: Promise<any> } | null = null;
   /** Buffered 20 ms caller PCM frames for the current Hausa turn (sent to Spitch on end-of-turn). */
@@ -2013,7 +2025,7 @@ export class VoiceSession {
    * on this call (and they did not decline), otherwise "anything else". Null when the answer already asked something.
    */
   followUpAfterAnswer(told: string): string | null {
-    if (!told.trim() || /\?/.test(told)) return null;
+    if (!told.trim() || /\?/.test(told) || this.emergencyReported()) return null;
     const lang = this.activeLanguage;
     if (this.nameStillNeeded()) return FOLLOW_UP_LINES.name[lang];
     const line = nextMoreLine(lang, this.moreLinesSaid);
@@ -2023,10 +2035,15 @@ export class VoiceSession {
   /** The "anything else" lines this call has heard, oldest first (MORE_LINES). */
   private moreLinesSaid: string[] = [];
 
+  /** An emergency was registered on this call: nothing but the danger is spoken of by the line itself. */
+  private emergencyReported(): boolean {
+    return /"incidentKind":"/.test(issuedText(this.messages));
+  }
+
   /** No name on file, none saved on this call, and the caller has not declined to give one. */
   private nameStillNeeded(): boolean {
-    const declined = /\b(rather not|don'?t want to (?:give|say)|no name|prefer not|i no (?:wan|go) (?:give|talk))\b/i.test(callerWordsInCall(this.messages));
-    return !this.setup.nameOnFile && !this.nameSaved && !declined;
+    // Nor in an emergency: a caller running from a fire was asked their full name (practice caller, 24 Dec 2026).
+    return !this.setup.nameOnFile && !this.nameSaved && !this.emergencyReported() && !nameAskedEnough(this.messages) && !declinedName(callerWordsInCall(this.messages));
   }
 
   /** What the agent last said to the caller. */
@@ -2112,7 +2129,9 @@ export class VoiceSession {
         const words = lastCallerWords(this.messages);
         // Never on a report that is not registered yet: the model has to finish it.
         const leaving = callerIsLeaving(words, agentWordsBeforeCaller(this.messages));
-        const unregistered = leaving && reportUnregistered(this.messages);
+        // A long goodbye is one too when it would lose the report: "No I am too scared. I just wanted to say it happened.
+        // Thank you. Goodbye." (practice caller, 24 Dec 2026: the agent said goodbye and nothing was registered).
+        const unregistered = (leaving || (/\b(?:good\s?bye|bye|sai an jima)\W*$/i.test(words) && !READ_BACK_ASKED.test(agentWordsBeforeCaller(this.messages)))) && reportUnregistered(this.messages);
         if (unregistered && !this.endCallHeld && !refusesTheReport(words)) {
           this.deps.log('voice_local_goodbye_report_open', { language: this.activeLanguage });
           // Asked once: a caller who says no to it is let go.
@@ -2222,6 +2241,11 @@ export class VoiceSession {
             heldAfter.push(sentence);
             return;
           }
+          if (SELF_TALK.test(sentence)) {
+            holdRest = true;
+            this.deps.log('voice_local_self_talk_dropped');
+            return;
+          }
           // The rest of a sentence whose first part (cut at its comma, SentenceSplitter firstAtComma) was held.
           // Spoken alone it was a fragment: 19 Dec 2026, call 73e4d654, the caller heard only "including in
           // Barkin Ladi." after the Operation Rainbow clause before it was held.
@@ -2239,6 +2263,8 @@ export class VoiceSession {
             this.deps.log('voice_local_extra_closing_dropped');
             return;
           }
+          // The report's reference before "anything else?", when the reply has not given it.
+          if (isGenericMoreQuestion(sentence)) this.giveOwedReference(spokenParts, abort.signal);
           // The same closing question as the last reply (owner, 19 Dec 2026: "Is there anything else I can assist
           // you with today?" after every answer): another approved wording, already on disk, instead.
           if (isGenericMoreQuestion(sentence) && sameClosingAsBefore(sentence, this.messages, this.moreLinesSaid)) {
@@ -2446,6 +2472,15 @@ export class VoiceSession {
         if (!calls.length) {
           // An answer from the records that ends with no question leaves the caller in silence (conversation
           // check, 1 Dec 2026), and a new caller was never asked their name: the line adds one approved line.
+          if (!abort.signal.aborted && this.referenceOwed) {
+            this.turnStreamDone = false;
+            this.giveOwedReference(spokenParts, abort.signal);
+            this.turnStreamDone = true;
+            if (!this.outcome && this.turnPendingSynths === 0 && this.turnPrebuffer.length > 0) this.flushPrebuffer();
+            const last = [...this.messages].reverse().find((m) => m.role === 'assistant') as { content: string | null } | undefined;
+            if (last && told()) last.content = told();
+            if (this.transcript[record]) this.transcript[record].message = told();
+          }
           const garbled = isGarbledFragment(lastCallerWords(this.messages));
           const follow =
             !abort.signal.aborted && !this.hangupRequested && garbled && saidNothingOfSubstance(saidThisReply.join(' '))
@@ -2474,7 +2509,7 @@ export class VoiceSession {
         // question and every save succeeded, so there is nothing for a second
         // trip to the model to add. It would cost a whole request and, when
         // the model saves first and speaks after, about two seconds of silence.
-        if (allOk && !held.length && /\?\s*$/.test(told()) && calls.every((c) => c.function.name === 'update-caller-profile')) {
+        if (allOk && !held.length && ENDS_ASKING.test(told()) && calls.every((c) => c.function.name === 'update-caller-profile')) {
           this.deps.log('voice_local_second_trip_skipped');
           break;
         }
@@ -2705,6 +2740,11 @@ export class VoiceSession {
       const ok = (result as any)?.ok !== false;
       if (!ok) allOk = false;
       if (ok && WRITE_TOOLS.has(call.function.name)) wrote = true;
+      const issued = ok ? (result as any)?.data?.ticketNumber ?? (result as any)?.data?.reference : null;
+      if (typeof issued === 'string' && /\d{5}/.test(issued)) {
+        if (!this.issuedReferences.includes(issued)) this.issuedReferences.push(issued);
+        if (call.function.name === 'create-ticket') this.referenceOwed = issued;
+      }
       if (ok && call.function.name === 'update-caller-profile' && typeof args.fullName === 'string' && args.fullName.trim()) this.nameSaved = true;
       this.deps.log('voice_local_tool', { tool: call.function.name, ms: this.now() - started, ok });
       let content: Record<string, unknown> = result && typeof result === 'object' ? { ...(result as any) } : { result };
@@ -2772,6 +2812,18 @@ export class VoiceSession {
       });
     }
     this.enqueue(clip);
+  }
+
+  /** Say the report's reference, once, unless this reply already did. A caller was told to quote one never given (24 Dec 2026). */
+  private giveOwedReference(spokenParts: string[], signal: AbortSignal): void {
+    const ref = this.referenceOwed;
+    if (!ref) return;
+    this.referenceOwed = null;
+    if (digitsSpoken(spokenParts.join(' ')).includes(ref.replace(/\D/g, ''))) return;
+    const line = referenceLine(this.activeLanguage, ref);
+    spokenParts.push(line);
+    this.deps.log('voice_local_reference_given');
+    this.say(line, signal);
   }
 
   /** Queue a sentence: synthesised in parallel, pre-buffered so multi-sentence replies play seamlessly without mid-speech gaps. */
@@ -3318,7 +3370,8 @@ export function requireVoiceForWords(): boolean {
  */
 const PURPOSE = new RegExp(
   [
-    "\\byou(?:'re| are)? (?:asking|calling (?:about|for|to ask|to report|regarding)|enquiring|inquiring|requesting|looking for|trying to find)\\b",
+    // "If you're looking for a job, …" answers; it does not say what they want ("Jobs please" lost its answer, 24 Dec 2026).
+    "(?<!\\bif )\\byou(?:'re| are)? (?:asking|calling (?:about|for|to ask|to report|regarding)|enquiring|inquiring|requesting|looking for|trying to find)\\b",
     "\\b(?:did|do) you mean (?:the|a|an)\\b",
     "(?<!\\b(?:if|when|whenever|whether|let me know if) )\\byou (?:want|wanted|would like) to (?:know|ask|find out|report|enquire|inquire)\\b",
     "\\byour (?:question|enquiry|inquiry|request|complaint|report|call) (?:is |was )?(?:about|regarding|concerning|on)\\b",
@@ -3348,7 +3401,8 @@ const OPEN_PURPOSE =
   /\b(?:what|why|how)(?:\s+(?:is\s+it|it\s+is|exactly))*\s+(?:that\s+)?you(?:['’]re|\s+are)?\s+(?:asking|calling|enquiring|inquiring|requesting|looking|trying|want|wanted|would\s+like)\b(?:\s+(?:about|for|to(?:\s+(?:know|ask|find\s+out|report|enquire|inquire|find))?))?|\b(?:wetin|why)(?:\s+make)?\s+you\s+(?:dey|don|wan)\s+\w+|\b(?:abin\s+da|me|dalilin\s+da(?:\s+ya\s+sa)?)\s+(?:kana|kina|kuna|kake|kike|kuke)\s+(?:tambaya|son\s+sani|neman|kira(?:\s+game)?|bukatar)\b/gi;
 export function presumedPurpose(sentence: string, callerWords: string): string[] | null {
   const t = sentence.trim().replace(OPEN_PURPOSE, ' ').trim();
-  if (!t || !PURPOSE.test(t)) return null;
+  // "Abeg, where you dey call from?" is the script's own question: held as a guess, no Pidgin caller was ever asked it (24 Dec 2026).
+  if (!t || !PURPOSE.test(t) || ASKS_WHERE.test(t)) return null;
   const heard = new Set(callerWords.toLowerCase().split(/[^\p{L}\p{N}']+/u).filter(Boolean));
   const content = t
     .toLowerCase()
@@ -3388,6 +3442,31 @@ export function unissuedReference(sentence: string, issued: string, known = ''):
   return numbers.find((d) => !ok.includes(d)) ?? null;
 }
 
+/** The caller has said they will not give their name, in any of the ways practice callers did (24 Dec 2026). */
+export function declinedName(said: string): boolean {
+  const t = said.replace(/[’‘]/g, "'");
+  return (
+    /\b(rather not|don'?t want to (?:give|say)(?! (?:a|any|the|him|her|them)\b)|no name|prefer not|i no (?:wan|go) (?:give|talk)|anonymous(?:ly)?)\b/i.test(t) ||
+    /\b(?:won'?t|will not|not going to|can ?not|can'?t|do not want to|don'?t want to|do not wish to|refuse to|no fit)\s+(?:give|say|tell|share|mention|call)(?:\s+(?:you|una|out))?\s+(?:my|any|the)\s+name\b/i.test(t) ||
+    /\b(?:do not|don'?t|no)\s+(?:want|wan)\s+my\s+name\b/i.test(t)
+  );
+}
+
+/**
+ * The line itself does not ask for the name again: it was asked twice, or the agent has said the call can go on without
+ * it. "We can proceed without it", then "May I kindly know your full name?" (three practice callers, 24 Dec 2026).
+ */
+export function nameAskedEnough(messages: ChatMessage[]): boolean {
+  const said = messages.filter((m) => m.role === 'assistant' && typeof m.content === 'string').map((m) => String(m.content));
+  if (said.some((t) => /\b(?:without (?:it|(?:giving )?your name)|(?:don['’]t|do not) (?:have|need) to (?:give|share|say|tell)\b[^.?!]*\b(?:it|name)|(?:name|it)(?:['’]s| is) optional)\b/i.test(t))) return true;
+  const refused = messages.some((m, i) => {
+    const before = messages[i - 1];
+    return m.role === 'user' && /^\s*(?:no|nah|nope)\b(?!\s+(?:wahala|problem|worries))/i.test(String(m.content ?? '')) && !/\bname\b/i.test(String(m.content ?? '')) && before?.role === 'assistant' && ASKS_NAME.test(String(before.content ?? '').split(/(?<=[.?!])\s+/).pop() ?? '');
+  });
+  if (refused) return true;
+  return said.filter((t) => t.split(/(?<=[.?!])\s+/).some((x) => x.trim().endsWith('?') && ASKS_NAME.test(x))).length >= 2;
+}
+
 /** What the tools returned on this call (reference numbers come from here, never from the model). */
 export function issuedText(messages: ChatMessage[]): string {
   return messages
@@ -3417,6 +3496,23 @@ export function sameClosingAsBefore(sentence: string, messages: readonly ChatMes
   const prev = [...messages].reverse().find((m) => m.role === 'assistant' && typeof m.content === 'string' && m.content.trim());
   const heard = `${prev ? norm(String(prev.content)) : ''} ${linesSaid.length ? norm(linesSaid[linesSaid.length - 1]) : ''}`;
   return heard.includes(want);
+}
+
+/**
+ * A reply that has asked, even when a short request follows the question: "how may the Government assist you today?
+ * Please state the reason for your call." Tested on its last mark alone, the model was asked to speak again: 5 of 18
+ * practice callers heard the line twice, and one heard the model's notes to itself (24 Dec 2026).
+ */
+const ENDS_ASKING = /\?(?:\s*$|\s*(?:please|abeg|don allah)\b[^?.!]{0,80}[.!]?\s*$)/i;
+
+/** The model talking to itself about its reply, never to the caller. */
+const SELF_TALK = /\b(?:stage directions?|end of (?:turn|reply|response)|(?:additional |no )spoken reply|spoken by the tool|system prompt|i have asked one question)\b/i;
+
+/** Told to a caller, "sent to the Fire Service" means it has it. A report is only marked for an office; staff refer it. */
+const SENT_TO_OFFICE = /\b(?:(?:has|have) been |was |is |(?<=\band ))(?:sent|forwarded|passed|routed)(?: (?:urgently|directly|straight|on))? to\b/i;
+function markedNotSent(sentence: string): string {
+  if (!/\b(?:report|complaint|case)\b/i.test(sentence)) return sentence;
+  return sentence.replace(SENT_TO_OFFICE, (m) => (/^(?:has|have|was|is)\b/i.test(m) ? 'is marked for' : 'marked for'));
 }
 
 /** A sentence that asks the caller something or invites their question: nothing else may be asked after it. */
@@ -3877,6 +3973,9 @@ export function callerIsLeaving(callerWords: string, agentWordsBefore: string): 
   return agentAskedSomething(agentWordsBefore) && CLOSING_QUESTION.test(agentWordsBefore) && DONE_ANSWER.test(words);
 }
 
+/** The agent has just read the report back: "Yes, na so. Bye." confirms it, and the model registers it. */
+const READ_BACK_ASKED = /\b(?:accurate|correct|right|confirm\w*|daidai|haka ne)\b[^?]*\?\s*$/i;
+
 /** What the agent only says while taking a report (Phases 3 and 6 of the script). */
 const TAKING_A_REPORT =
   /\b(?:previously\s+(?:been\s+)?reported|reported\s+(?:before|previously)|(?:in|to|for)\s+(?:your|the|this)\s+(?:report|complaint)|(?:include|add)\b[^.?!]{0,40}\b(?:in|to)\s+(?:your|the|this)\s+feedback|(?:accurate|correct)\s+summary|summary\s+(?:is\s+|i\s+(?:just\s+)?(?:read|gave)(?:\s+(?:back|you))?\s+)?(?:accurate|correct)|summary\s+of\s+your\s+(?:report|complaint|feedback))\b/i;
@@ -3985,6 +4084,14 @@ const DIGIT_WORDS: Record<string, string> = {
   takwas: '8',
   tara: '9',
 };
+
+const HAUSA_DIGITS = ['sifili', 'ɗaya', 'biyu', 'uku', 'huɗu', 'biyar', 'shida', 'bakwai', 'takwas', 'tara'];
+/** The line's own words for a report's reference, one digit at a time. */
+export function referenceLine(lang: CallLanguage, reference: string): string {
+  const digits = reference.replace(/\D/g, '').split('');
+  if (lang === 'ha') return `Lambar bibiyar rahoton ita ce ${digits.map((d) => HAUSA_DIGITS[Number(d)]).join(', ')}.`;
+  return lang === 'pcm' ? `Your report reference number na ${digits.join(' ')}.` : `Your report reference number is ${digits.join(' ')}.`;
+}
 
 /** The digits a sentence says, written or as words in English/Hausa/Pidgin ("0803, daya biyu uku" → "0803123"). */
 export function digitsSpoken(text: string): string {

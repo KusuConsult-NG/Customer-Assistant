@@ -23,6 +23,7 @@ import {
   X,
   AlertCircle
 } from 'lucide-react';
+import { lagosDate, lagosDateTime } from '@/lib/lagos-time';
 
 interface WhatsAppTemplate {
   id: string;
@@ -298,7 +299,7 @@ export default function BroadcastsPage() {
             : 'bg-red-50 dark:bg-red-500/10 border-red-200 dark:border-red-500/20 text-red-700 dark:text-red-400'
         }`}>
           <span>{statusNotice.text}</span>
-          <button onClick={() => setStatusNotice(null)}><X className="w-4 h-4" /></button>
+          <button aria-label="Close" onClick={() => setStatusNotice(null)}><X className="w-4 h-4" /></button>
         </div>
       )}
 
@@ -387,7 +388,7 @@ export default function BroadcastsPage() {
                       </span>
                     </td>
                     <td className="px-5 py-4 text-xs text-slate-500 dark:text-slate-400">
-                      {b.sentAt ? new Date(b.sentAt).toLocaleString() : new Date(b.createdAt).toLocaleDateString()}
+                      {b.sentAt ? lagosDateTime(b.sentAt) : lagosDate(b.createdAt)}
                     </td>
                   </tr>
                 ))}
@@ -445,7 +446,7 @@ export default function BroadcastsPage() {
                     }`}>
                       {tpl.status || 'APPROVED'}
                     </span>
-                    <button
+                    <button aria-label="Delete"
                       onClick={() => handleDeleteTemplate(tpl.id)}
                       className="p-1 rounded text-slate-500 dark:text-slate-400 hover:text-red-600 dark:text-red-400 transition-colors"
                     >
@@ -467,7 +468,7 @@ export default function BroadcastsPage() {
               <h2 className="text-lg font-bold text-slate-900 dark:text-white flex items-center gap-2">
                 <FileText className="w-5 h-5 text-purple-700 dark:text-purple-400" /> Create WhatsApp Template
               </h2>
-              <button onClick={() => setShowTemplateModal(false)} className="text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white">
+              <button aria-label="Close" onClick={() => setShowTemplateModal(false)} className="text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white">
                 <X className="w-5 h-5" />
               </button>
             </div>
@@ -515,6 +516,7 @@ export default function BroadcastsPage() {
               <div>
                 <label className="block text-slate-600 dark:text-slate-400 font-medium mb-1">Body Text (Use {"{{1}}"} for variable parameters)</label>
                 <textarea
+                  aria-label="Body text"
                   required
                   rows={4}
                   value={tplBody}
@@ -563,7 +565,7 @@ export default function BroadcastsPage() {
               <h2 className="text-lg font-bold text-slate-900 dark:text-white flex items-center gap-2">
                 <Send className="w-5 h-5 text-blue-700 dark:text-blue-400" /> Send Multi-Recipient WhatsApp Broadcast
               </h2>
-              <button onClick={() => setShowBroadcastModal(false)} className="text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white">
+              <button aria-label="Close" onClick={() => setShowBroadcastModal(false)} className="text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white">
                 <X className="w-5 h-5" />
               </button>
             </div>
@@ -630,6 +632,7 @@ export default function BroadcastsPage() {
                       Recipient Phone Numbers (one per line or comma-separated)
                     </label>
                     <textarea
+                      aria-label="Recipient phone numbers"
                       rows={3}
                       value={recipientsText}
                       onChange={(e) => setRecipientsText(e.target.value)}

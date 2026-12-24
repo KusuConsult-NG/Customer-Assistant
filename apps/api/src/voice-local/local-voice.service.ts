@@ -684,7 +684,7 @@ export class LocalVoiceService implements OnModuleInit, OnModuleDestroy {
 
   /** One sentence for the call list, as ElevenLabs' analysis gives. Best effort. */
   private async summarise(session: VoiceSession): Promise<string | null> {
-    const req = callSummaryRequest(session.transcript);
+    const req = callSummaryRequest(session.transcript, session.issuedReferences);
     if ('fixed' in req) return req.fixed;
     if (!llmConfig().apiKey) return null;
     const res = await fetch(chatCompletionsUrl(), {
@@ -719,6 +719,8 @@ export const NO_CALLER_SPEECH_SUMMARY = 'No caller speech was received on this c
  */
 export function callSummaryRequest(
   transcript: Array<{ role: string; message: string }>,
+  /** As the tools issued them: spelt from Hausa speech, 89777 became "87977773" (practice caller, 24 Dec 2026). */
+  references: readonly string[] = [],
 ): { fixed: string } | { messages: Array<{ role: 'system' | 'user'; content: string }> } {
   const turns = transcript.filter((t) => t.message?.trim());
   if (!turns.some((t) => t.role === 'user')) return { fixed: NO_CALLER_SPEECH_SUMMARY };
@@ -735,7 +737,7 @@ export function callSummaryRequest(
           'Use ONLY what the transcript says. Never add a request, reference number, status, date or outcome that is not in it; ' +
           'if the caller\'s request is unclear or the call ended before anything was done, say exactly that. No names of the caller.',
       },
-      { role: 'user', content: text },
+      { role: 'user', content: references.length ? `${text}\n\nReference numbers issued on this call, exactly: ${references.join(', ')}. Write them like this, never as spoken.` : text },
     ],
   };
 }

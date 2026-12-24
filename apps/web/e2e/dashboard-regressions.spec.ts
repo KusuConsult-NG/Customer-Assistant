@@ -567,7 +567,7 @@ test.describe('Appointments', () => {
     for (const invented of ['WhatsApp AI Engine', /98\.4%/, 'Synced to Google Calendar', 'Booking Confirmed by AI Orchestrator', 'Customer Confirmation Notification Sent', /PASSED/])
       await expect(page.getByText(invented)).toHaveCount(0);
     // Said to be West Africa Time, so it must be.
-    await expect(page.getByText(/1\/4\/2027, 8:00/).last()).toBeVisible();
+    await expect(page.getByText(/4 Jan 2027, 08:00/).last()).toBeVisible();
     await page.reload();
     await page.getByRole('button', { name: /Reservations \(/ }).click();
     await page.getByRole('row', { name: /Ben Test/ }).click();

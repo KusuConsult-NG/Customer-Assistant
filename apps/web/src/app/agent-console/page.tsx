@@ -16,6 +16,7 @@ import {
   type LiveConversation,
   type LiveConversationsPayload,
 } from '@/lib/live-conversations';
+import { lagosTime } from '@/lib/lagos-time';
 
 interface Message {
   id?: string;
@@ -450,7 +451,7 @@ export default function AgentConsolePage() {
                 ? <span className="flex items-center gap-1 text-[10px] text-emerald-700 dark:text-emerald-400 font-bold"><Wifi className="w-3 h-3" /> Live</span>
                 : <span className="flex items-center gap-1 text-[10px] text-slate-500 dark:text-slate-400"><WifiOff className="w-3 h-3" /> Offline</span>
               }
-              <button onClick={fetchConversations} className="text-slate-500 dark:text-slate-400 hover:text-slate-700 dark:text-slate-300 transition-colors">
+              <button aria-label="Refresh" onClick={fetchConversations} className="text-slate-500 dark:text-slate-400 hover:text-slate-700 dark:text-slate-300 transition-colors">
                 <RefreshCw className="w-3.5 h-3.5" />
               </button>
             </div>
@@ -780,7 +781,7 @@ export default function AgentConsolePage() {
               </div>
 
               {activeConv.channel !== 'VOICE' && (
-                <button
+                <button aria-label={isHumanActive ? 'Hand back to the assistant' : 'Take over from the assistant'}
                   onClick={handleToggleHandoff}
                   className={`whitespace-nowrap flex items-center gap-2 px-3 py-1.5 rounded-lg text-xs font-semibold border transition-all ${
                     isHumanActive
@@ -849,7 +850,7 @@ export default function AgentConsolePage() {
                         <p className="leading-relaxed">{msg.content}</p>
                         {(msg.sentAt || msg.createdAt) && (
                           <span className="text-[9px] opacity-50 mt-1 block text-right">
-                            {new Date(msg.sentAt || msg.createdAt || '').toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                            {lagosTime(msg.sentAt || msg.createdAt || '')}
                           </span>
                         )}
                       </div>
@@ -918,7 +919,7 @@ export default function AgentConsolePage() {
                       disabled={!isHumanActive || sending}
                       className="flex-1 px-4 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white placeholder-gray-600 focus:outline-none focus:ring-2 focus:ring-blue-500/40 disabled:opacity-40 text-sm"
                     />
-                    <button
+                    <button aria-label="Send reply"
                       type="submit"
                       disabled={!isHumanActive || !replyText.trim() || sending}
                       className="px-4 py-2.5 rounded-xl bg-brand-600 hover:bg-brand-700 text-white flex items-center justify-center disabled:opacity-40 transition-all shadow-lg shadow-brand-600/20"

@@ -220,23 +220,26 @@ export function resolvePlateauLocation(spoken: string, hintLga?: string | null):
 
   // Substring containment inside spoken sentence (e.g. "I am calling from Rantya near State Lowcost")
   if (exactHits.length === 0 && normFull.length >= 4) {
-    const padded = ` ${normFull} `;
     for (const lga of lgasToSearch) {
+      const own = normalizePlace(lga.name);
+      // "Langtang North" names the local government, not its town Langtang: a place inside that name has to be said apart from it.
+      const says = (place: string) =>
+        ` ${place !== own && ` ${own} `.includes(` ${place} `) ? normFull.split(own).join(' ') : normFull} `.includes(` ${place} `);
       for (const ward of lga.wards) {
         for (const comm of ward.communities) {
           const nc = normalizePlace(comm);
-          if (nc.length >= 4 && padded.includes(` ${nc} `)) {
+          if (nc.length >= 4 && says(nc)) {
             pushHit({ lga: lga.name, ward: ward.name, community: comm, postalCode: ward.postalCode, matchedOn: 'community' });
           }
         }
         for (const alias of ward.aliases) {
           const na = normalizePlace(alias);
-          if (na.length >= 4 && padded.includes(` ${na} `)) {
+          if (na.length >= 4 && says(na)) {
             pushHit({ lga: lga.name, ward: ward.name, community: ward.communities[0], postalCode: ward.postalCode, matchedOn: 'alias' });
           }
         }
         const nw = normalizePlace(ward.name);
-        if (nw.length >= 4 && padded.includes(` ${nw} `) && nw !== normalizePlace(lga.name)) {
+        if (nw.length >= 4 && says(nw) && nw !== normalizePlace(lga.name)) {
           pushHit({ lga: lga.name, ward: ward.name, postalCode: ward.postalCode, matchedOn: 'ward' });
         }
       }
@@ -342,6 +345,7 @@ export function normalizePlateauSearchQuery(query: string): string {
     .replace(/\b(dg|director[\s-]+general)\s+of\s+(?:pidgin|pigeon|victor)\b/gi, '$1 of PICTDA')
     .replace(/\b(?:datang|that\s+tongue)\b/gi, 'Datong')
     .replace(/\b(?:kwan\s*pan|quan\s*pan|kwampang?|pampa)\b/gi, "Qua'an Pan")
+    .replace(/\bbo[ck]+[ou]s\b/gi, 'Bokkos')
     // "Jos East" as "just east", "Jaws East", "this? East local government" (22 Dec 2026: one caller was told there was
     // no information, and another got the six projects minutes later). Not "just south of Mangu".
     .replace(/\b(?:just|jaws|joss|joes|joe['’]s)\s+(north|south|east)\b(?!\s+of\b)/gi, (_m, side: string) => `Jos ${side[0].toUpperCase()}${side.slice(1).toLowerCase()}`)

@@ -2,6 +2,7 @@ import { Injectable } from '@nestjs/common';
 import { prisma } from '@ace/database';
 import { callWithholding, isCallWithheld, redactCall, type Viewer } from '../common/case-visibility';
 import { zonedDayKey, zonedDayLabel, zonedWindow } from '../common/zoned-days';
+import { FINISHED_TICKET_STATUSES, OPEN_TICKET_STATUSES } from '../common/ticket-status';
 
 type Period = '7d' | '30d' | '90d';
 
@@ -62,9 +63,9 @@ export class AnalyticsService {
       prisma.reservation.count({ where: { organizationId } }));
 
     const openTickets = await read('openTickets', () =>
-      prisma.ticket.count({ where: { organizationId, status: 'OPEN' } }));
+      prisma.ticket.count({ where: { organizationId, status: { in: [...OPEN_TICKET_STATUSES] } } }));
     const resolvedTickets = await read('resolvedTickets', () =>
-      prisma.ticket.count({ where: { organizationId, status: 'RESOLVED' } }));
+      prisma.ticket.count({ where: { organizationId, status: { in: [...FINISHED_TICKET_STATUSES] } } }));
 
     // Each of these was queried TWICE in the old body — once near the top and
     // again sixty lines down under a comment saying they were never assigned,

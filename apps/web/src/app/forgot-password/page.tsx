@@ -23,7 +23,7 @@ export default function ForgotPasswordPage() {
       const data = await res.json();
       if (res.ok) {
         setStatus('success');
-        setMessage('Password reset link sent to your email. Check your inbox.');
+        setMessage('If that email has an account here, a reset link is on its way. Check your inbox and spam folder. Nothing after a few minutes? Ask your administrator.');
       } else {
         setStatus('error');
         setMessage(data.message || 'Failed to send reset link.');
