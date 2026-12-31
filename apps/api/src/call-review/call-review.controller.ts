@@ -11,7 +11,7 @@ export class CallReviewController {
 
   @Get('calls')
   list(@Req() req: { user: AuthUser }, @Query('filter') filter?: string, @Query('page') page?: string, @Query('limit') limit?: string) {
-    const f: ReviewFilter = filter === 'reviewed' || filter === 'all' ? filter : 'unreviewed';
+    const f: ReviewFilter = filter === 'reviewed' || filter === 'all' || filter === 'missed-names' ? filter : 'unreviewed';
     return this.review.list(req.user, f, parseInt(page ?? '', 10) || 1, parseInt(limit ?? '', 10) || 25);
   }
 

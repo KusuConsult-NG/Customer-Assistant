@@ -45,6 +45,8 @@ interface CallRow {
   transcriptCorrectedAt: string | null;
   recordingPlayable: boolean;
   caller: Caller | null;
+  /** The name the caller gave, when their record has none: a suggestion, saved only by a person. */
+  saidName?: string | null;
 }
 
 interface CallDetail extends CallRow {
@@ -55,7 +57,7 @@ interface CallDetail extends CallRow {
   history: Array<{ at: string; by: string | null; action: string; previousValue: any; newValue: any }>;
 }
 
-type Filter = 'unreviewed' | 'reviewed' | 'all';
+type Filter = 'unreviewed' | 'missed-names' | 'reviewed' | 'all';
 
 /** Calls fetched at a time; the server allows up to 100. */
 const PAGE_SIZE = 50;
@@ -75,7 +77,7 @@ const checkedGender = (c: Caller | null) => (c?.gender && c.genderSource !== 'vo
 /** The boxes as this call's record fills them. */
 const transcriptOf = (d: CallDetail) => d.transcriptCorrected ?? d.transcript ?? '';
 const callerOf = (d: CallDetail) => ({
-  fullName: d.caller?.fullName ?? '',
+  fullName: d.saidName ?? d.caller?.fullName ?? '',
   community: d.caller?.community ?? '',
   ward: d.caller?.ward ?? '',
   lga: d.caller?.lga ?? '',
@@ -100,6 +102,7 @@ export default function CallReviewPage() {
   const [filter, setFilter] = useState<Filter>('unreviewed');
   const [rows, setRows] = useState<CallRow[]>([]);
   const [unreviewed, setUnreviewed] = useState(0);
+  const [missedNames, setMissedNames] = useState(0);
   // The page of calls shown (50 a page, newest first) and how many calls the filter holds:
   // Next and Previous move between pages, so every call back to the first can be reached.
   const [page, setPage] = useState(1);
@@ -129,6 +132,7 @@ export default function CallReviewPage() {
       setPage(to);
       setTotal(res.total ?? 0);
       setUnreviewed(res.unreviewed ?? 0);
+      setMissedNames(res.missedNames ?? 0);
       setListError(null);
     } catch (e: any) {
       setListError(`The calls could not be loaded: ${e.message}`);
@@ -223,13 +227,13 @@ export default function CallReviewPage() {
       <RoleNotice path="/call-review" />
 
       <div className="flex flex-wrap gap-2">
-        {(['unreviewed', 'reviewed', 'all'] as Filter[]).map((f) => (
+        {(['unreviewed', 'missed-names', 'reviewed', 'all'] as Filter[]).map((f) => (
           <button
             key={f}
             onClick={() => setFilter(f)}
             className={`whitespace-nowrap rounded-full px-4 py-1.5 text-sm border ${filter === f ? 'bg-emerald-600 text-white border-emerald-600' : 'border-slate-300 dark:border-slate-700'}`}
           >
-            {f === 'unreviewed' ? `To review (${unreviewed})` : f === 'reviewed' ? 'Reviewed' : 'All calls'}
+            {f === 'unreviewed' ? `To review (${unreviewed})` : f === 'missed-names' ? `Missed names (${missedNames})` : f === 'reviewed' ? 'Reviewed' : 'All calls'}
           </button>
         ))}
       </div>
@@ -238,7 +242,7 @@ export default function CallReviewPage() {
 
       <div className="grid lg:grid-cols-[minmax(0,2fr)_minmax(0,3fr)] gap-6">
         <div className="rounded-xl border border-slate-200 dark:border-slate-800 divide-y divide-slate-200 dark:divide-slate-800 max-h-[75vh] overflow-y-auto">
-          {!rows.length && !loading && <p className="p-4 text-sm text-slate-500">{filter === 'unreviewed' ? 'Every call has been reviewed.' : 'No calls.'}</p>}
+          {!rows.length && !loading && <p className="p-4 text-sm text-slate-500">{filter === 'unreviewed' ? 'Every call has been reviewed.' : filter === 'missed-names' ? 'No missed names in the last 90 days.' : 'No calls.'}</p>}
           {rows.map((r) => (
             <button key={r.id} onClick={() => open(r.id)} className={`w-full text-left p-4 hover:bg-slate-50 dark:hover:bg-slate-900 ${selected?.id === r.id ? 'bg-emerald-50 dark:bg-emerald-950/30' : ''}`}>
               <div className="flex items-center justify-between gap-2">
@@ -250,6 +254,7 @@ export default function CallReviewPage() {
                 <span>{minutes(r.durationSeconds)}</span>
                 {r.caller?.community && <span>{r.caller.community}</span>}
                 {r.caller?.nameNeedsCheck && <span className="text-amber-700 dark:text-amber-400 font-medium">Name needs checking</span>}
+                {r.saidName && <span className="text-amber-700 dark:text-amber-400 font-medium">Said their name: {r.saidName}</span>}
                 {r.reviewedAt && <span className="text-emerald-700 dark:text-emerald-400">Reviewed</span>}
               </div>
               {r.summary && <p className="text-xs text-slate-600 dark:text-slate-400 mt-1 line-clamp-2">{r.summary}</p>}
@@ -303,6 +308,11 @@ export default function CallReviewPage() {
                         The name may have been misheard (it looks like a place, or is one word). Until it is saved here, the agent welcomes this caller back without a name.
                       </p>
                     )}
+                    {selected.saidName && (
+                      <p className="text-sm text-amber-700 dark:text-amber-400">
+                        No name was saved for this caller, but the transcript has them saying “{selected.saidName}”. Listen to the call, correct it if needed, then save it.
+                      </p>
+                    )}
                     <div className="grid sm:grid-cols-2 gap-3">
                       <label className="text-sm space-y-1">Full name<input className={input} disabled={!editable} value={caller.fullName} onChange={(e) => setCaller({ ...caller, fullName: e.target.value })} /></label>
                       <label className="text-sm space-y-1">Where they are calling from<input className={input} disabled={!editable} value={caller.community} onChange={(e) => setCaller({ ...caller, community: e.target.value })} /></label>
@@ -335,7 +345,7 @@ export default function CallReviewPage() {
                         onClick={() => act('caller', 'Caller details', `/api/call-review/calls/${selected.id}/caller`, 'PATCH', changedCaller())}
                         className="inline-flex items-center gap-2 rounded-lg bg-emerald-600 text-white px-4 py-2 text-sm disabled:opacity-50"
                       >
-                        <Save className="w-4 h-4" /> {selected.caller.nameNeedsCheck ? 'Save and confirm the name' : 'Save caller details'}
+                        <Save className="w-4 h-4" /> {selected.caller.nameNeedsCheck || selected.saidName ? 'Save and confirm the name' : 'Save caller details'}
                       </button>
                     )}
                   </>

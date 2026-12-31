@@ -34,6 +34,7 @@
 import { Injectable } from '@nestjs/common';
 import { prisma, normalizePhoneNumber, phoneNumberVariants, openUploadUrl, ensureContactForPhone } from '@ace/database';
 import { missingDetails } from './caller-profile';
+import { nameInCall } from './caller-name';
 import { CALL_RECORDED_EVENT, callRecordedBody, callReferenceText } from '../common/call-case-link';
 import { elevenLabsRecordingRef, isErasedCall } from '../common/call-recording';
 import { ChannelType, MessageSender } from '@ace/database';
@@ -799,6 +800,15 @@ export class ElevenLabsWebhookService {
                 if (parsed.preferredLanguage?.trim()) profileUpdates.preferredLanguage = parsed.preferredLanguage.trim();
                 if (parsed.occupation?.trim()) metaUpdates.occupation = parsed.occupation.trim();
               }
+            }
+          }
+          // No save was made at all: the name as the caller said it (31 Dec 2026, callers shown as "No name given").
+          if (!profileUpdates.fullName) {
+            const given = nameInCall(data.transcript);
+            const { nameNeedsCheck, ...missing } = given?.sure ? missingDetails(contact, { fullName: given.name }) : ({} as ReturnType<typeof missingDetails>);
+            if (missing.fullName) {
+              Object.assign(profileUpdates, missing);
+              Object.assign(metaUpdates, { nameNeedsCheck, nameSource: 'transcript' });
             }
           }
           if (Object.keys(metaUpdates).length > 0) {

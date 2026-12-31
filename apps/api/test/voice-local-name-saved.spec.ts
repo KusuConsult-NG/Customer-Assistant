@@ -74,6 +74,30 @@ describe('the model moves on without saving the name', () => {
   });
 });
 
+describe('the reply to the name was cut short', () => {
+  it('the name is saved after the next reply, once', async () => {
+    const saves: any[] = [];
+    const s: any = new VoiceSession(
+      {
+        sendAudio: () => undefined, close: () => undefined, stt: async () => ({ send: () => undefined, close: () => undefined }),
+        assistantVoice: new CachedSpeech({ name: 't', voice: 'v', synthesize: async () => Buffer.alloc(320, 1) } as any, null), governorVoice: null,
+        llm: async function* () {}, tools: [], runTool: async (_n: string, a: any) => (saves.push(a), { ok: true }), log: () => undefined,
+      } as any,
+      { systemPrompt: 'test', opening: ASKED, personal: [], nameOnFile: false },
+    );
+    s.messages = [
+      { role: 'assistant', content: ASKED },
+      { role: 'user', content: 'This is Joy Sunday speaking.' },
+      { role: 'assistant', content: 'Thank' },
+      { role: 'user', content: 'Hello? Are you there?' },
+      { role: 'assistant', content: 'Yes, I am here. How may I help you?' },
+    ];
+    await s.saveGivenName('Yes, I am here. How may I help you?');
+    await s.saveGivenName('Anything else?');
+    expect(saves).toEqual([{ fullName: 'Joy Sunday' }]);
+  });
+});
+
 describe('the model writes the save as text', () => {
   it('is saved, and the caller hears the words in it, not silence', async () => {
     const t = await call('My name is Joy Sunday.', [`{"fullName":"Joy Sunday","say":"${MOVED_ON}"}`]);
