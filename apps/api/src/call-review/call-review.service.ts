@@ -1,8 +1,9 @@
 import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
-import { prisma, normalizePhoneNumber, recordAudit } from '@ace/database';
+import { prisma, isPlaceholderContactName, normalizePhoneNumber, recordAudit } from '@ace/database';
 import { callWithholding, isCallWithheld, type Viewer } from '../common/case-visibility';
 import { genderFrom } from '../voice-local/voice-gender';
 import { recordingPlayable } from '../common/call-recording';
+import { nameInCall, turnsOf } from '../agent-tools/caller-name';
 
 /**
  * Staff review of every call (owner's rule, 20 Dec 2026).
@@ -14,7 +15,10 @@ import { recordingPlayable } from '../common/call-recording';
  * what the agent greets them with next time) and marks the call reviewed.
  * Every change is written to the audit log with its old and new value.
  */
-export type ReviewFilter = 'unreviewed' | 'reviewed' | 'all';
+export type ReviewFilter = 'unreviewed' | 'reviewed' | 'all' | 'missed-names';
+
+/** How far back the missed names are looked for. */
+const MISSED_NAME_DAYS = 90;
 
 export interface CallerCorrection {
   fullName?: string | null;
@@ -53,15 +57,49 @@ function callerDetails(contact: { id: string; fullName: string | null; phoneNumb
   };
 }
 
+/** What the caller said their name is, on a call whose record has none; null when they gave none. Staff listen before it is used. */
+function saidName(contact: { fullName: string | null } | null, transcript: string | null): string | null {
+  return contact && isPlaceholderContactName(contact.fullName) ? nameInCall(turnsOf(transcript))?.name ?? null : null;
+}
+
 @Injectable()
 export class CallReviewService {
+  /**
+   * Calls not reviewed yet in which the caller gave a name their record does not hold, newest first and one for each
+   * caller. Nothing is saved from here: a person listens and saves it (31 Dec 2026).
+   */
+  private async missedNames(base: object): Promise<string[]> {
+    const rows = await prisma.callLog.findMany({
+      where: {
+        ...base,
+        reviewedAt: null,
+        transcript: { not: null },
+        startedAt: { gte: new Date(Date.now() - MISSED_NAME_DAYS * 86_400_000) },
+        // Every placeholder begins with one of these (contact-identity.ts); isPlaceholderContactName decides.
+        contact: { is: { OR: ['caller', 'whatsapp contact', 'unknown', 'anonymous', 'withheld', 'private', 'restricted', 'valued customer', 'new ', 'customer', 'contact', 'citizen'].map((startsWith) => ({ fullName: { startsWith, mode: 'insensitive' as const } })) } },
+      },
+      orderBy: { startedAt: 'desc' },
+      select: { id: true, contactId: true, transcript: true, transcriptCorrected: true, contact: { select: { fullName: true } } },
+    });
+    const seen = new Set<string>();
+    return rows
+      .filter((r) => {
+        if (seen.has(r.contactId!) || !saidName(r.contact, r.transcriptCorrected ?? r.transcript)) return false;
+        seen.add(r.contactId!);
+        return true;
+      })
+      .map((r) => r.id);
+  }
+
   /** The calls this viewer may review; a liaison or a confidential report's call is never listed. */
   async list(viewer: Viewer, filter: ReviewFilter = 'unreviewed', page = 1, limit = 25) {
     const w = await callWithholding(viewer);
-    if (w.all) return { data: [], total: 0, page, limit, totalPages: 0, unreviewed: 0 };
+    if (w.all) return { data: [], total: 0, page, limit, totalPages: 0, unreviewed: 0, missedNames: 0 };
     const hidden = [...w.callLogIds];
     const base = { organizationId: viewer.organizationId, ...(hidden.length ? { id: { notIn: hidden } } : {}) };
-    const where = filter === 'all' ? base : { ...base, reviewedAt: filter === 'reviewed' ? { not: null } : null };
+    const missed = await this.missedNames(base);
+    const where =
+      filter === 'all' ? base : filter === 'missed-names' ? { ...base, id: { in: missed } } : { ...base, reviewedAt: filter === 'reviewed' ? { not: null } : null };
     const take = Math.min(Math.max(limit, 1), 100);
     const [rows, total, unreviewed, agent] = await Promise.all([
       prisma.callLog.findMany({
@@ -81,6 +119,8 @@ export class CallReviewService {
           recordingUrl: true,
           reviewedAt: true,
           transcriptCorrectedAt: true,
+          transcript: true,
+          transcriptCorrected: true,
           contact: { select: { id: true, fullName: true, phoneNumber: true, city: true, metadata: true } },
         },
       }),
@@ -88,13 +128,14 @@ export class CallReviewService {
       prisma.callLog.count({ where: { ...base, reviewedAt: null } }),
       prisma.hostedAgentConfig.findUnique({ where: { organizationId: viewer.organizationId }, select: { agentId: true } }),
     ]);
-    const data = rows.map(({ recordingUrl, contact, ...r }) => ({
+    const data = rows.map(({ recordingUrl, contact, transcript, transcriptCorrected, ...r }) => ({
       ...r,
       citizenNumber: r.direction === 'OUTBOUND' ? r.toNumber : r.fromNumber,
       recordingPlayable: recordingPlayable({ recordingUrl, fromNumber: r.fromNumber, status: r.status, durationSeconds: r.durationSeconds }, !!agent?.agentId),
       caller: callerDetails(contact),
+      saidName: saidName(contact, transcriptCorrected ?? transcript),
     }));
-    return { data, total, page, limit: take, totalPages: Math.ceil(total / take), unreviewed };
+    return { data, total, page, limit: take, totalPages: Math.ceil(total / take), unreviewed, missedNames: missed.length };
   }
 
   /** One call: what the line heard, any correction, the caller's details and the trail of changes. */
@@ -130,6 +171,7 @@ export class CallReviewService {
       reviewedAt: call.reviewedAt,
       reviewedBy: nameOf(call.reviewedById),
       caller: callerDetails(call.contact),
+      saidName: saidName(call.contact, call.transcriptCorrected ?? call.transcript),
       history: trail.map((t) => ({ at: t.createdAt, by: nameOf(t.actor), action: t.action, previousValue: t.previousValue, newValue: t.newValue })),
     };
   }

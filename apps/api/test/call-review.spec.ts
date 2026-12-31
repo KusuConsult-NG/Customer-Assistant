@@ -91,6 +91,44 @@ describe('Call review: every call checked, and corrected by a person', () => {
     await api(other.token).get(`/api/call-review/calls/${call.id}`).expect(404);
   });
 
+  it('lists the calls whose caller gave a name the record does not hold, until it is saved', async () => {
+    const say = async (fullName: string, words: string, extra: object = {}) => {
+      const number = phone();
+      const contact = await prisma.contact.create({ data: { organizationId: owner.orgId, phoneNumber: number, fullName } });
+      const log = () =>
+        prisma.callLog.create({
+          data: { organizationId: owner.orgId, contactId: contact.id, callSid: `missed-${randomBytes(6).toString('hex')}`, fromNumber: number, toNumber: '+2348000000456', status: 'COMPLETED', durationSeconds: 60, transcript: `Agent: May I have your full name and where you are calling from?\nCustomer: ${words}\nAgent: Thank you.`, ...extra },
+        });
+      return { call: await log(), log };
+    };
+    const missed = await say('Caller (···1234)', 'This is Joy Sunday speaking.');
+    const again = await missed.log();
+    const oneWord = await say('Caller 5678', 'Joy.');
+    const declined = await say('Caller (···1111)', 'I would rather not say.');
+    const named = await say('Ada Musa', 'This is Joy Sunday speaking.');
+    const old = await say('Caller (···2222)', 'This is Joy Sunday speaking.', { startedAt: new Date(Date.now() - 200 * 86_400_000) });
+    const list = async () => (await api(owner.token).get('/api/call-review/calls?filter=missed-names&limit=100').expect(200)).body;
+    const body = await list();
+    const ids = body.data.map((r: any) => r.id);
+    // One line for a caller, their latest call.
+    expect(ids).toContain(again.id);
+    expect(ids).not.toContain(missed.call.id);
+    expect(body.data.find((r: any) => r.id === again.id).saidName).toBe('Joy Sunday');
+    expect(body.data.find((r: any) => r.id === oneWord.call.id).saidName).toBe('Joy');
+    for (const x of [declined, named, old]) expect(ids).not.toContain(x.call.id);
+    expect(body.missedNames).toBe(body.total);
+    // The transcript itself is not sent with the list, nor to another agency.
+    expect(body.data[0]).not.toHaveProperty('transcript');
+    expect((await api(other.token).get('/api/call-review/calls?filter=missed-names').expect(200)).body.data).toEqual([]);
+    // Nothing is saved until a person does.
+    expect((await api(owner.token).get(`/api/call-review/calls/${again.id}`).expect(200)).body).toMatchObject({ saidName: 'Joy Sunday', caller: { fullName: 'Caller (···1234)' } });
+    await api(owner.token).patch(`/api/call-review/calls/${again.id}/caller`, { fullName: 'Joy Sunday' }).expect(200);
+    // Not a name after all: marked reviewed, it leaves the list.
+    await api(owner.token).post(`/api/call-review/calls/${oneWord.call.id}/reviewed`).expect(201);
+    const after = (await list()).data.map((r: any) => r.id);
+    for (const id of [again.id, missed.call.id, oneWord.call.id]) expect(after).not.toContain(id);
+  });
+
   it('a corrected transcript is kept beside the original, which is never changed', async () => {
     const { call } = await misheardCall();
     const fixed = 'Agent: May I have your full name?\nCaller: My name is Yusuf Domshak.';

@@ -14,6 +14,8 @@ import { callerGenderNote, VoiceGender, type CallerGender } from './voice-gender
 import { LANGUAGE_QUESTION, withoutWelcomeBack } from './call-setup';
 import { smartTurnMode, smartTurnQuietMs, smartTurnThreshold, type SmartTurnJudge } from './smart-turn';
 import { nameLooksWrong } from '../agent-tools/plateau-vocabulary';
+import { ASKS_NAME, nameGiven, nameInCall } from '../agent-tools/caller-name';
+export { nameGiven };
 import { normalizePlace, resolvePlateauLocation } from '../agent-tools/plateau-locations';
 import { PLATEAU_LGAS } from '@ace/database';
 
@@ -593,6 +595,8 @@ export class VoiceSession {
   private lastCommitVoiced = 0;
   /** A name was saved on this call (update-caller-profile with fullName succeeded). */
   private nameSaved = false;
+  /** The name saveGivenName last tried to save: a save that failed is not tried after every reply. */
+  private nameTried: string | null = null;
   private callerPeak = 0;
   private interims = 0;
   private finals = 0;
@@ -2605,20 +2609,21 @@ export class VoiceSession {
 
   /**
    * The caller gave their name and the agent moved on without saving it (real-model check C8, 22 Dec 2026: 7 calls
-   * of 28, when the caller's first question came before their name). Saved here, as said. Not when the reply asks for
-   * the name again: the model did not take it for one. A name on file is changed only by the model or by staff.
+   * of 28, when the caller's first question came before their name). Saved here, as said. The earlier turns are looked
+   * at too: a reply the caller talked over never got this far, and the name was lost (31 Dec 2026). Not when the reply
+   * asks for the name again: the model did not take it for one. A name on file is changed only by the model or by staff.
    */
   private async saveGivenName(told: string): Promise<void> {
     if (this.setup.nameOnFile || this.nameSaved || !told || ASKS_NAME.test(told)) return;
-    const earlier = callerWordsInCall(this.messages);
-    const fullName = nameGiven(lastCallerWords(this.messages), agentWordsBeforeCaller(this.messages));
-    if (!fullName) return;
-    const { args } = readBackGuard('update-caller-profile', { fullName }, '', '', earlier);
+    const given = nameInCall(this.messages.filter((m) => m.role === 'user' || m.role === 'assistant').map((m) => ({ role: m.role, message: typeof m.content === 'string' ? m.content : '' })));
+    if (!given?.sure || this.nameTried === given.name) return;
+    this.nameTried = given.name;
+    const { args } = readBackGuard('update-caller-profile', { fullName: given.name }, '', '', callerWordsInCall(this.messages));
     let ok = false;
     try {
       ok = ((await this.deps.runTool('update-caller-profile', args)) as any)?.ok !== false;
     } catch {
-      /* the record of the finished call is searched for a missing name too (missingDetails) */
+      /* the record of the finished call is searched for a missing name too (elevenlabs-webhook.service) */
     }
     if (ok) this.nameSaved = true;
     this.deps.log('voice_local_name_saved', { ok });
@@ -4130,35 +4135,6 @@ export function agentWordsBeforeCaller(messages: ChatMessage[]): string {
     if (m.role === 'user' && !/^\[/.test(String(m.content ?? '').trim())) break;
   }
   return '';
-}
-
-/** The agent asking for the caller's name (English, Pidgin, Hausa). */
-const ASKS_NAME = /\b(your (?:full )?name|sunanka|sunanki|sunanku|cikakken suna)\b/i;
-const NAME_WORD = "\\p{Lu}[\\p{L}'’-]+";
-/** One to four capitalised words, then the end or what follows a name. */
-const NAME_THEN = `(${NAME_WORD}(?:\\s+${NAME_WORD}){0,3})(?=\\s*(?:$|[.,!?;]|\\s(?:and|from|calling|here|by name|daga)\\b))`;
-/** Plain words in either case, inside a pattern whose capitals matter elsewhere. */
-const insensitive = (words: string) => words.replace(/[a-z]/g, (c) => `[${c}${c.toUpperCase()}]`);
-const NAME_LEAD = `^(?:${insensitive('(?:okay|ok|yes|yeah|alright|all right|sure|hello|hi|well)')}[,.!\\s]+)*`;
-/** Words that make a capitalised answer something other than a name. */
-const NOT_A_NAME =
-  /\b(good|morning|afternoon|evening|hello|hi|thank|thanks|you|yes|no|not|okay|ok|english|hausa|pidgin|please|sorry|what|why|who|where|when|how|the|in|at|of|for|to|is|my|ministry|commissioner|governor|government|state|local|office|road|water|school|hospital|nothing|none|caller|sir|ma|madam)\b/i;
-
-/**
- * The caller's own name, when what they said plainly gives it; null when it might be anything else. "My name is …"
- * is enough by itself. "I'm …", "This is …" and a bare name count only as the answer to the name question, and only
- * with two words or more that are not a place.
- */
-export function nameGiven(said: string, agentBefore: string): string | null {
-  const text = said.trim();
-  const clean = (m: RegExpExecArray | null) => (m && !NOT_A_NAME.test(m[1]) ? m[1].trim() : null);
-  const stated = insensitive("(?:my (?:full )?name is|my name na|my name's|sunana)(?: shi ne| ita ce)?");
-  const own = clean(new RegExp(`(?:^|[\\s,.])${stated}\\s+${NAME_THEN}`, 'u').exec(text));
-  if (own) return own;
-  if (!ASKS_NAME.test(agentBefore)) return null;
-  const intro = `(?:${insensitive("(?:i am|i'm|this is|it is|it's)")}\\s+)?`;
-  const answer = clean(new RegExp(`${NAME_LEAD}${intro}${NAME_THEN}`, 'u').exec(text));
-  return answer && !nameLooksWrong(answer) ? answer : null;
 }
 
 /** "Where are you calling from?" and "Are you still calling from X?", as the line asks them (English, Hausa, Pidgin). */

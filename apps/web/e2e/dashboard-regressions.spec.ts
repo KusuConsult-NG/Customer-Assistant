@@ -305,6 +305,40 @@ test.describe('Call review', () => {
   });
 });
 
+test.describe('Call review: missed names', () => {
+  test('a name the caller gave and nobody saved is listed, filled in, and saved only when staff press save', async ({ page }) => {
+    const caller = { id: 'x', phoneNumber: '+2348000000001', fullName: 'Caller (···0001)', community: '', ward: '', lga: '', callbackNumber: '', previousLocation: null, gender: null, genderSource: null, nameNeedsCheck: false, nameSource: null };
+    const row = {
+      id: 'call-m', startedAt: '2026-12-30T09:00:00.000Z', citizenNumber: '+2348000000001', direction: 'INBOUND', durationSeconds: 60, summary: null, reviewedAt: null, transcriptCorrectedAt: null,
+      recordingPlayable: true, transcript: 'Customer: This is Ada Test speaking.', transcriptCorrected: null, transcriptCorrectedBy: null, reviewedBy: null, history: [], caller, saidName: 'Ada Test',
+    };
+    const saved: any[] = [];
+    const asked: string[] = [];
+    await open(page, '/call-review', {
+      'GET /api/call-review/calls': (r) => {
+        asked.push(new URL(r.request().url()).searchParams.get('filter') ?? '');
+        return r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ data: [row], total: 1, unreviewed: 1, missedNames: 1 }) });
+      },
+      'GET /api/call-review/calls/call-m': { body: row },
+      'PATCH /api/call-review/calls/call-m/caller': (r) => {
+        saved.push(r.request().postDataJSON());
+        return r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ...row, saidName: null, caller: { ...caller, fullName: 'Ada Tested' } }) });
+      },
+    });
+    await page.getByRole('button', { name: 'Missed names (1)' }).click();
+    await expect.poll(() => asked.at(-1)).toBe('missed-names');
+    await page.getByRole('button', { name: /Said their name: Ada Test/ }).click();
+    await expect(page.getByLabel('Full name')).toHaveValue('Ada Test');
+    await expect(page.getByText(/No name was saved for this caller/)).toBeVisible();
+    expect(saved).toEqual([]);
+    await page.getByLabel('Full name').fill('Ada Tested');
+    await page.getByRole('button', { name: 'Save and confirm the name' }).click();
+    await expect(page.getByText('Caller details: saved.')).toBeVisible();
+    expect(saved).toEqual([{ fullName: 'Ada Tested' }]);
+    await expect(page.getByText(/No name was saved for this caller/)).toHaveCount(0);
+  });
+});
+
 test.describe('Cases', () => {
   const kase = (id: string, summary: string) => ({ id, ticketNumber: id, caseStage: 'RECEIVED', summary, description: 'd', contact: ADA, referrals: [], events: [] });
   test('text typed for one case is not left on the next', async ({ page }) => {
